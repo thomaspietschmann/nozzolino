@@ -103,6 +103,15 @@ describe('table editing', () => {
     expect(editor.markdown()).toBe(`${TABLE}| 7 | | |\n| 8 | | |\n`);
   });
 
+  it('Alt+Arrow does not merge cells', () => {
+    const table = '| a | b |\n| --- | --- |\n| 1 | 2 |\n';
+    editor = openEditor(table);
+    editor.cursorAfter('2');
+    editor.press('ArrowUp', { altKey: true });
+    editor.press('ArrowDown', { altKey: true });
+    expect(editor.markdown()).toBe(table);
+  });
+
   it('Shift-Enter breaks the line inside the cell', () => {
     open(TABLE);
     editor.cursorAfter('2');

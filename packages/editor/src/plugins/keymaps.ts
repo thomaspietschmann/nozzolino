@@ -17,6 +17,7 @@ import {
   sinkListItem,
 } from 'prosemirror-schema-list';
 import type { Command, Plugin } from 'prosemirror-state';
+import { isInTable } from 'prosemirror-tables';
 import { schema } from '../schema.js';
 import {
   breakInCell,
@@ -39,8 +40,9 @@ export function buildKeymaps(): Plugin[] {
     'Mod-i': toggleMark(schema.marks['em']!),
     'Mod-`': toggleMark(schema.marks['code']!),
     'Shift-Mod-s': toggleMark(schema.marks['strikethrough']!),
-    'Alt-ArrowUp': joinUp,
-    'Alt-ArrowDown': joinDown,
+    // In a table these would merge cells.
+    'Alt-ArrowUp': chainCommands(isInTable, joinUp),
+    'Alt-ArrowDown': chainCommands(isInTable, joinDown),
     'Mod-BracketLeft': lift,
     Escape: selectParentNode,
     'Shift-Enter': chainCommands(exitCode, breakInCell),
