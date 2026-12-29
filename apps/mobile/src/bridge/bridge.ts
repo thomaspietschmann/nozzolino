@@ -1,5 +1,4 @@
-import { Capacitor, registerPlugin } from '@capacitor/core';
-import { App } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
 import {
   buildVaultIndex,
   writeNote,
@@ -24,104 +23,15 @@ import type { ImportSummary } from '@notes-app/import';
 import { WebVaultFS } from '../fs/WebVaultFS.js';
 import { CapacitorVaultFS, NativeVaultPlugin } from '../fs/CapacitorVaultFS.js';
 import { watchVaultByPoll, type CapacitorWatcher } from '../fs/CapacitorWatcher.js';
-
-// ---------------------------------------------------------------------------
-// Native SyncPlugin proxy — mirrors SyncPlugin.kt @PluginMethod signatures.
-// Used to forward sync config to native so the background foreground service
-// (SyncForegroundService.kt) can sync while the WebView is dead.
-// ---------------------------------------------------------------------------
-interface SyncPluginProxy {
-  setConfig(options: { url: string; token: string; mode: string; vaultUri: string }): Promise<void>;
-  start(): Promise<void>;
-  stop(): Promise<void>;
-  requestNotificationPermission(): Promise<{ granted: boolean }>;
-}
-const NativeSyncPlugin = registerPlugin<SyncPluginProxy>('SyncPlugin');
+import {
+  NativeEtagCache,
+  configureNativeSync,
+  registerSyncHandoff,
+  stopNativeSync,
+} from './nativeSync.js';
 
 /** The SAF tree URI of the currently open vault, captured on vault:open (native only). */
 let currentVaultUri: string | null = null;
-
-/** Latest sync config, kept so the appStateChange listener knows whether to run. */
-let lastSyncConfig: SyncSettings | null = null;
-/** Guards one-time appStateChange listener registration. */
-let appStateListenerRegistered = false;
-/** Guards the one-time POST_NOTIFICATIONS runtime request before the first background start. */
-let notificationPermissionRequested = false;
-
-/** Whether the native background service should run for the current config. */
-function isNativeBackgroundEligible(config: SyncSettings | null): boolean {
-  return !!(
-    config &&
-    (config.syncMode ?? 'none') === 'server' &&
-    config.serverUrl &&
-    config.syncToken &&
-    currentVaultUri
-  );
-}
-
-/**
- * Forward the sync config to native SharedPreferences so the background service
- * always has fresh config. Does NOT start the service — the JS SyncEngine owns
- * the foreground; the native foreground-service owns the background. Starting
- * both at once would race writes against the same SAF vault and create spurious
- * conflict files. The service is instead started/stopped on the app's
- * foreground↔background transitions (see registerAppStateSync). No-op off native;
- * errors are swallowed so a missing native method never breaks the JS sync path.
- */
-async function syncNativeConfig(config: SyncSettings): Promise<void> {
-  if (!Capacitor.isNativePlatform()) return;
-  lastSyncConfig = config;
-  registerAppStateSync();
-  try {
-    await NativeSyncPlugin.setConfig({
-      url: config.serverUrl ?? '',
-      token: config.syncToken ?? '',
-      mode: config.syncMode ?? 'none',
-      vaultUri: currentVaultUri ?? '',
-    });
-  } catch (err) {
-    console.warn('[bridge] native sync config forward failed:', err);
-  }
-}
-
-/**
- * Register a single appStateChange listener that hands sync ownership between the
- * JS engine (foreground) and the native foreground-service (background):
- *   - app goes to background (isActive===false) → start the native service
- *   - app returns to foreground (isActive===true) → stop the native service
- * Only acts when the config is server-mode and fully provisioned. Starting the
- * service from the background transition is also the supported way to satisfy
- * Android 14/15's "no FGS start from background" restriction.
- */
-function registerAppStateSync(): void {
-  if (!Capacitor.isNativePlatform() || appStateListenerRegistered) return;
-  appStateListenerRegistered = true;
-  void App.addListener('appStateChange', ({ isActive }) => {
-    if (!isNativeBackgroundEligible(lastSyncConfig)) return;
-    if (isActive) {
-      // Foreground: JS engine takes over, stop the native service.
-      void NativeSyncPlugin.stop().catch((err) => {
-        console.warn('[bridge] native sync stop failed:', err);
-      });
-    } else {
-      // Background: ensure the notification permission, then start the service.
-      void startNativeBackgroundSync();
-    }
-  });
-}
-
-/** Request POST_NOTIFICATIONS once (API 33+) then start the native background service. */
-async function startNativeBackgroundSync(): Promise<void> {
-  try {
-    if (!notificationPermissionRequested) {
-      notificationPermissionRequested = true;
-      await NativeSyncPlugin.requestNotificationPermission().catch(() => undefined);
-    }
-    await NativeSyncPlugin.start();
-  } catch (err) {
-    console.warn('[bridge] native background sync start failed:', err);
-  }
-}
 
 interface FileChangedEvent {
   event: 'add' | 'change' | 'unlink';
@@ -279,6 +189,8 @@ const MOBILE_POLL_INTERVAL_MS = 120_000;
 
 let syncEngine: SyncEngine | null = null;
 let syncTimer: ReturnType<typeof setInterval> | null = null;
+/** The running sync pass, so the hand-off to native can wait for it. */
+let syncInFlight: { engine: SyncEngine; done: Promise<void> } | null = null;
 
 function readSyncConfig(): SyncSettings {
   try {
@@ -315,6 +227,37 @@ class LocalStorageEtagCache extends InMemoryEtagCache {
       /* ignore */
     }
   }
+}
+
+function runMobileSync(): Promise<void> {
+  const engine = syncEngine;
+  if (!engine) return Promise.resolve();
+  if (syncInFlight?.engine === engine) return syncInFlight.done;
+  // A pass of a replaced engine (config or vault changed) must not overlap this one.
+  const previous = syncInFlight?.done;
+  const pass = {
+    engine,
+    done: (async () => {
+      await previous;
+      if (engine === syncEngine) await engine.syncOnce();
+    })().finally(() => {
+      if (syncInFlight === pass) syncInFlight = null;
+    }),
+  };
+  syncInFlight = pass;
+  return pass.done;
+}
+
+async function pauseMobileSync(): Promise<void> {
+  if (syncTimer) clearInterval(syncTimer);
+  syncTimer = null;
+  await syncInFlight?.done;
+}
+
+function resumeMobileSync(): void {
+  if (!syncEngine || syncTimer) return;
+  void runMobileSync();
+  syncTimer = setInterval(() => void runMobileSync(), MOBILE_POLL_INTERVAL_MS);
 }
 
 function stopMobileSync(): void {
@@ -354,7 +297,10 @@ function startMobileSync(config: SyncSettings): void {
   syncEngine = new SyncEngine({
     client,
     fs,
-    cache: new LocalStorageEtagCache(),
+    cache:
+      Capacitor.isNativePlatform() && currentVaultUri
+        ? new NativeEtagCache({ vaultUri: currentVaultUri, serverUrl: config.serverUrl })
+        : new LocalStorageEtagCache(),
     hash: sha256Hex16,
     onStatus: (status: SyncStatus) => emit('sync:statusChanged', status),
     onConflict: async (path, serverContent) => {
@@ -375,10 +321,7 @@ function startMobileSync(config: SyncSettings): void {
     },
   });
 
-  void syncEngine.syncOnce();
-  syncTimer = setInterval(() => {
-    void syncEngine?.syncOnce();
-  }, MOBILE_POLL_INTERVAL_MS);
+  resumeMobileSync();
 }
 
 // ---------------------------------------------------------------------------
@@ -392,6 +335,8 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
       const isNative = Capacitor.isNativePlatform();
 
       if (isNative) {
+        // A background pass from an earlier session may still be running.
+        await stopNativeSync();
         // Native path: open the SAF vault
         const capFS = new CapacitorVaultFS();
         const uriArg = args[0] as string | undefined;
@@ -450,7 +395,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
       const openConfig = readSyncConfig();
       startMobileSync(openConfig);
       // Forward to native so background sync can run while the WebView is dead.
-      void syncNativeConfig(openConfig);
+      void configureNativeSync(openConfig, currentVaultUri);
 
       return index.getAllNotes();
     }
@@ -567,8 +512,8 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
       const config = args[0] as SyncSettings;
       writeSyncConfig(config);
       startMobileSync(config);
-      // Forward to native + (re)start/stop the background sync service.
-      void syncNativeConfig(config);
+      // Forward to native, which schedules or cancels the periodic background sync.
+      void configureNativeSync(config, currentVaultUri);
       return undefined;
     }
 
@@ -583,7 +528,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     }
 
     case 'sync:forceSync': {
-      await syncEngine?.syncOnce();
+      await runMobileSync();
       return undefined;
     }
 
@@ -633,6 +578,8 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
 // ---------------------------------------------------------------------------
 
 export function installBridge(): void {
+  registerSyncHandoff({ pause: pauseMobileSync, resume: resumeMobileSync });
+
   const invoke = <T>(channel: string, ...args: unknown[]): Promise<T> =>
     dispatch(channel, args) as Promise<T>;
 
