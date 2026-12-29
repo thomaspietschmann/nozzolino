@@ -59,7 +59,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
   if (!note) return null;
 
   return (
-    <div className="flex items-center gap-2 px-12 pt-8 pb-2 border-b border-zinc-200 dark:border-zinc-800">
+    <div className="flex items-center gap-2 px-4 md:px-12 pt-4 md:pt-8 pb-2 border-b border-zinc-200 dark:border-zinc-800">
       <EmojiPicker noteId={noteId} className="text-2xl" />
       {editing ? (
         <input

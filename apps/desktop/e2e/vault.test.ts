@@ -123,6 +123,17 @@ test.describe('Sidebar, new notes and folders', () => {
     await expect(page.locator('.ProseMirror')).toBeFocused();
   });
 
+  test('text gets most of the width of a phone', async () => {
+    const { page } = ctx;
+    await page.getByTestId('sidebar-toggle').click();
+    await aside().getByText('Alpha').click();
+    const padding = () =>
+      page.locator('.prose-editor').evaluate((e) => parseInt(getComputedStyle(e).paddingLeft));
+    expect(await padding()).toBe(48);
+    await page.setViewportSize({ width: 390, height: 800 });
+    expect(await padding()).toBe(16);
+  });
+
   test('a new note starts in its title and continues in the body', async () => {
     const { page } = ctx;
     await page.getByTestId('sidebar-toggle').click();
