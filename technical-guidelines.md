@@ -295,11 +295,11 @@ RUN npm ci --omit=dev
 COPY dist/ ./dist/
 EXPOSE 8080
 VOLUME ["/data"]
-ENV VAULT_DIR=/data SYNC_TOKEN=changeme
+ENV VAULT_DIR=/data
 CMD ["node", "dist/index.js"]
 ```
 
-The image is built with `docker buildx` and published to GitHub Container Registry (`ghcr.io/owner/notesthingy-server`). A single `docker run` with `SYNC_TOKEN` and a volume mount is the full deployment.
+The image is built with `docker buildx` and published to GitHub Container Registry (`ghcr.io/owner/notesthingy-server`). A single `docker run` with `SYNC_TOKEN` and a volume mount is the full deployment. The server refuses to start without a real `SYNC_TOKEN`.
 
 ---
 
@@ -392,7 +392,7 @@ Express is chosen for its simplicity. No ORM, no database — files are the stor
 GET    /api/files              → [{ path, etag, mtime }]
 GET    /api/files/:path        → file content (binary)
 PUT    /api/files/:path        → upload (body = file content); header If-Match for conflict check
-DELETE /api/files/:path        → delete file
+DELETE /api/files/:path        → delete file; header If-Match for conflict check
 GET    /api/health             → { ok: true, version }
 ```
 

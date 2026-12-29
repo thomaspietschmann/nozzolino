@@ -1,8 +1,23 @@
+import { statSync } from 'node:fs';
 import { buildApp } from './app';
 import { loadConfig } from './config';
+import type { ServerConfig } from './config';
 import { getVersion } from './version';
 
-const config = loadConfig();
+function loadConfigOrExit(): ServerConfig {
+  try {
+    const config = loadConfig();
+    if (!statSync(config.vaultDir).isDirectory()) {
+      throw new Error(`VAULT_DIR is not a directory: ${config.vaultDir}`);
+    }
+    return config;
+  } catch (err) {
+    console.error(`Refusing to start: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+}
+
+const config = loadConfigOrExit();
 const app = buildApp({ vaultDir: config.vaultDir, syncToken: config.syncToken });
 
 app.listen(config.port, () => {
