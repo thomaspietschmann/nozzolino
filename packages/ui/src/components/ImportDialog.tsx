@@ -12,6 +12,25 @@ function isMobilePlatform(): boolean {
   return !platform || !DESKTOP_PLATFORMS.includes(platform);
 }
 
+/** Titled, scrollable list of affected files; renders nothing when empty. */
+function FileList({ testId, title, items }: { testId: string; title: string; items: string[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div data-testid={testId} className="text-xs text-zinc-500 dark:text-zinc-400">
+      <p>
+        {title} ({items.length}):
+      </p>
+      <ul className="max-h-24 overflow-y-auto pl-3">
+        {items.map((item) => (
+          <li key={item} className="break-all">
+            {item}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /** Anytype import dialog: pick a .zip, preview the mapping, then run the import (M8). */
 export function ImportDialog({ onClose }: { onClose: () => void }) {
   const [phase, setPhase] = useState<Phase>('idle');
@@ -139,9 +158,25 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             </p>
             {summary.attachmentCount > 0 && (
               <p className="text-xs text-zinc-400">
-                {summary.attachmentCount} attachment references → files copied into the vault
+                {summary.attachmentCount} attachment files {phase === 'done' ? '' : 'to be '}copied
+                into the vault
               </p>
             )}
+            <FileList
+              testId="import-renamed"
+              title={`Name already taken, ${phase === 'done' ? '' : 'will be '}renamed`}
+              items={summary.renamed.map((r) => `${r.from} → ${r.to}`)}
+            />
+            <FileList
+              testId="import-skipped"
+              title={`Already in the vault, ${phase === 'done' ? '' : 'will be '}skipped`}
+              items={summary.skipped}
+            />
+            <FileList
+              testId="import-missing"
+              title="Attachments missing from the export"
+              items={summary.missingAttachments}
+            />
             {phase === 'done' && (
               <p data-testid="import-done" className="text-accent">
                 Import complete.

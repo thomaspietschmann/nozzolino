@@ -598,14 +598,15 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
 
     case 'import:anytypePreviewBytes': {
       const source = await ZipImportSource.fromBuffer(args[0] as Uint8Array);
-      const { summary } = await prepareImport(source);
+      const { summary } = await prepareImport(source, { vaultFS: getCtx().vaultFS });
       return summary satisfies ImportSummary;
     }
 
     case 'import:anytypeRunBytes': {
       const source = await ZipImportSource.fromBuffer(args[0] as Uint8Array);
-      const { notes, attachments, summary } = await prepareImport(source);
-      await writeImport(getCtx(), notes, attachments, (done, total) => {
+      const ctx = getCtx();
+      const { notes, attachments, summary } = await prepareImport(source, { vaultFS: ctx.vaultFS });
+      const { skipped } = await writeImport(ctx, notes, attachments, (done, total) => {
         emit('import:progress', { done, total });
       });
       // Refresh the sidebar/index with every freshly written note.
@@ -613,7 +614,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
         const record = index!.getNoteByPath(note.relativePath);
         if (record) await synthesizeChanged(note.relativePath, 'add', record);
       }
-      return summary satisfies ImportSummary;
+      return { ...summary, skipped: [...summary.skipped, ...skipped] } satisfies ImportSummary;
     }
 
     case 'import:anytypePreview':

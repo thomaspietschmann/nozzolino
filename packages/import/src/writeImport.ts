@@ -4,7 +4,9 @@ import type { VaultOpsContext } from '@notes-app/vault';
 import type { PreparedNote, PreparedAttachment } from './model.js';
 
 /**
- * Writes prepared notes to the vault.
+ * Writes prepared notes to the vault. An existing file is never overwritten:
+ * it is skipped and returned in `skipped` (names are normally already allocated
+ * by `prepareImport`; this covers files that appeared in the meantime).
  *
  * Strategy: write the full serialized content (frontmatter + body) directly via
  * `atomicWrite` so that tags, emoji, created and other fields we prepared are
@@ -26,25 +28,36 @@ export async function writeImport(
   notes: PreparedNote[],
   attachments?: PreparedAttachment[],
   onProgress?: (done: number, total: number) => void
-): Promise<void> {
+): Promise<{ skipped: string[] }> {
+  const skipped: string[] = [];
   const attachmentList = attachments ?? [];
   const total = notes.length + attachmentList.length;
   let done = 0;
 
   for (const note of notes) {
-    // Write the full prepared content (frontmatter already serialized)
-    await atomicWrite(ctx.vaultFS, note.relativePath, note.content);
-    ctx.onDidWrite?.(note.relativePath, note.content);
-    await ctx.index.addOrRefresh(ctx.vaultFS, note.relativePath);
+    if (await ctx.vaultFS.exists(note.relativePath)) {
+      skipped.push(note.relativePath);
+    } else {
+      // Write the full prepared content (frontmatter already serialized)
+      await atomicWrite(ctx.vaultFS, note.relativePath, note.content);
+      ctx.onDidWrite?.(note.relativePath, note.content);
+      await ctx.index.addOrRefresh(ctx.vaultFS, note.relativePath);
+    }
 
     onProgress?.(++done, total);
   }
 
   for (const att of attachmentList) {
-    await ctx.vaultFS.writeBinaryFile(att.vaultPath, att.base64);
-    // No onDidWrite for binaries — they are not tracked by the text index.
+    if (await ctx.vaultFS.exists(att.vaultPath)) {
+      skipped.push(att.vaultPath);
+    } else {
+      // No onDidWrite for binaries — they are not tracked by the text index.
+      await ctx.vaultFS.writeBinaryFile(att.vaultPath, att.base64);
+    }
     onProgress?.(++done, total);
   }
+
+  return { skipped };
 }
 
 /**

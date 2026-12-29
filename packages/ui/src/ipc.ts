@@ -14,6 +14,9 @@ export interface ImportSummary {
   linkCount: number;
   unresolvedLinks: number;
   attachmentCount: number;
+  renamed: { from: string; to: string }[];
+  skipped: string[];
+  missingAttachments: string[];
 }
 
 export interface RecentVault {

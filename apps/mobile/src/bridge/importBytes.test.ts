@@ -148,3 +148,19 @@ describe('bridge — Anytype bytes-based import', () => {
 // Reference VaultFS so the type import is exercised (verbatimModuleSyntax).
 const _typeCheck: VaultFS | null = null;
 void _typeCheck;
+
+describe('bridge — import into a vault with a same-named note', () => {
+  it('previews and runs with a rename instead of overwriting', async () => {
+    installBridge();
+    await api().invoke('vault:open', 'test-db');
+    const bytes = await buildZip();
+    await api().invoke(IPC.IMPORT_ANYTYPE_RUN_BYTES, bytes);
+
+    type Summary = { renamed: { from: string; to: string }[] };
+    const expected = [{ from: 'Imported Note.md', to: 'Imported Note 2.md' }];
+    const preview = await api().invoke<Summary>(IPC.IMPORT_ANYTYPE_PREVIEW_BYTES, bytes);
+    expect(preview.renamed).toEqual(expected);
+    const run = await api().invoke<Summary>(IPC.IMPORT_ANYTYPE_RUN_BYTES, bytes);
+    expect(run.renamed).toEqual(expected);
+  });
+});
