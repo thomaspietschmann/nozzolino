@@ -38,8 +38,7 @@ test.describe('Editor keymaps', () => {
   test.afterAll(() => cleanup(keymapCtx));
 
   // Helper: open palette, create a new blank note, return editor locator.
-  // fromMarkdown guarantees a trailing empty paragraph, and NoteEditor places
-  // the cursor there on mount — so we just wait for the note to load.
+  // A new note has a blank body, so we just wait for its title in the header.
   async function freshNote(title: string) {
     const page = keymapCtx.page;
     await page.keyboard.press('Control+k');
@@ -52,9 +51,9 @@ test.describe('Editor keymaps', () => {
     await expect(editor).toBeVisible({ timeout: 5_000 });
     // Wait for this specific note's content to load (toBeVisible passes immediately
     // since the editor was already visible from the prior note).
-    await expect(editor.locator('h1').first()).toContainText(title, { timeout: 5_000 });
-    // The NoteEditor mount effect positions the cursor in the body paragraph.
-    // Click the last paragraph to ensure focus and correct cursor placement.
+    await expect(page.locator('main h1.cursor-text')).toHaveText(title, { timeout: 5_000 });
+    await expect(editor).toHaveText('');
+    // Click the empty paragraph to ensure focus.
     await editor.locator('p').last().click();
     return editor;
   }
@@ -87,8 +86,7 @@ test.describe('Editor keymaps', () => {
     const editor = await freshNote('h1-test');
     await keymapCtx.page.keyboard.type('My Heading');
     await keymapCtx.page.keyboard.press(`${MOD}+1`);
-    // The note title is also h1; use .last() to target the body heading.
-    await expect(editor.locator('h1').last()).toContainText('My Heading', { timeout: 2_000 });
+    await expect(editor.locator('h1')).toContainText('My Heading', { timeout: 2_000 });
   });
 
   test(`${MOD}+2 sets heading level 2`, async () => {
@@ -109,10 +107,8 @@ test.describe('Editor keymaps', () => {
     const editor = await freshNote('para-test');
     await keymapCtx.page.keyboard.type('Was a heading');
     await keymapCtx.page.keyboard.press(`${MOD}+1`);
-    // Two h1s at this point (title + body); wait for the body one to contain the text.
-    await expect(editor.locator('h1').last()).toContainText('Was a heading', { timeout: 2_000 });
+    await expect(editor.locator('h1')).toContainText('Was a heading', { timeout: 2_000 });
     await keymapCtx.page.keyboard.press(`${MOD}+0`);
-    // The body block is now a paragraph; the title h1 remains.
     await expect(editor.locator('p').filter({ hasText: 'Was a heading' })).toBeVisible({ timeout: 2_000 });
     await expect(editor).toContainText('Was a heading');
   });
@@ -182,9 +178,9 @@ test.describe('Markdown input rules', () => {
     const editor = page.locator('.ProseMirror');
     await expect(editor).toBeVisible({ timeout: 5_000 });
     // Wait for this specific note's content to load.
-    await expect(editor.locator('h1').first()).toContainText(title, { timeout: 5_000 });
-    // fromMarkdown guarantees a trailing empty paragraph; NoteEditor positions
-    // the cursor there on mount. Click it to ensure focus is in the body.
+    await expect(page.locator('main h1.cursor-text')).toHaveText(title, { timeout: 5_000 });
+    await expect(editor).toHaveText('');
+    // Click the empty paragraph to ensure focus.
     await editor.locator('p').last().click();
     return editor;
   }
@@ -192,9 +188,7 @@ test.describe('Markdown input rules', () => {
   test('# + space converts to heading 1', async () => {
     const editor = await freshInputNote('ir-h1');
     await inputCtx.page.keyboard.type('# ');
-    // The note already has a title h1; typing '# ' creates a second (empty) h1.
-    // Use first() to avoid strict-mode rejection on 2 matching elements.
-    await expect(editor.locator('h1').first()).toBeVisible({ timeout: 2_000 });
+    await expect(editor.locator('h1')).toBeVisible({ timeout: 2_000 });
   });
 
   test('## + space converts to heading 2', async () => {
