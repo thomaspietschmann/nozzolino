@@ -214,8 +214,11 @@ export async function readImage(notePath: string, src: string): Promise<VaultIma
 
 /** File types that run code when opened; a link in a synced note must not start them silently. */
 const EXECUTABLE_EXTENSIONS = new Set([
-  '.app', '.appimage', '.bat', '.cmd', '.com', '.command', '.desktop', '.exe', '.jar', '.js',
-  '.lnk', '.msi', '.pkg', '.ps1', '.py', '.scpt', '.scr', '.sh', '.terminal', '.vbs', '.workflow',
+  '.action', '.app', '.appimage', '.applescript', '.appref-ms', '.bat', '.chm', '.cmd', '.com',
+  '.command', '.cpl', '.desktop', '.dmg', '.exe', '.fileloc', '.hta', '.inetloc', '.jar', '.jnlp',
+  '.js', '.jse', '.lnk', '.msc', '.msi', '.pif', '.pkg', '.prefpane', '.ps1', '.py', '.pyw', '.reg',
+  '.run', '.scf', '.scpt', '.scptd', '.scr', '.sh', '.terminal', '.tool', '.url', '.vb', '.vbe',
+  '.vbs', '.webloc', '.workflow', '.wsf', '.wsh',
 ]);
 
 /** Opens the destination of a link in a note with the default app of the OS. */
@@ -229,7 +232,7 @@ export async function openLink(notePath: string, href: string, win: BrowserWindo
   }
 
   const file = isAbsolute(target.path) ? target.path : join(currentVaultRoot, target.path);
-  if (target.kind === 'outside' || EXECUTABLE_EXTENSIONS.has(extname(file).toLowerCase())) {
+  if (target.kind === 'outside' || EXECUTABLE_EXTENSIONS.has(extname(file.replace(/[. ]+$/, '')).toLowerCase())) {
     const { response } = await dialog.showMessageBox(win, {
       type: 'question',
       message: 'Open this file?',
