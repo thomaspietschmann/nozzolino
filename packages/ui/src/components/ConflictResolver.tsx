@@ -245,7 +245,7 @@ function DiffColumn({ title, segments, side }: DiffColumnProps) {
       <div className="text-xs text-zinc-500 dark:text-zinc-400 font-medium uppercase tracking-wide mb-1 shrink-0">
         {title}
       </div>
-      <div className="flex-1 overflow-auto rounded bg-zinc-50 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 p-3 font-mono text-xs leading-5 min-h-0">
+      <div className="flex-1 overflow-auto rounded bg-zinc-50 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-words min-h-0">
         {segments.map((seg, i) => {
           // 'added' = present in conflict, absent in current; 'removed' = opposite
           const visible =

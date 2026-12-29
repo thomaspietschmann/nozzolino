@@ -485,10 +485,12 @@ describe('phone controls', () => {
     await click(find('note-delete'));
     expect(disk.has('A.md')).toBe(true);
     confirm.mockReturnValue(true);
+    await act(() => state().openConflict(conflict()));
     await click(find('note-menu-toggle'));
     await click(find('note-delete'));
     expect(disk.has('A.md')).toBe(false);
     expect(state().activeNoteId).toBeNull();
+    expect(find('conflict-resolver')).toBeNull();
   });
 });
 

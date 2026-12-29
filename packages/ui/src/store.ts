@@ -433,7 +433,7 @@ export const useStore = create<AppState>((set, get, api) => ({
       await ipc.deleteFile(note.path);
       set((s) => ({
         notes: s.notes.filter((n) => n.id !== id),
-        ...(s.activeNoteId === id ? CLOSED_NOTE : {}),
+        ...(s.activeNoteId === id ? { ...CLOSED_NOTE, activeConflict: null } : {}),
       }));
     });
   },
