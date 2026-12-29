@@ -43,7 +43,8 @@ class FakeDocTree : DocTree {
         return nodes.keys.filter { it.isNotEmpty() && VaultFiles.parentOf(it) == parentId }.map(::doc)
     }
 
-    override fun stat(id: String): Doc? = if (id in nodes) doc(id) else null
+    override fun stat(id: String): Doc? =
+        if (id in nodes) doc(id) else throw IllegalArgumentException("Failed to determine if $id is child")
 
     private fun freeId(parent: String, name: String): String {
         val dot = name.lastIndexOf('.').takeIf { it > 0 } ?: name.length

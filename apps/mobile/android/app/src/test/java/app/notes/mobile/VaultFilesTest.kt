@@ -141,6 +141,19 @@ class VaultFilesTest {
     }
 
     @Test
+    fun leftoverBackupsDoNotReviveDeletedNotes() {
+        tree.put("A.md", "current")
+        tree.put(".A.md.notes-bak", "old")
+        files.restoreBackups()
+        assertEquals(setOf("A.md"), tree.files())
+
+        tree.put(".A.md.notes-bak", "old")
+        files.delete("A.md")
+        files.restoreBackups()
+        assertEquals(emptySet<String>(), tree.files())
+    }
+
+    @Test
     fun replaceIfOnlyWritesOverTheExpectedContent() {
         tree.put("A.md", "edited")
         assertFalse(files.replaceIf("A.md", "synced".etag(), "server".toByteArray()))

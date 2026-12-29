@@ -14,7 +14,7 @@ interface DocTree {
     /** Children of a directory. Must throw rather than return an incomplete listing. */
     fun list(parentId: String): List<Doc>
 
-    /** Fresh metadata of one document, or null if the provider does not know the id. */
+    /** Fresh metadata of one document. Null or an exception if the id does not exist. */
     fun stat(id: String): Doc?
     fun create(parentId: String, mimeType: String, name: String): Doc
     fun rename(id: String, name: String): Doc
@@ -73,8 +73,15 @@ class VaultFiles(private val tree: DocTree) {
 
     /** Fresh metadata, or null if the path does not exist. */
     fun stat(path: String): Doc? = synchronized(LOCK) {
-        val id = ids[path]
-        (if (id == null) null else tree.stat(id)) ?: locate(path)
+        val cached = ids[path]
+        if (cached != null) {
+            try {
+                tree.stat(cached)?.let { return@synchronized it }
+            } catch (_: Exception) {
+                // Stale id, see read(). Shared storage throws for ids of removed files.
+            }
+        }
+        locate(path)
     }
 
     fun exists(path: String): Boolean = stat(path) != null
@@ -152,6 +159,8 @@ class VaultFiles(private val tree: DocTree) {
     }
 
     fun delete(path: String) = synchronized(LOCK) {
+        // A leftover backup would bring the note back on the next recovery.
+        locate(hidden(path, BACKUP_SUFFIX))?.let { tree.delete(it.id) }
         locate(path)?.let { tree.delete(it.id) }
         forget(path)
     }
@@ -204,7 +213,10 @@ class VaultFiles(private val tree: DocTree) {
 
     // ── Recovery ─────────────────────────────────────────────────────────────
 
-    /** Puts back files whose replacement was interrupted. Safe while the app is running. */
+    /**
+     * Puts back files whose replacement was interrupted and removes backups that are no
+     * longer needed. Safe while the app is running.
+     */
     fun restoreBackups() = synchronized(LOCK) {
         walkDirs { dir, docs -> repair(dir, docs, backupsOnly = true, emptyMap()) }
     }
@@ -242,7 +254,7 @@ class VaultFiles(private val tree: DocTree) {
                 if (leftover.target !in names && restorable) {
                     renameExact(doc, leftover.target)
                     names.add(leftover.target)
-                } else if (!backupsOnly) {
+                } else {
                     tree.delete(doc.id)
                 }
                 forget(join(dir, doc.name))
