@@ -521,6 +521,19 @@ describe('SyncEngine safety', () => {
     expect(etagCacheScope('/other', 'https://sync.example.com')).not.toBe(scope);
   });
 
+  it('deletes only the files the user was asked about', async () => {
+    await seedSynced(server, fs, cache, ...NOTES);
+    for (const p of NOTES.slice(0, 4)) await fs.deleteFile(p);
+    const { engine, held } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    // Another file goes missing while the question is on screen.
+    await fs.deleteFile(NOTES[4]!);
+    await engine.syncOnce();
+    await engine.resolveHeldDeletes('delete', held[0]);
+    expect([...server.files.keys()]).toEqual(NOTES);
+    expect(held.at(-1)?.remote).toEqual(NOTES.slice(0, 5));
+  });
+
   // ── Edit beats delete ─────────────────────────────────────────────────────
 
   it('pulls a note edited on the server after it was deleted locally', async () => {
@@ -629,6 +642,16 @@ describe('SyncEngine safety', () => {
     expect(await fs.exists('a.md')).toBe(false);
   });
 
+  it('verifies downloads against the listing when the ETag header is missing', async () => {
+    server.files.set('a.md', 'complete');
+    server.files.set('b.md', 'fine');
+    server.getFile = async (path) => ({ content: path === 'a.md' ? '<html>' : 'fine', etag: '' });
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res.failed.map((f) => f.path)).toEqual(['a.md']);
+    expect(res.pulled).toEqual(['b.md']);
+    expect(await fs.exists('a.md')).toBe(false);
+  });
+
   it('survives a throwing status callback', async () => {
     fs.seed('a.md', 'x');
     const engine = new SyncEngine({
@@ -701,6 +724,71 @@ describe('SyncEngine safety', () => {
     await engine.syncOnce();
     expect(await fs.exists('a.md')).toBe(false);
     expect(statuses).toEqual(['syncing']);
+  });
+
+  // ── Case-insensitive file systems (macOS) ─────────────────────────────────
+
+  /** Resolves names like APFS: any spelling finds the file, listings show the real one. */
+  class CaseInsensitiveFS extends MemoryVaultFS {
+    names = new Map<string, string>();
+    private real(path: string): string {
+      return this.names.get(path.toLowerCase()) ?? path;
+    }
+    override seed(path: string, content: string): void {
+      this.names.set(path.toLowerCase(), path);
+      super.seed(path, content);
+    }
+    override readFile(path: string): Promise<string> {
+      return super.readFile(this.real(path));
+    }
+    override async writeFile(path: string, content: string): Promise<void> {
+      if (!(await this.exists(path))) this.names.set(path.toLowerCase(), path);
+      return super.writeFile(this.real(path), content);
+    }
+    override exists(path: string): Promise<boolean> {
+      return super.exists(this.real(path));
+    }
+    override async deleteFile(path: string): Promise<void> {
+      await super.deleteFile(this.real(path));
+      this.names.delete(path.toLowerCase());
+    }
+  }
+
+  it('keeps a note that another device renamed only in case', async () => {
+    fs = new CaseInsensitiveFS();
+    await seedSynced(server, fs, cache, 'note.md', 'b.md');
+    server.files.set('Note.md', server.files.get('note.md')!);
+    server.files.delete('note.md');
+    const { engine } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    expect((await fs.listDirectory('')).map((e) => e.path).sort()).toEqual(['Note.md', 'b.md']);
+    expect((await engine.syncOnce()).deletedRemote).toEqual([]);
+    expect([...server.files.keys()].sort()).toEqual(['Note.md', 'b.md']);
+  });
+
+  it('removes the old name from the server after a local case-only rename', async () => {
+    fs = new CaseInsensitiveFS();
+    await seedSynced(server, fs, cache, 'note.md', 'b.md');
+    await fs.deleteFile('note.md');
+    fs.seed('Note.md', 'content of note.md');
+    const { engine } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    expect([...server.files.keys()].sort()).toEqual(['Note.md', 'b.md']);
+    expect(await fs.readFile('Note.md')).toBe('content of note.md');
+  });
+
+  it('does not mix up two server notes that differ only in case', async () => {
+    fs = new CaseInsensitiveFS();
+    await seedSynced(server, fs, cache, 'Note.md');
+    server.files.set('note.md', 'a different note');
+    const { engine, conflicts } = makeEngine(server, fs, cache);
+    const res = await engine.syncOnce();
+    expect(res.failed.map((f) => f.path)).toEqual(['note.md']);
+    expect(conflicts).toEqual([]);
+    expect(await fs.readFile('Note.md')).toBe('content of Note.md');
+    await engine.syncOnce();
+    expect(server.files.get('Note.md')).toBe('content of Note.md');
+    expect(server.files.get('note.md')).toBe('a different note');
   });
 
   // ── Paths ─────────────────────────────────────────────────────────────────

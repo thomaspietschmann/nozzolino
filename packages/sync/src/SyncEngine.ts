@@ -31,6 +31,9 @@ const isSafePath = (path: string): boolean =>
   !path.includes('\0') &&
   path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..');
 
+/** Equal for names that macOS, Windows and Android storage treat as the same file. */
+const foldPath = (path: string): string => path.normalize('NFC').toLowerCase();
+
 /** Thrown inside a pass once {@link SyncEngine.stop} was called. */
 class StoppedError extends Error {}
 
@@ -58,7 +61,8 @@ interface Version<T> {
 interface FileIO<T> {
   readLocal(path: string): Promise<Version<T>>;
   writeLocal(path: string, content: T): Promise<void>;
-  fetch(path: string): Promise<Version<T>>;
+  /** `listedEtag` is used to verify the download if a proxy dropped the ETag header. */
+  fetch(path: string, listedEtag?: string): Promise<Version<T>>;
   /** Resolves with the server's version when the upload was rejected as a conflict. */
   push(
     path: string,
@@ -161,12 +165,16 @@ export class SyncEngine {
   /**
    * Answers a held-back mass deletion and syncs again: 'delete' carries it out,
    * 'restore' forgets the files were ever synced, which copies them back to the
-   * side they are missing from.
+   * side they are missing from. Pass the set the user was asked about as `held`: more
+   * files may have gone missing since, and those must not be deleted unseen.
    */
-  async resolveHeldDeletes(action: 'delete' | 'restore'): Promise<void> {
+  async resolveHeldDeletes(
+    action: 'delete' | 'restore',
+    held: HeldDeletes | null = this.lastHeld,
+  ): Promise<void> {
     await this.current;
-    if (!this.lastHeld || this.stopped) return;
-    const paths = [...this.lastHeld.local, ...this.lastHeld.remote];
+    if (!held || !this.lastHeld || this.stopped) return;
+    const paths = [...held.local, ...held.remote];
     this.lastHeld = null;
     this.notifiedHeld = '';
     if (action === 'delete') this.approvedDeletes = new Set(paths);
@@ -246,7 +254,7 @@ export class SyncEngine {
       if (!server.has(path) && !local.has(path)) cache.delete(path);
     }
 
-    for (const path of new Set([...server.keys(), ...local])) {
+    for (const path of this.inOrder(server, local, planned)) {
       if (failed.has(path)) continue;
       const s = server.get(path);
       try {
@@ -263,6 +271,40 @@ export class SyncEngine {
       }
     }
     return result.conflicted.length > 0 || result.failed.length > 0 ? 'error' : 'synced';
+  }
+
+  /**
+   * All paths, starting with deletions whose name differs from another path only in
+   * case. That is a rename (note.md -> Note.md): on a case-insensitive file system both
+   * names are one file, so deleting the old name last would delete the renamed file.
+   */
+  private inOrder(
+    server: Map<string, ServerFileEntry>,
+    local: Set<string>,
+    planned: PlannedDeletes,
+  ): string[] {
+    const paths = [...new Set([...server.keys(), ...local])];
+    const spellings = new Map<string, number>();
+    for (const p of paths) spellings.set(foldPath(p), (spellings.get(foldPath(p)) ?? 0) + 1);
+    const first = (p: string): boolean =>
+      (planned.local.has(p) || planned.remote.has(p)) && spellings.get(foldPath(p))! > 1;
+    return [...paths.filter(first), ...paths.filter((p) => !first(p))];
+  }
+
+  /**
+   * Whether a file exists under exactly this name. 'alias': only a differently spelled
+   * name exists, which exists() also accepts on a case-insensitive file system.
+   */
+  private async lookup(path: string): Promise<'present' | 'absent' | 'alias'> {
+    if (!(await this.fs.exists(path))) return 'absent';
+    const segments = path.split('/');
+    for (let i = 0; i < segments.length; i++) {
+      const wanted = segments.slice(0, i + 1).join('/');
+      const entries = await this.fs.listDirectory(segments.slice(0, i).join('/'));
+      if (entries.some((e) => e.path === wanted)) continue;
+      return entries.some((e) => foldPath(e.path) === foldPath(wanted)) ? 'alias' : 'absent';
+    }
+    return 'present';
   }
 
   /** The status to end the pass with when no other file can succeed either, else null. */
@@ -378,7 +420,7 @@ export class SyncEngine {
         await this.push(io, path, local, known, result);
       } else {
         // Server changed. applyServer turns this into a conflict if local changed too.
-        await this.applyServer(io, path, await io.fetch(path), true, result);
+        await this.applyServer(io, path, await io.fetch(path, s.etag), true, result);
       }
       return;
     }
@@ -389,7 +431,7 @@ export class SyncEngine {
         await this.deleteRemote(io, path, s.etag, result);
       } else {
         // New on the server, or edited there after we deleted it.
-        await this.applyServer(io, path, await io.fetch(path), false, result);
+        await this.applyServer(io, path, await io.fetch(path, s.etag), false, result);
       }
       return;
     }
@@ -432,7 +474,7 @@ export class SyncEngine {
     etag: string,
     result: SyncResult,
   ): Promise<void> {
-    if (await this.fs.exists(path)) return; // recreated since the listing; next pass
+    if ((await this.lookup(path)) === 'present') return; // recreated since the listing; next pass
     try {
       await this.client.deleteFile(path, etag);
     } catch (err) {
@@ -458,9 +500,14 @@ export class SyncEngine {
     result: SyncResult,
   ): Promise<void> {
     const { cache, onLocalWrite } = this.deps;
-    const local = (await this.fs.exists(path)) ? await io.readLocal(path) : null;
+    const found = hadLocal ? await this.fs.exists(path) : await this.lookup(path);
+    const local = found && found !== 'absent' ? await io.readLocal(path) : null;
     // Gone, or just not readable right now? The next pass will know.
     if (hadLocal && !local) throw new Error(`${path}: local file vanished during the pass`);
+    if (found === 'alias') {
+      if (local?.etag === server.etag) return;
+      throw new Error(`${path}: another file has the same name in different case`);
+    }
     if (local?.etag === server.etag) {
       cache.set(path, server.etag);
       return;
@@ -478,9 +525,9 @@ export class SyncEngine {
     }
   }
 
-  /** Rejects a download whose content does not match its ETag (e.g. truncated). */
+  /** Rejects a download that does not match its ETag or has none (e.g. truncated, login page). */
   private verified<T>(path: string, content: T, actual: string, expected: string): Version<T> {
-    if (expected && expected !== actual) {
+    if (expected !== actual) {
       throw new Error(`${path}: downloaded content does not match its ETag`);
     }
     return { content, etag: actual };
@@ -493,9 +540,9 @@ export class SyncEngine {
       return { content, etag: await this.deps.hash(content) };
     },
     writeLocal: (path, content) => this.fs.writeFile(path, content),
-    fetch: async (path) => {
+    fetch: async (path, listedEtag = '') => {
       const { content, etag } = await this.client.getFile(path);
-      return this.verified(path, content, await this.deps.hash(content), etag);
+      return this.verified(path, content, await this.deps.hash(content), etag || listedEtag);
     },
     push: async (path, content, ifMatch) => {
       const res = await this.client.putFile(path, content, ifMatch);
@@ -521,9 +568,9 @@ export class SyncEngine {
       return { content, etag: await sha256Hex16Bytes(content) };
     },
     writeLocal: (path, content) => this.fs.writeBinaryFile(path, bytesToBase64(content)),
-    fetch: async (path) => {
+    fetch: async (path, listedEtag = '') => {
       const { bytes, etag } = await this.client.getBinary(path);
-      return this.verified(path, bytes, await sha256Hex16Bytes(bytes), etag);
+      return this.verified(path, bytes, await sha256Hex16Bytes(bytes), etag || listedEtag);
     },
     push: async (path, content, ifMatch) => {
       const res = await this.client.putBinary(path, content, ifMatch);
