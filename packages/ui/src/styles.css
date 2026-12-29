@@ -17,22 +17,24 @@
   font-variant-ligatures: none;
 }
 
-.ProseMirror p { @apply mb-3 leading-relaxed; }
-.ProseMirror h1 { @apply text-3xl font-bold mb-4 mt-6; }
-.ProseMirror h2 { @apply text-2xl font-semibold mb-3 mt-5; }
-.ProseMirror h3 { @apply text-xl font-semibold mb-2 mt-4; }
+.ProseMirror { @apply leading-snug; }
+.ProseMirror p { @apply mb-2; }
+.ProseMirror h1 { @apply text-2xl font-bold mb-2 mt-4; }
+.ProseMirror h2 { @apply text-xl font-semibold mb-1.5 mt-3; }
+.ProseMirror h3 { @apply text-lg font-semibold mb-1 mt-3; }
 .ProseMirror h4,
 .ProseMirror h5,
-.ProseMirror h6 { @apply text-lg font-medium mb-2 mt-3; }
+.ProseMirror h6 { @apply text-base font-semibold mb-1 mt-2; }
+.ProseMirror > :first-child { @apply mt-0; }
 
 .ProseMirror blockquote {
-  @apply pl-4 border-l-4 border-accent/50 text-zinc-600 dark:text-zinc-400 italic my-3;
+  @apply pl-4 border-l-4 border-accent/50 text-zinc-600 dark:text-zinc-400 italic my-2;
 }
 
-.ProseMirror hr { @apply border-zinc-200 dark:border-zinc-700 my-6; }
+.ProseMirror hr { @apply border-zinc-200 dark:border-zinc-700 my-3; }
 
 .ProseMirror pre {
-  @apply bg-zinc-100 dark:bg-zinc-900 rounded-lg p-4 my-3 overflow-x-auto text-sm font-mono;
+  @apply bg-zinc-100 dark:bg-zinc-900 rounded-lg p-3 my-2 overflow-x-auto text-sm font-mono;
   white-space: pre;
 }
 .ProseMirror code {
@@ -40,11 +42,11 @@
 }
 .ProseMirror pre code { @apply bg-transparent dark:bg-transparent p-0; }
 
-.ProseMirror ul { @apply list-disc pl-6 mb-3; }
-.ProseMirror ol { @apply list-decimal pl-6 mb-3; }
-.ProseMirror li { @apply mb-1; }
+.ProseMirror ul { @apply list-disc pl-6 mb-2; }
+.ProseMirror ol { @apply list-decimal pl-6 mb-2; }
+.ProseMirror li { @apply mb-0.5; }
 .ProseMirror li > p,
-.ProseMirror .task-item__content > p { @apply mb-1; }
+.ProseMirror .task-item__content > p { @apply mb-0.5; }
 
 .ProseMirror a { @apply text-accent underline; }
 .ProseMirror img { @apply max-w-full rounded-lg my-2; }
@@ -56,11 +58,11 @@
 }
 
 .ProseMirror table {
-  @apply border-collapse w-full my-4 text-sm;
+  @apply border-collapse w-full my-2 text-sm;
 }
 .ProseMirror th,
 .ProseMirror td {
-  @apply border border-zinc-200 dark:border-zinc-700 px-3 py-2;
+  @apply border border-zinc-200 dark:border-zinc-700 px-2 py-1;
 }
 .ProseMirror th { @apply bg-zinc-100 dark:bg-zinc-800 font-semibold text-left; }
 .ProseMirror .selectedCell { @apply bg-accent/10; }
@@ -92,11 +94,11 @@
 
 /* ─── Task lists, footnotes, raw Markdown, missing images ────────────── */
 .ProseMirror li.task-item { @apply list-none flex items-start gap-2 -ml-6; }
-.ProseMirror li.task-item > label { @apply shrink-0 leading-relaxed; }
+.ProseMirror li.task-item > label { @apply shrink-0; }
 .ProseMirror li.task-item > label input { @apply cursor-pointer; accent-color: rgb(var(--accent)); }
 .ProseMirror .task-item__content { @apply flex-1 min-w-0; }
 .ProseMirror .footnote-ref { @apply text-accent; }
-.ProseMirror .footnote-def { @apply relative pl-10 my-3 text-sm text-zinc-600 dark:text-zinc-400; }
+.ProseMirror .footnote-def { @apply relative pl-10 my-2 text-sm text-zinc-600 dark:text-zinc-400; }
 .ProseMirror .footnote-def::before {
   content: "[" attr(data-footnote-def) "]";
   @apply absolute left-0 text-accent;
@@ -182,6 +184,22 @@
 .wikilink-dropdown__item--create {
   @apply text-zinc-400 dark:text-zinc-500 italic border-t border-zinc-200 dark:border-zinc-800;
 }
+
+.wikilink-dropdown__hint {
+  @apply px-4 py-2 text-sm italic text-zinc-400 dark:text-zinc-500;
+}
+
+/* ─── Warning behind a link to a missing note ────────────────────────── */
+.wikilink-missing {
+  @apply flex items-center gap-3 px-3 py-1.5 text-sm rounded-lg border shadow-lg;
+  @apply bg-white dark:bg-zinc-900 border-red-400/60 text-zinc-700 dark:text-zinc-300;
+  max-width: calc(100vw - 1rem);
+}
+.wikilink-missing button { @apply shrink-0 text-accent font-medium hover:underline; }
+
+/* ─── Quick-peek ─────────────────────────────────────────────────────── */
+.wikilink-peek .ProseMirror { @apply min-h-0; }
+.wikilink-peek input { @apply pointer-events-none; }
 
 /* ─── highlight.js token colours (dark theme) ───────────────────────── */
 .hljs-keyword     { @apply text-violet-400; }
