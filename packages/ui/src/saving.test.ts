@@ -89,7 +89,7 @@ const handlers: Record<string, (...args: string[]) => unknown> = {
     return conflictRecord(path!, copy);
   },
   'file:create': (title) => {
-    disk.set(`${title}.md`, `# ${title}\n`);
+    disk.set(`${title}.md`, '');
     return record(`id-${title}`, `${title}.md`);
   },
   'file:rename': (path, title) => {
@@ -123,6 +123,9 @@ Object.assign(window, {
     e2eVaultPath: null,
   },
 });
+
+// jsdom has no layout; ProseMirror measures the cursor to scroll to it.
+Range.prototype.getClientRects = () => [new DOMRect(0, 0, 1, 1)] as unknown as DOMRectList;
 
 const { useStore } = await import('./store.js');
 const { App } = await import('./App.js');
@@ -223,7 +226,7 @@ describe('pending edits are saved before the editor goes away', () => {
       await created;
     });
     expect(disk.get('A.md')).toContain('link');
-    expect(disk.get('C.md')).toBe('# C\n');
+    expect(disk.get('C.md')).toBe('');
     expect(state().activeNoteId).toBe('id-C');
   });
 
@@ -352,6 +355,24 @@ describe('saves are bound to their note', () => {
     await autosave();
     expect(disk.get('Renamed.md')).toContain('alpha one two');
     expect(disk.has('A.md')).toBe(false);
+  });
+
+  it('keeps the undo history when the rename changes links in the note', async () => {
+    disk.set('A.md', '[[A]]\n\nalpha');
+    emit('vault:fileChanged', { event: 'change', relativePath: 'A.md', record: record('a', 'A.md') });
+    await settle();
+    type(' one');
+    await act(() => state().renameNote('a', 'Renamed'));
+    expect(typed()).toBe('alpha one');
+    expect(state().isDirty).toBe(false);
+    act(() => {
+      editor.view!.dom.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true })
+      );
+    });
+    expect(typed()).toBe('alpha');
+    await autosave();
+    expect(disk.get('Renamed.md')).toBe('[[Renamed]]\n\nalpha');
   });
 
   /** Runs a rename of A and calls `during` after the files moved but before the UI knows. */
