@@ -250,3 +250,37 @@ describe('renameNote', () => {
     expect(order).toEqual(['flush', 'rename']);
   });
 });
+
+describe('switching vaults', () => {
+  beforeEach(() => {
+    mockInvoke.mockReset();
+    useStore.setState({
+      vaultRoot: '/old',
+      notes: [makeRecord('id-1', 'A.md')],
+      activeNoteId: 'id-1',
+      activeNoteContent: 'old',
+      diskBody: 'old',
+      isDirty: false,
+      graphOpen: true,
+      conflicts: [{ noteId: 'id-1', notePath: 'A.md', conflictFilePath: 'c.md', detectedAt: new Date() }],
+    });
+  });
+
+  it('closes the old note before the new vault is opened', async () => {
+    let during: ReturnType<typeof getState> | undefined;
+    mockInvoke.mockImplementation(async (channel) => {
+      if (channel === 'vault:open') during = getState();
+      return [];
+    });
+    await getState().openVault('/new');
+    expect(during).toMatchObject({ activeNoteId: null, notes: [], conflicts: [], graphOpen: false });
+    expect(getState().vaultRoot).toBe('/new');
+  });
+
+  it('leaves no vault open when the new one cannot be opened', async () => {
+    mockInvoke.mockRejectedValue(new Error('EACCES'));
+    await expect(getState().openVault('/new')).rejects.toThrow('EACCES');
+    expect(getState().vaultRoot).toBeNull();
+    expect(getState().activeNoteId).toBeNull();
+  });
+});

@@ -231,7 +231,26 @@ export const useStore = create<AppState>((set, get) => ({
   async openVault(path: string) {
     if (!(await get().flushPendingEdits())) return;
     navigation++;
-    const records = await ipc.openVault(path);
+    const previous = get().vaultRoot;
+    if (previous !== null && previous !== path) {
+      // Nothing of the old vault may stay editable: a save would land in the new one.
+      set({
+        notes: [],
+        ...CLOSED_NOTE,
+        conflicts: [],
+        activeConflict: null,
+        showConflictsPanel: false,
+        graphOpen: false,
+        syncStatus: 'synced',
+      });
+    }
+    let records: NoteRecord[];
+    try {
+      records = await ipc.openVault(path);
+    } catch (err) {
+      set({ vaultRoot: null });
+      throw err;
+    }
     const relTypes = await ipc.getRelationshipTypes();
     // Clear stale index immediately — runSearch returns [] until the new one is ready.
     searchIdx = null;

@@ -9,6 +9,11 @@ const IGNORED_DIRS = new Set([
   '.trash',
 ]);
 
+/** True for files and folders that are never part of the vault. */
+export function isIgnoredName(name: string): boolean {
+  return name.startsWith('.') || IGNORED_DIRS.has(name);
+}
+
 /** Recursively scans the vault and returns all vault-relative .md file paths. */
 export async function scanVault(vaultFS: VaultFS): Promise<string[]> {
   const results: DirEntry[] = [];
@@ -41,7 +46,7 @@ async function walk(
   }
 
   for (const entry of entries) {
-    if (entry.name.startsWith('.') || IGNORED_DIRS.has(entry.name)) continue;
+    if (isIgnoredName(entry.name)) continue;
     if (entry.isDirectory) {
       await walk(vaultFS, entry.path, results, strict);
     } else if (entry.name.endsWith('.md') && !entry.name.includes(SYNCTHING_CONFLICT_INFIX)) {

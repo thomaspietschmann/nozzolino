@@ -209,7 +209,7 @@ user can run on their home server or VPS.
 - Settings screen: radio (Syncthing / Server / None), server URL + token inputs, test-connection button
 - ETag cache persisted to `app.getPath('userData')` JSON; survives restarts
 - Integration tests for all routes: supertest; happy path, 409, 401, 404
-- `ghcr.io` publish in `release-desktop.yml` CI workflow
+- `ghcr.io` publish in `release.yml` CI workflow
 
 **Done when:** `docker run -e SYNC_TOKEN=… -v /my/vault:/data ghcr.io/…/notesthingy-server`
 starts the server. Desktop and Android clients sync to it. Conflicts surface via the M5 flow.

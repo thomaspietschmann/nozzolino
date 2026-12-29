@@ -1,13 +1,14 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { join } from 'path';
 import { registerIpcHandlers } from './ipc';
-import { setMainWindow } from './mainWindow';
+import { getMainWindow, setMainWindow } from './mainWindow';
 import { closeVault } from './vaultManager';
 import { installFlushOnClose } from './flushOnClose.js';
+import { fileArgument, requestOpenFile } from './openFile.js';
 
 // In E2E mode hide the window so it does not pop up on the user's screen.
 // Playwright can still interact with hidden windows via webContents.
-const isE2E = !!process.env['E2E_VAULT_PATH'];
+const isE2E = !!process.env['E2E_VAULT_PATH'] || !!process.env['E2E_USER_DATA'];
 
 // Isolate persisted config (settings.json, sync-etag-cache.json) during E2E so
 // tests never read or clobber the user's real app data. Must run before any
@@ -72,16 +73,51 @@ function createWindow() {
   return win;
 }
 
-app.whenReady().then(() => {
-  // Once per process: ipcMain.handle throws when a channel is registered twice.
-  registerIpcHandlers();
-  createWindow();
+function showWindow() {
+  const win = getMainWindow();
+  if (!win) {
+    createWindow();
+    return;
+  }
+  if (isE2E) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+function start() {
+  const startFile = fileArgument(process.argv, process.cwd());
+  if (startFile) requestOpenFile(startFile);
+
+  app.on('second-instance', (_event, argv, workingDirectory, data) => {
+    if (!app.isReady()) return;
+    showWindow();
+    // Chromium may rewrite the argv it forwards, so the other instance parses its own.
+    const file =
+      (data as { file?: string | null } | null)?.file ?? fileArgument(argv, workingDirectory);
+    if (file) requestOpenFile(file);
   });
-});
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit();
-});
+  void app.whenReady().then(() => {
+    // Once per process: ipcMain.handle throws when a channel is registered twice.
+    registerIpcHandlers();
+    createWindow();
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+}
+
+// One instance per user data folder: a second one hands its file to the first.
+// E2E runs without a data folder of their own must not collide with a running app.
+const locks = !isE2E || !!process.env['E2E_USER_DATA'];
+if (!locks || app.requestSingleInstanceLock({ file: fileArgument(process.argv, process.cwd()) })) {
+  start();
+} else {
+  app.quit();
+}

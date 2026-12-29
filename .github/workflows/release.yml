@@ -1,13 +1,20 @@
-name: Release Desktop & Android
+name: Release
 
 on:
   push:
     tags: ['v*']
 
 jobs:
+  # Nothing is published from a commit that does not pass CI.
+  checks:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   # Build the Linux desktop artifacts (AppImage + .deb) via electron-builder
   # and attach them to the GitHub release for the tag.
   release-desktop:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -29,9 +36,6 @@ jobs:
 
       - name: Package desktop app (AppImage + deb)
         run: pnpm --filter @notes-app/desktop package
-        env:
-          # Skip electron-builder auto-publish; we attach assets ourselves.
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Upload desktop release assets
         uses: softprops/action-gh-release@v2
@@ -43,6 +47,7 @@ jobs:
   # Build a signed Android release APK and attach it to the GitHub release.
   # Signing material is provided via repository secrets; see docs/release.md.
   release-android:
+    needs: checks
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -75,6 +80,31 @@ jobs:
       - name: Capacitor sync (android)
         run: pnpm --filter @notes-app/mobile exec cap sync android
 
+      # Without them the build would fail late and with an obscure keystore error.
+      - name: Check signing secrets
+        run: |
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is not set (see docs/release.md)"
+              exit 1
+            fi
+          done
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      # v1.2.3 becomes 1002003, so that every release can replace the one before.
+      - name: Derive versionCode from the tag
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not of the form v1.2.3"
+            exit 1
+          fi
+          code=$((10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]}))
+          echo "ANDROID_VERSION_CODE=$code" >> "$GITHUB_ENV"
+
       - name: Decode signing keystore
         run: |
           echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.keystore"
@@ -104,3 +134,35 @@ jobs:
       - name: Remove decoded keystore
         if: always()
         run: rm -f "${RUNNER_TEMP}/release.keystore"
+
+  # Build and publish the bundled sync server OCI image to GHCR (M7).
+  server-image:
+    needs: checks
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Derive image metadata
+        id: meta
+        run: |
+          echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          echo "repo=ghcr.io/${GITHUB_REPOSITORY,,}-server" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ./server
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.repo }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.repo }}:latest

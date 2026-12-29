@@ -1,0 +1,73 @@
+/// <reference lib="dom" />
+import { test, expect } from '@playwright/test';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { launch, cleanup, sidebar } from './helpers.js';
+
+const PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+test('the content security policy blocks foreign code and nothing the app needs', async () => {
+  const server = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'image/png' }).end(PNG);
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const remote = `http://127.0.0.1:${(server.address() as AddressInfo).port}/remote.png`;
+
+  const ctx = await launch({
+    'Pictures.md': `![local](dot.png)\n\n![remote](${remote})\n\nSee [[Code]].\n`,
+    'Code.md': '```rust\nfn main() {}\n```\n',
+  });
+  const { page, vaultDir } = ctx;
+  try {
+    await writeFile(join(vaultDir, 'dot.png'), PNG);
+    await page.addInitScript(() => {
+      const seen: string[] = [];
+      (window as unknown as { violations: string[] }).violations = seen;
+      document.addEventListener('securitypolicyviolation', (e) =>
+        seen.push(`${e.violatedDirective} ${e.blockedURI}`),
+      );
+    });
+    await page.reload();
+    const violations = () =>
+      page.evaluate(() => (window as unknown as { violations: string[] }).violations);
+
+    await sidebar(page).getByText('Pictures').click();
+    for (const alt of ['local', 'remote']) {
+      await expect
+        .poll(() => page.locator(`img[alt="${alt}"]`).evaluate((i: HTMLImageElement) => i.naturalWidth))
+        .toBe(1);
+    }
+    // Highlighting, the search index worker and the graph.
+    await sidebar(page).getByText('Code').click();
+    await expect(page.locator('.ProseMirror')).toContainText('fn main');
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.locator('input[placeholder*="Search"]').first().fill('main');
+    await expect(page.locator('mark')).toHaveText('main');
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('ControlOrMeta+g');
+    await expect(page.locator('canvas').first()).toBeVisible();
+    expect(await violations()).toEqual([]);
+
+    const ran = await page.evaluate(async () => {
+      const script = document.createElement('script');
+      script.textContent = 'window.injected = true';
+      document.body.append(script);
+      const handler = document.createElement('img');
+      handler.setAttribute('onerror', 'window.injected = true');
+      handler.src = 'data:image/png;base64,broken';
+      document.body.append(handler);
+      await new Promise((done) => setTimeout(done, 200));
+      return (window as unknown as { injected?: boolean }).injected ?? false;
+    });
+    expect(ran).toBe(false);
+    await expect.poll(violations).not.toEqual([]);
+  } finally {
+    await cleanup(ctx);
+    server.close();
+  }
+});

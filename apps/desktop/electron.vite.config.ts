@@ -2,6 +2,7 @@ import { createRequire } from 'module';
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
+import { devCsp } from '../../scripts/viteDevCsp';
 
 const _require = createRequire(import.meta.url);
 
@@ -47,7 +48,7 @@ export default defineConfig({
         '@': resolve('../../packages/ui/src'),
       },
     },
-    plugins: [react()],
+    plugins: [react(), devCsp()],
     css: {
       postcss: {
         plugins: [

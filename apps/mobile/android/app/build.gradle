@@ -8,7 +8,8 @@ android {
         applicationId "app.notes.mobile"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
+        // Set by the release workflow from the tag; 1 for local builds.
+        versionCode((System.getenv("ANDROID_VERSION_CODE") ?: "1").toInteger())
         versionName "0.1.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
@@ -21,7 +22,7 @@ android {
         jvmTarget = "21"
     }
     // Release signing is configured from environment variables in CI
-    // (see .github/workflows/release-android-desktop.yml). When the keystore
+    // (see .github/workflows/release.yml). When the keystore
     // env vars are absent (e.g. local debug builds), we gracefully fall back
     // to the debug signing config so `assembleRelease` still works locally.
     def releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")

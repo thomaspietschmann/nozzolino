@@ -108,3 +108,14 @@ export interface SearchResult {
   /** Relevance rank, higher is better. */
   score: number;
 }
+
+/** A Markdown file the OS asked the app to open, resolved to a vault. */
+export type OpenFileRequest =
+  | {
+      kind: 'note';
+      vaultPath: string;
+      relativePath: string;
+      /** The folder is not a known vault: it must not be opened without asking. */
+      needsConfirm: boolean;
+    }
+  | { kind: 'rejected'; file: string; reason: string };

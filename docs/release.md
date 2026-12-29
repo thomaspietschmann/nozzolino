@@ -23,13 +23,18 @@ Releases are driven entirely by Git tags. Pushing a tag that matches `v*`
 
 ## What CI produces
 
-Three workflows fire on a `v*` tag:
+`release.yml` runs on a `v*` tag. It first runs all checks of `ci.yml` (type
+check, lint, tests, Android unit tests, package builds); nothing is published if
+one of them fails.
 
-| Workflow                         | Job               | Output |
-| -------------------------------- | ----------------- | ------ |
-| `release-desktop.yml`            | `server-image`    | Sync server OCI image pushed to GHCR (`ghcr.io/<owner>/<repo>-server:<tag>` and `:latest`) |
-| `release-android-desktop.yml`    | `release-desktop` | Linux desktop `*.AppImage` and `*.deb` attached to the GitHub Release |
-| `release-android-desktop.yml`    | `release-android` | Signed `notes-<tag>.apk` attached to the GitHub Release |
+| Job               | Output |
+| ----------------- | ------ |
+| `server-image`    | Sync server OCI image pushed to GHCR (`ghcr.io/<owner>/<repo>-server:<tag>` and `:latest`) |
+| `release-desktop` | Linux desktop `*.AppImage` and `*.deb` attached to the GitHub Release |
+| `release-android` | Signed `notes-<tag>.apk` attached to the GitHub Release |
+
+The APK's `versionCode` is derived from the tag (`v1.2.3` is `1002003`), so the
+tag must have that form.
 
 - Desktop artifacts are built with electron-builder (`appId
   com.notes-app.desktop`, targets AppImage + deb) into `apps/desktop/release`.
@@ -48,9 +53,9 @@ signed Android build requires these repository secrets:
 | `ANDROID_KEY_ALIAS`         | Key alias inside the keystore. |
 | `ANDROID_KEY_PASSWORD`      | Password for the key alias. |
 
-If these secrets are absent, `assembleRelease` falls back to debug signing
-(handy for local builds) — but the release CI job expects them and produces a
-properly signed APK only when they are set.
+The release job stops if one of these secrets is missing. A local
+`./gradlew assembleRelease` without `ANDROID_KEYSTORE_PATH` signs with the debug
+key.
 
 > The keystore is never committed. CI decodes it to a temp file at build time
 > and deletes it afterwards.

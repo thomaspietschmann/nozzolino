@@ -5,6 +5,7 @@ import type { SyncSettings } from '@notes-app/common';
 import * as vault from '../vaultManager.js';
 import * as settings from '../store.js';
 import * as syncManager from '../syncManager.js';
+import { takeOpenFileRequest } from '../openFile.js';
 import { getMainWindow } from '../mainWindow.js';
 
 function showOpenDialog(options: OpenDialogOptions) {
@@ -31,6 +32,19 @@ export function registerIpcHandlers() {
 
   ipcMain.handle(IPC.VAULT_GET_RECENT, async () => {
     return settings.getRecentVaults();
+  });
+
+  // ─── Files opened through the OS ────────────────────────────────────────
+  ipcMain.handle(IPC.OPEN_FILE_TAKE, async () => {
+    const recent = await settings.getRecentVaults();
+    return takeOpenFileRequest(
+      vault.getVaultRoot(),
+      recent.map((v) => v.path),
+    );
+  });
+
+  ipcMain.handle(IPC.OPEN_FILE_NOTE, async (_event, vaultPath: string, relativePath: string) => {
+    return vault.noteAt(vaultPath, relativePath);
   });
 
   // ─── File operations ─────────────────────────────────────────────────────

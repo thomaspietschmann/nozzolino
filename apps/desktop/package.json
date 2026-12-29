@@ -22,8 +22,7 @@
     "@notes-app/sync": "workspace:*",
     "@notes-app/ui": "workspace:*",
     "@notes-app/vault": "workspace:*",
-    "archiver": "^7.0.1",
-    "electron-updater": "^6.3.9"
+    "archiver": "^7.0.1"
   },
   "devDependencies": {
     "@playwright/test": "^1.61.0",
@@ -61,6 +60,13 @@
         "deb"
       ],
       "category": "Utility"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": "md",
+        "name": "Markdown",
+        "mimeType": "text/markdown"
+      }
+    ]
   }
 }

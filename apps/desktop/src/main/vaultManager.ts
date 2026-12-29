@@ -29,6 +29,7 @@ import archiver from 'archiver';
 import { startSync, stopSync } from './syncManager.js';
 import { getSyncConfig } from './store.js';
 import { getMainWindow, sendToRenderer } from './mainWindow.js';
+import { isScannedNote } from './openFile.js';
 import type { SyncSettings } from '@notes-app/common';
 import { ZipImportSource, prepareImport, writeImport } from '@notes-app/import';
 import type { ImportSummary } from '@notes-app/import';
@@ -72,6 +73,8 @@ export async function openVault(vaultPath: string) {
   // The old engine must not outlive its vault, not even while the new one is indexed.
   stopSync();
   await watcher?.close();
+  // Leftovers of the previous vault must not be applied to notes of the same name here.
+  forgetPendingChanges();
 
   currentVaultRoot = vaultPath;
   vaultFS = new NodeVaultFS(vaultPath);
@@ -276,11 +279,28 @@ export function linkForFile(notePath: string, absolutePath: string): string {
   return encodeLinkPath(sep === '\\' ? path.replaceAll(sep, '/') : path);
 }
 
-export async function closeVault(): Promise<void> {
-  stopSync();
+function forgetPendingChanges(): void {
   for (const { timer } of pendingUnlinks.values()) clearTimeout(timer);
   pendingUnlinks.clear();
   selfWriteHashes.clear();
+}
+
+/** The record of a note that may be newer than the watcher has reported. */
+export async function noteAt(vaultPath: string, relativePath: string): Promise<NoteRecord> {
+  if (!vaultFS || !vaultIndex || currentVaultRoot !== vaultPath) {
+    throw new Error('The vault is not open');
+  }
+  const known = vaultIndex.getNoteByPath(relativePath);
+  if (known) return known;
+  if (!(await isScannedNote(vaultFS, relativePath))) {
+    throw new Error(`Not a note of this vault: ${relativePath}`);
+  }
+  return vaultIndex.addOrRefresh(vaultFS, relativePath);
+}
+
+export async function closeVault(): Promise<void> {
+  stopSync();
+  forgetPendingChanges();
   // Reset first: a vault opened while the old watcher shuts down must not be cleared.
   const closing = watcher;
   watcher = null;

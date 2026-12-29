@@ -30,6 +30,8 @@ const app = Object.assign(new EventEmitter(), {
   getPath: () => '/nonexistent',
   setPath: () => {},
   quit: () => {},
+  isReady: () => true,
+  requestSingleInstanceLock: () => true,
 });
 
 vi.mock('electron', () => ({

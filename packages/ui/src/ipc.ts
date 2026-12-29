@@ -1,5 +1,11 @@
 import { IPC } from '@notes-app/common';
-import type { NoteRecord, ConflictRecord, SyncSettings, SyncStatus } from '@notes-app/common';
+import type {
+  NoteRecord,
+  ConflictRecord,
+  OpenFileRequest,
+  SyncSettings,
+  SyncStatus,
+} from '@notes-app/common';
 
 export interface TestConnectionResult {
   ok: boolean;
@@ -53,6 +59,19 @@ export const ipc = {
 
   openVault(vaultPath: string): Promise<NoteRecord[]> {
     return window.electronAPI.invoke<NoteRecord[]>(IPC.VAULT_OPEN, vaultPath);
+  },
+
+  /** Desktop only: the Markdown file the OS asked to open, once. */
+  takeOpenFile(): Promise<OpenFileRequest | null> {
+    return window.electronAPI.invoke<OpenFileRequest | null>(IPC.OPEN_FILE_TAKE);
+  },
+
+  openFileNote(vaultPath: string, relativePath: string): Promise<NoteRecord> {
+    return window.electronAPI.invoke<NoteRecord>(IPC.OPEN_FILE_NOTE, vaultPath, relativePath);
+  },
+
+  onOpenFileRequested(handler: () => void): () => void {
+    return window.electronAPI.on(IPC.OPEN_FILE_REQUESTED, handler);
   },
 
   getRecentVaults(): Promise<RecentVault[]> {
