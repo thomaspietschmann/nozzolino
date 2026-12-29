@@ -22,6 +22,8 @@ let ctx: TestCtx;
 
 test.beforeAll(async () => {
   ctx = await launch(VAULT);
+  // The folder tree is the secondary view
+  await ctx.page.getByTitle('Switch to A–Z').click();
   // Ensure Root is visible before tests run
   await ctx.page.waitForSelector('aside >> text=Root', { timeout: 10_000 });
 });
@@ -141,7 +143,7 @@ test('adding a tag via the metadata panel persists to the note', async () => {
   await ctx.page.locator('input[placeholder="Add tag…"]').fill('newtag');
   await ctx.page.locator('input[placeholder="Add tag…"]').press('Enter');
   // The tag should appear in the panel
-  await expect(ctx.page.getByText('newtag')).toBeVisible({ timeout: 3_000 });
+  await expect(ctx.page.getByRole('button', { name: 'Remove tag newtag' })).toBeVisible({ timeout: 3_000 });
 });
 
 test('removing a tag via the metadata panel updates the note', async () => {

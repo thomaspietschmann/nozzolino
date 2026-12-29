@@ -108,25 +108,102 @@ export function relinkMovedFolder(
 ): string {
   const movedLink = (path: string) =>
     encodeLinkPath(relativeTo(notePath, newDir + path.slice(oldDir.length)));
-  return (
-    rewriteLinkDestinations(content, (href) => {
-      // Like readImage: earlier versions wrote vault-relative links.
-      for (const base of [notePath, '']) {
-        const target = resolveLinkTarget(base, href);
-        if (target.kind !== 'vault' || !target.path.startsWith(`${oldDir}/`)) continue;
-        return movedLink(target.path) + (/[?#].*$/s.exec(href)?.[0] ?? '');
-      }
-      return null;
+  const relinked = rewriteLinkDestinations(content, (href) => {
+    // Like readImage: earlier versions wrote vault-relative links.
+    for (const base of [notePath, '']) {
+      const target = resolveLinkTarget(base, href);
+      if (target.kind !== 'vault' || !target.path.startsWith(`${oldDir}/`)) continue;
+      return movedLink(target.path) + hrefSuffix(href);
+    }
+    return null;
+  });
+  return relinkUnencoded(relinked, oldDir, movedLink);
+}
+
+/** Query and fragment of a link destination. */
+function hrefSuffix(href: string): string {
+  return /[?#].*$/s.exec(href)?.[0] ?? '';
+}
+
+/** Earlier versions also left spaces unencoded, which does not read as a link. */
+function relinkUnencoded(
+  content: string,
+  oldDir: string,
+  movedLink: (path: string) => string,
+): string {
+  if (!/\s/.test(oldDir)) return content;
+  return content
+    .split(`](${oldDir}/`)
+    .map((part, i) => {
+      const file = i > 0 ? /^[^\s()]+(?=\))/.exec(part)?.[0] : undefined;
+      if (file) return `](${movedLink(`${oldDir}/${file}`)}${part.slice(file.length)}`;
+      return i > 0 ? `](${oldDir}/${part}` : part;
     })
-      // They also left spaces unencoded, which does not read as a link.
-      .split(`](${oldDir}/`)
-      .map((part, i) => {
-        const file = i > 0 && /\s/.test(oldDir) ? /^[^\s()]+(?=\))/.exec(part)?.[0] : undefined;
-        if (file) return `](${movedLink(`${oldDir}/${file}`)}${part.slice(file.length)}`;
-        return i > 0 ? `](${oldDir}/${part}` : part;
-      })
-      .join('')
+    .join('');
+}
+
+/** Applies `rewrite` to everything outside of fenced code blocks and inline code. */
+function outsideCode(markdown: string, rewrite: (text: string) => string): string {
+  const code =
+    /^ {0,3}(`{3,}|~{3,})[^\n]*\n(?:[\s\S]*?\n)??(?: {0,3}\1[`~]*[ \t]*$|(?![\s\S]))|(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\2(?!`)/gm;
+  let result = '';
+  let end = 0;
+  for (const match of markdown.matchAll(code)) {
+    result += rewrite(markdown.slice(end, match.index)) + match[0];
+    end = match.index + match[0].length;
+  }
+  return result + rewrite(markdown.slice(end));
+}
+
+/**
+ * Keeps links valid after a note was moved to another folder. `notePath` is the note the
+ * text belongs to; for the moved note that is its new path. Its links are relative to the
+ * old folder and are rebased; in other notes only links to the moved files change.
+ *
+ * `exists` tells note-relative links from the vault-relative ones of earlier versions.
+ */
+export function relinkMovedNote(
+  content: string,
+  notePath: string,
+  move: NoteRename,
+  exists: (path: string) => boolean = () => true,
+): string {
+  const { oldPath, newPath, attachmentsMoved } = move;
+  const isMovedNote = notePath === newPath;
+  const oldDir = attachmentDir(oldPath);
+  const newDir = attachmentDir(newPath);
+  const pathAfter = (path: string) => {
+    if (path === oldPath) return newPath;
+    const inDir = attachmentsMoved && path.startsWith(`${oldDir}/`);
+    return inDir ? newDir + path.slice(oldDir.length) : path;
+  };
+  const linkTo = (path: string) => encodeLinkPath(relativeTo(notePath, path));
+
+  const relinked = outsideCode(content, (text) =>
+    rewriteLinkDestinations(text, (href) => {
+      const target = resolveLinkTarget(isMovedNote ? oldPath : notePath, href);
+      if (target.kind === 'outside' && target.path.startsWith('../')) {
+        return isMovedNote ? linkTo(target.path) + hrefSuffix(href) : null;
+      }
+      if (target.kind !== 'vault') return null;
+      const legacy = resolveLinkTarget('', href);
+      const legacyPath = legacy.kind === 'vault' ? legacy.path : target.path;
+      const isMoved = (path: string) => pathAfter(path) !== path;
+      if (!isMovedNote && !isMoved(target.path) && !isMoved(legacyPath)) return null;
+
+      let path = target.path;
+      if (!isMoved(path) && !exists(path) && (isMoved(legacyPath) || exists(legacyPath))) {
+        path = legacyPath;
+      }
+      if (!isMovedNote && !isMoved(path)) return null;
+      path = pathAfter(path);
+      const current = resolveLinkTarget(notePath, href);
+      if (current.kind === 'vault' && current.path === path) return null;
+      return linkTo(path) + hrefSuffix(href);
+    }),
   );
+  if (!attachmentsMoved) return relinked;
+  return relinkUnencoded(relinked, oldDir, (path) => linkTo(pathAfter(path)));
 }
 
 export interface NoteRename {
@@ -137,11 +214,14 @@ export interface NoteRename {
 }
 
 /**
- * Applies to a text what renaming a note did to the files on disk. Used for text that was
+ * Applies to a text what renaming or moving a note did to the files on disk. Used for text that was
  * still in the editor at that time; `notePath` is the note the text belongs to.
  */
 export function relinkAfterRename(content: string, notePath: string, rename: NoteRename): string {
   const { oldPath, newPath, attachmentsMoved } = rename;
+  if (posixDirname(oldPath) !== posixDirname(newPath)) {
+    return relinkMovedNote(content, notePath, rename);
+  }
   const relinked = attachmentsMoved
     ? relinkMovedFolder(content, notePath, attachmentDir(oldPath), attachmentDir(newPath))
     : content;

@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { _electron as electron } from 'playwright';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { launch, cleanup, MAIN, type TestCtx } from './helpers';
+import { launch, cleanup, keepSidebarOpen, MAIN, type TestCtx } from './helpers';
 
 const NOTE = `---
 id: n1
@@ -94,6 +94,7 @@ test.describe('M7 sync settings', () => {
     });
     const page2 = await app2.firstWindow();
     await page2.waitForLoadState('domcontentloaded');
+    await keepSidebarOpen(page2);
     await page2.click('button[title="Settings"]');
     // Server mode still active → its inputs are shown with the saved URL.
     await expect(page2.getByTestId('sync-server-url')).toHaveValue(stub.url);

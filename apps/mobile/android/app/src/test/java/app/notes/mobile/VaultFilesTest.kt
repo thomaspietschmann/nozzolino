@@ -88,6 +88,69 @@ class VaultFilesTest {
         assertEquals(setOf("a/Note.md"), tree.files())
     }
 
+    private fun withoutMoveSupport(alsoFailing: (String, String) -> Boolean = { _, _ -> false }) {
+        tree.onCall = { op, id ->
+            if (op == "move") throw UnsupportedOperationException()
+            if (alsoFailing(op, id)) throw IOException("boom")
+        }
+    }
+
+    @Test
+    fun moveKeepsTheNameAndCreatesTheFolder() {
+        for (supported in listOf(true, false)) {
+            if (!supported) withoutMoveSupport()
+            tree.put("a/Note.md", "x")
+            tree.put("a/Note/sub/1.png", "one")
+            files.read("a/Note.md")
+            files.move("a/Note.md", "b/c/Note.md")
+            files.move("a/Note", "b/c/Note")
+            assertEquals(setOf("b/c/Note.md", "b/c/Note/sub/1.png"), tree.files())
+            assertEquals("x", files.read("b/c/Note.md")!!.toString(Charsets.UTF_8))
+            assertNull(files.read("a/Note.md"))
+            files.move("b/c/Note.md", "Note.md")
+            assertEquals("x", tree.text("Note.md"))
+            tree.remove("b")
+            tree.remove("Note.md")
+        }
+    }
+
+    @Test
+    fun moveNeverReplacesAnything() {
+        tree.put("Note.md", "mine")
+        tree.put("work/note.md", "other")
+        tree.put("Dir/1.png", "one")
+        assertThrows(IOException::class.java) { files.move("Note.md", "work/Note.md") }
+        assertThrows(IOException::class.java) { files.move("Dir", "Dir/sub/Dir") }
+        assertThrows(IOException::class.java) { files.move("gone.md", "work/gone.md") }
+        assertEquals(setOf("Note.md", "work/note.md", "Dir/1.png"), tree.files())
+        assertEquals("other", tree.text("work/note.md"))
+    }
+
+    @Test
+    fun aMoveThatFailsHalfwayKeepsTheOriginal() {
+        for (failing in listOf("write", "rename", "delete")) {
+            tree.put("Dir/1.png", "one")
+            tree.put("Dir/2.png", "two")
+            var failed = false
+            withoutMoveSupport { op, _ -> (op == failing && !failed).also { if (it) failed = true } }
+            assertThrows(IOException::class.java) { files.move("Dir", "b/Dir") }
+            assertEquals(failing, setOf("Dir/1.png", "Dir/2.png"), tree.files())
+        }
+    }
+
+    @Test
+    fun inspectCountsNotesWithoutReadingThem() {
+        tree.onCall = { op, _ -> assertEquals("list", op) }
+        assertEquals(FolderOverview(0, isEmpty = true, complete = true), files.inspect())
+        tree.put("A.md", "a")
+        tree.put("sub/B.md", "b")
+        tree.put("sub/B.sync-conflict-20240101-120000-AAAAAAA.md", "b")
+        tree.put(".trash/C.md", "c")
+        tree.put("x.pdf", "")
+        assertEquals(FolderOverview(2, isEmpty = false, complete = true), files.inspect())
+        assertFalse(files.inspect(timeLimitMs = 0).complete)
+    }
+
     @Test
     fun renamedFolderTakesItsContentsAlong() {
         tree.put("Old/1.png", "one")

@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { useStore } from '../store.js';
 import type { SyncStatus } from '@notes-app/common';
-import { FileTree } from './FileTree.js';
-import { MonthBrowser } from './MonthBrowser.js';
+import { SidebarNotes, useSidebarView } from './SidebarNotes.js';
+import { useVaultUi, vaultName } from '../vaultUi.js';
 import { SyncSettings } from './SyncSettings.js';
 import { ImportDialog } from './ImportDialog.js';
 import { ACCENT_PRESETS } from '@notes-app/common';
@@ -14,30 +14,19 @@ const isMacOS = typeof window !== 'undefined' && window.electronAPI?.platform ==
 export function Sidebar() {
   const { notes, vaultRoot, createNote, theme, accent, setTheme, setAccent, syncStatus, toggleConflictsPanel, toggleHelp, exportVault, sidebarOpen, setSidebarOpen } =
     useStore();
-  const [newNoteTitle, setNewNoteTitle] = useState('');
-  const [showNewNote, setShowNewNote] = useState(false);
+  const openDialog = useVaultUi((s) => s.openDialog);
   const [showSettings, setShowSettings] = useState(false);
   const [showImport, setShowImport] = useState(false);
-  const [viewMode, setViewMode] = useState<'alpha' | 'month'>('alpha');
-
-  const vaultName = vaultRoot ? vaultRoot.split('/').pop() ?? vaultRoot : '';
-
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    const title = newNoteTitle.trim();
-    if (!title) return;
-    void createNote(title);
-    setNewNoteTitle('');
-    setShowNewNote(false);
-  };
+  const [viewMode, toggleViewMode] = useSidebarView();
 
   return (
     <aside className={
       // Mobile: fixed off-canvas drawer (z-40, full height, slides in/out).
-      // ≥md: static flex child at original w-60 — desktop layout unchanged.
-      'fixed inset-y-0 left-0 z-40 w-72 max-w-[80vw] transform transition-transform duration-200 ease-out'
-      + (sidebarOpen ? ' translate-x-0' : ' -translate-x-full')
-      + ' md:static md:z-auto md:w-60 md:max-w-none md:translate-x-0 md:transition-none'
+      // ≥md: static flex child that slides in next to the note.
+      // Invisible when closed, so that Tab does not reach it.
+      'fixed inset-y-0 left-0 z-40 w-72 max-w-[80vw] transform transition-[transform,margin,visibility] duration-200 ease-out'
+      + (sidebarOpen ? ' translate-x-0 md:ml-0' : ' -translate-x-full invisible md:-ml-60')
+      + ' md:static md:z-auto md:w-60 md:max-w-none md:translate-x-0'
       + ' shrink-0 flex flex-col bg-zinc-50 dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 select-none'
     } aria-label="Sidebar" data-open={sidebarOpen ? 'true' : 'false'} onClick={(e) => e.stopPropagation()}>
       {/* Mobile: close button in the header area */}
@@ -59,19 +48,25 @@ export function Sidebar() {
       <div className="flex items-center justify-between px-3 py-3 border-b border-zinc-200 dark:border-zinc-800">
         <div className="flex items-center gap-2 min-w-0">
           <SyncDot status={syncStatus} onClick={toggleConflictsPanel} />
-          <span className="font-medium text-zinc-800 dark:text-zinc-200 text-sm truncate">{vaultName}</span>
+          <button
+            title="Switch vault"
+            onClick={() => openDialog({ kind: 'switchVault' })}
+            className="font-medium text-zinc-800 dark:text-zinc-200 text-sm truncate hover:underline"
+          >
+            {vaultRoot ? vaultName(vaultRoot) : ''}
+          </button>
         </div>
         <div className="flex items-center gap-1">
           <button
             title="New note"
-            onClick={() => setShowNewNote((v) => !v)}
+            onClick={() => void createNote()}
             className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-lg leading-none"
           >
             +
           </button>
           <button
             title={viewMode === 'alpha' ? 'Switch to by month' : 'Switch to A–Z'}
-            onClick={() => setViewMode((m) => (m === 'alpha' ? 'month' : 'alpha'))}
+            onClick={toggleViewMode}
             className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none"
           >
             {viewMode === 'alpha' ? '📅' : 'A–Z'}
@@ -93,24 +88,7 @@ export function Sidebar() {
         </div>
       </div>
 
-      {/* New note input */}
-      {showNewNote && (
-        <form onSubmit={handleCreate} className="px-3 py-2 border-b border-zinc-200 dark:border-zinc-800">
-          <input
-            autoFocus
-            value={newNoteTitle}
-            onChange={(e) => setNewNoteTitle(e.target.value)}
-            placeholder="Note title…"
-            className="w-full bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-sm rounded px-2 py-1.5 outline-none placeholder-zinc-500 dark:placeholder-zinc-600 focus:ring-1 ring-accent"
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setShowNewNote(false);
-            }}
-          />
-        </form>
-      )}
-
-      {/* Note list — alphabetical or by month */}
-      {viewMode === 'alpha' ? <FileTree notes={notes} /> : <MonthBrowser notes={notes} />}
+      <SidebarNotes notes={notes} view={viewMode} />
 
       {/* Settings panel */}
       {showSettings && (
@@ -183,7 +161,7 @@ export function Sidebar() {
   );
 }
 
-function SyncDot({ status, onClick }: { status: SyncStatus; onClick?: () => void }) {
+export function SyncDot({ status, onClick }: { status: SyncStatus; onClick?: () => void }) {
   // ADR-0009 4-state spec:
   //   synced  → solid green
   //   syncing → solid yellow (no pulse; pulse would look like an error)

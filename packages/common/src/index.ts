@@ -6,6 +6,7 @@ export type {
   ConflictRecord,
   VaultConfig,
   SyncSettings,
+  FolderOverview,
   SearchResult,
   SearchSnippet,
   OpenFileRequest,
@@ -15,9 +16,11 @@ export {
   FRONTMATTER_FIELDS,
   SYNTAX_HIGHLIGHT_LANGUAGES,
   ACCENT_PRESETS,
+  DEFAULT_ACCENT,
   IPC,
   SYNCTHING_CONFLICT_INFIX,
   AUTOSAVE_DEBOUNCE_MS,
+  TAG_SOFT_CAP,
   SEARCH_DEBOUNCE_MS,
   SEARCH_SNIPPET_LENGTH,
 } from './constants.js';
@@ -38,6 +41,7 @@ export {
   attachmentDir,
   relativeTo,
   relinkMovedFolder,
+  relinkMovedNote,
   relinkAfterRename,
 } from './linkPath.js';
 export type { LinkTarget, NoteRename } from './linkPath.js';

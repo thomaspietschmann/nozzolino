@@ -8,7 +8,8 @@ import { fileArgument, requestOpenFile } from './openFile.js';
 
 // In E2E mode hide the window so it does not pop up on the user's screen.
 // Playwright can still interact with hidden windows via webContents.
-const isE2E = !!process.env['E2E_VAULT_PATH'] || !!process.env['E2E_USER_DATA'];
+// E2E_USER_DATA alone starts the app like a user does, without opening a given vault.
+const isE2E = !!(process.env['E2E_VAULT_PATH'] || process.env['E2E_USER_DATA']);
 
 // Isolate persisted config (settings.json, sync-etag-cache.json) during E2E so
 // tests never read or clobber the user's real app data. Must run before any

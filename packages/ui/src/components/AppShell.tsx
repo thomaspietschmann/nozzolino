@@ -14,9 +14,11 @@ import { SaveErrorBanner } from './SaveErrorBanner.js';
 import { ConflictResolver } from './ConflictResolver.js';
 import { ConflictsPanel } from './ConflictsPanel.js';
 import { HelpOverlay } from './HelpOverlay.js';
+import { EmptyState } from './EmptyState.js';
+import { TopBar } from './TopBar.js';
+import { VaultDialogs } from './VaultDialogs.js';
 import { ipc } from '../ipc.js';
 import { handleFileChanged } from '../fileEvents.js';
-import { MOD } from '../help/shortcuts.js';
 
 export function AppShell() {
   const {
@@ -36,11 +38,11 @@ export function AppShell() {
     toggleSearch,
     setSearchOpen,
     toggleGraph,
-    toggleHelp,
     setHelpOpen,
-    createNote,
     sidebarOpen,
     setSidebarOpen,
+    toggleSidebar,
+    createNote,
   } = useStore();
 
   // Edge-swipe: right-from-edge opens drawer, left swipe closes — mobile only.
@@ -102,6 +104,15 @@ export function AppShell() {
         e.preventDefault();
         toggleGraph();
       }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 'n') {
+        e.preventDefault();
+        void createNote();
+      }
+      // The physical key too: many layouts have the backslash behind AltGr.
+      if ((e.ctrlKey || e.metaKey) && (e.key === '\\' || e.code === 'Backslash')) {
+        e.preventDefault();
+        toggleSidebar();
+      }
       if (e.key === 'Escape') {
         setSearchOpen(false);
         setHelpOpen(false);
@@ -109,7 +120,7 @@ export function AppShell() {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [toggleSearch, setSearchOpen, toggleGraph, setHelpOpen]);
+  }, [toggleSearch, setSearchOpen, toggleGraph, setHelpOpen, toggleSidebar, createNote]);
 
   // Derive the active note's conflict record (if any)
   const activeNote = notes.find((n) => n.id === activeNoteId);
@@ -123,6 +134,7 @@ export function AppShell() {
       <CommandPalette />
       <AddRelationshipDialog />
       <HelpOverlay />
+      <VaultDialogs />
       {activeConflict && <ConflictResolver />}
 
       {/* Mobile backdrop scrim — tapping it closes the drawer */}
@@ -137,17 +149,7 @@ export function AppShell() {
       <Sidebar />
 
       <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Mobile top bar with hamburger — hidden on desktop */}
-        <div className="md:hidden flex items-center h-12 shrink-0 px-2 border-b border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
-          <button
-            aria-label="Open sidebar"
-            data-testid="sidebar-toggle"
-            onClick={() => setSidebarOpen(true)}
-            className="p-2 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 text-xl leading-none"
-          >
-            ☰
-          </button>
-        </div>
+        <TopBar />
         <SaveErrorBanner />
         {activeNoteId && activeNoteContent !== null ? (
           <>
@@ -168,90 +170,9 @@ export function AppShell() {
         ) : graphOpen ? (
           <GraphView />
         ) : (
-          <EmptyState
-            onNewNote={() => createNote('Untitled')}
-            onPalette={toggleSearch}
-            onGraph={toggleGraph}
-            onHelp={toggleHelp}
-          />
+          <EmptyState />
         )}
       </main>
-    </div>
-  );
-}
-
-function EmptyState({ onNewNote, onPalette, onGraph, onHelp }: {
-  onNewNote: () => void;
-  onPalette: () => void;
-  onGraph: () => void;
-  onHelp: () => void;
-}) {
-  return (
-    <div className="flex-1 flex flex-col items-center justify-center px-8 py-16 text-center select-none">
-      {/* Logo / icon */}
-      <div className="w-16 h-16 mb-6 rounded-2xl bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-3xl shadow-inner">
-        📝
-      </div>
-
-      <h1 className="text-xl font-semibold text-zinc-800 dark:text-zinc-200 mb-1">
-        Welcome to notes-app
-      </h1>
-      <p className="text-sm text-zinc-500 dark:text-zinc-400 mb-8 max-w-sm">
-        Plain Markdown files. No lock-in. Syncs with Syncthing.
-      </p>
-
-      {/* Quick actions */}
-      <div className="flex flex-wrap gap-3 justify-center mb-10">
-        <button
-          onClick={onNewNote}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg bg-accent text-white text-sm font-medium hover:opacity-90 transition-opacity shadow"
-        >
-          <span className="text-base leading-none">＋</span>
-          New note
-        </button>
-        <button
-          onClick={onPalette}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-        >
-          <span>🔍</span>
-          Search
-          <kbd className="ml-1 text-xs text-zinc-400 dark:text-zinc-600 border border-zinc-300 dark:border-zinc-700 rounded px-1">{MOD}K</kbd>
-        </button>
-        <button
-          onClick={onGraph}
-          className="flex items-center gap-2 px-4 py-2 rounded-lg border border-zinc-300 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 text-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-        >
-          <span>🕸</span>
-          Graph
-          <kbd className="ml-1 text-xs text-zinc-400 dark:text-zinc-600 border border-zinc-300 dark:border-zinc-700 rounded px-1">{MOD}G</kbd>
-        </button>
-      </div>
-
-      {/* Feature highlights */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 max-w-lg text-left mb-8">
-        {[
-          { icon: '[[', label: 'Wikilinks', desc: 'Type [[ to link notes' },
-          { icon: '🏷', label: 'Tags', desc: 'Frontmatter tags + filter' },
-          { icon: '#', label: 'Markdown', desc: 'Full Markdown with autoformat' },
-          { icon: '🔄', label: 'Sync', desc: 'Conflict-safe Syncthing sync' },
-          { icon: '🌙', label: 'Themes', desc: 'Dark & light mode + accent' },
-          { icon: '🔍', label: 'Full-text search', desc: 'Instant across all notes' },
-        ].map((f) => (
-          <div key={f.label} className="p-3 rounded-lg bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60">
-            <div className="text-lg mb-1 font-mono text-accent">{f.icon}</div>
-            <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">{f.label}</div>
-            <div className="text-xs text-zinc-400 dark:text-zinc-500 mt-0.5">{f.desc}</div>
-          </div>
-        ))}
-      </div>
-
-      {/* Hint */}
-      <button
-        onClick={onHelp}
-        className="text-xs text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300 transition-colors flex items-center gap-1"
-      >
-        Click <strong>⌨</strong> in the sidebar to see all keyboard shortcuts
-      </button>
     </div>
   );
 }

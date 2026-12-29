@@ -1,48 +1,24 @@
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
-import type { ElectronApplication, Page } from 'playwright';
-import { mkdtemp, writeFile, rm } from 'fs/promises';
-import { join, resolve } from 'path';
-import { tmpdir } from 'os';
-import { fileURLToPath } from 'url';
+import { launch, cleanup, sidebar as sidebarOf } from './helpers.js';
+import type { TestCtx } from './helpers.js';
 
-const __dirname = fileURLToPath(new URL('.', import.meta.url));
-const MAIN = resolve(__dirname, '../dist/main/index.js');
+const fm = (id: string) =>
+  `---\nid: ${id}\ntags: []\ncreated: 2024-01-01T00:00:00.000Z\nmodified: 2024-01-01T00:00:00.000Z\n---\n`;
 
-let app: ElectronApplication;
-let page: Page;
-let vaultDir: string;
+let ctx: TestCtx;
+let page: TestCtx['page'];
 
 test.beforeAll(async () => {
-  vaultDir = await mkdtemp(join(tmpdir(), 'notes-e2e-'));
-
-  await writeFile(
-    join(vaultDir, 'Hello.md'),
-    '---\nid: e2e-note-1\ntags: []\ncreated: 2024-01-01T00:00:00.000Z\nmodified: 2024-01-01T00:00:00.000Z\n---\n# Hello\n\nSee also [[World]].\n',
-  );
-  await writeFile(
-    join(vaultDir, 'World.md'),
-    '---\nid: e2e-note-2\ntags: []\ncreated: 2024-01-01T00:00:00.000Z\nmodified: 2024-01-01T00:00:00.000Z\n---\n# World\n\nHello from World.\n',
-  );
-
-  app = await electron.launch({
-    args: [MAIN],
-    env: { ...process.env, E2E_VAULT_PATH: vaultDir },
+  ctx = await launch({
+    'Hello.md': fm('e2e-note-1') + '# Hello\n\nSee also [[World]].\n',
+    'World.md': fm('e2e-note-2') + '# World\n\nHello from World.\n',
   });
-
-  page = await app.firstWindow();
-  await page.waitForLoadState('domcontentloaded');
-  // Wait for vault to auto-open and notes to populate the sidebar
-  await page.waitForSelector('text=Hello', { timeout: 10_000 });
+  page = ctx.page;
 });
 
-test.afterAll(async () => {
-  await app.close();
-  await rm(vaultDir, { recursive: true, force: true });
-});
+test.afterAll(() => cleanup(ctx));
 
-// Sidebar is the <aside> element — scope note-list assertions to it
-const sidebar = () => page.locator('aside');
+const sidebar = () => sidebarOf(page);
 
 // ── 1. Vault loads ─────────────────────────────────────────────────────────────
 
@@ -62,8 +38,8 @@ test('clicking a note opens it in the editor', async () => {
 
 test('creating a note adds it to the sidebar', async () => {
   await page.getByTitle('New note').click();
-  await page.locator('input[placeholder="Note title…"]').fill('GrüßGott');
-  await page.locator('input[placeholder="Note title…"]').press('Enter');
+  await page.getByLabel('Note title').fill('GrüßGott');
+  await page.getByLabel('Note title').press('Enter');
   await expect(sidebar().getByText('GrüßGott')).toBeVisible({ timeout: 5_000 });
 });
 

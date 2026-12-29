@@ -24,7 +24,9 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
     title: 'Global',
     rows: [
       { keys: [`${MOD}+K`], description: 'Open command palette / search' },
+      { keys: [`${MOD}+N`], description: 'New note' },
       { keys: [`${MOD}+G`], description: 'Toggle graph view' },
+      { keys: [`${MOD}+\\`], description: 'Show or hide the sidebar' },
       { keys: ['⌨ button'], description: 'Show keyboard shortcuts (this overlay)' },
       { keys: ['Esc'], description: 'Close overlay / deselect' },
     ],

@@ -1,20 +1,28 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ACCENT_PRESETS } from '@notes-app/common';
 import { useStore } from './store.js';
+import { ipc } from './ipc.js';
 import { VaultOpenScreen } from './components/VaultOpenScreen.js';
 import { AppShell } from './components/AppShell.js';
 import { OpenFileRequest } from './components/OpenFileRequest.js';
 import { useFlushOnExit } from './hooks/useFlushOnExit.js';
 
 export function App() {
-  const { vaultRoot, theme, accent, openVault } = useStore();
+  const { vaultRoot, vaultOpening, theme, accent, openVault } = useStore();
+  const [starting, setStarting] = useState(vaultRoot === null);
+  const started = useRef(false);
   useFlushOnExit();
 
-  // Auto-open vault when running under Playwright E2E (E2E_VAULT_PATH env var)
-  // Run only on mount — intentional empty dep array (auto-open E2E vault)
+  // Reopen the last vault, or the one given by Playwright E2E (E2E_VAULT_PATH env var).
+  // If that fails, the open screen shows why and offers the other ones.
   useEffect(() => {
-    const e2ePath = window.electronAPI?.e2eVaultPath;
-    if (e2ePath && !vaultRoot) void openVault(e2ePath);
+    if (started.current || vaultRoot) return;
+    started.current = true; // React's StrictMode runs effects twice
+    const start = async () => {
+      const path = window.electronAPI?.e2eVaultPath ?? (await ipc.getRecentVaults())?.[0]?.path;
+      if (path) await openVault(path);
+    };
+    start().catch(console.error).finally(() => setStarting(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only auto-open
   }, []);
 
@@ -33,10 +41,16 @@ export function App() {
     }
   }, [accent]);
 
+  let screen = vaultRoot ? <AppShell /> : <VaultOpenScreen />;
+  if (starting || vaultOpening) {
+    screen = <div data-testid="vault-loading" className="h-screen bg-white dark:bg-zinc-950" />;
+  }
+
   return (
     <>
-      {vaultRoot ? <AppShell /> : <VaultOpenScreen />}
-      <OpenFileRequest />
+      {screen}
+      {/* Only after the start: opening the last vault and the one of a file must not overlap. */}
+      {!starting && <OpenFileRequest />}
     </>
   );
 }

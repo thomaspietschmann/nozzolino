@@ -57,8 +57,8 @@ test('edits are auto-saved: content persists after navigating away and back', as
 
 test('creating a note adds it to the sidebar and opens the editor', async () => {
   await ctx.page.getByTitle('New note').click();
-  await ctx.page.locator('input[placeholder="Note title…"]').fill('BrandNew');
-  await ctx.page.locator('input[placeholder="Note title…"]').press('Enter');
+  await ctx.page.getByLabel('Note title').fill('BrandNew');
+  await ctx.page.getByLabel('Note title').press('Enter');
   await expect(sidebar(ctx.page).getByText('BrandNew')).toBeVisible({ timeout: 5_000 });
   // New note should open automatically with an empty editor
   await expect(ctx.page.locator('.ProseMirror')).toBeVisible();

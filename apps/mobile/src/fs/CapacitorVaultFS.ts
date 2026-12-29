@@ -1,5 +1,6 @@
 import { registerPlugin } from '@capacitor/core';
 import type { VaultFS, DirEntry } from '@notes-app/vault';
+import type { FolderOverview } from '@notes-app/common';
 
 // ---------------------------------------------------------------------------
 // Native plugin proxy type — mirrors VaultPlugin.kt @PluginMethod signatures
@@ -7,13 +8,19 @@ import type { VaultFS, DirEntry } from '@notes-app/vault';
 
 interface VaultPluginProxy {
   // Lifecycle
+  /** Lets the user pick a folder. The open vault stays active until setRoot. */
   pickFolder(): Promise<{ uri: string }>;
+  /** Counts the notes of a picked folder without reading them. */
+  inspectFolder(options: { uri: string }): Promise<FolderOverview>;
   getSavedFolder(): Promise<{ uri: string | null }>;
+  /** Activates a folder and remembers it as the current vault. */
   setRoot(options: { uri: string }): Promise<void>;
   // VaultFS methods
   readFile(options: { path: string }): Promise<{ content: string }>;
   writeFile(options: { path: string; content: string }): Promise<void>;
   renameFile(options: { from: string; to: string }): Promise<void>;
+  /** Moves a file or folder to another folder; rejects if the target exists. */
+  moveFile(options: { from: string; to: string }): Promise<void>;
   deleteFile(options: { path: string }): Promise<void>;
   listDirectory(options: { path: string }): Promise<{ entries: DirEntry[] }>;
   exists(options: { path: string }): Promise<{ exists: boolean }>;
@@ -54,13 +61,12 @@ export class CapacitorVaultFS implements VaultFS {
   }
 
   /**
-   * Launch the SAF folder picker. Persists the chosen URI and activates it as the root.
+   * Launch the SAF folder picker. The folder becomes the root only when it is opened.
    * Returns the URI string on success, or null if cancelled.
    */
   async pickFolder(): Promise<string | null> {
     try {
       const { uri } = await NativeVaultPlugin.pickFolder();
-      this.savedUri = uri;
       return uri;
     } catch {
       return null;
@@ -103,6 +109,10 @@ export class CapacitorVaultFS implements VaultFS {
 
   renameFile(from: string, to: string): Promise<void> {
     return NativeVaultPlugin.renameFile({ from, to });
+  }
+
+  moveFile(from: string, to: string): Promise<void> {
+    return NativeVaultPlugin.moveFile({ from, to });
   }
 
   deleteFile(path: string): Promise<void> {

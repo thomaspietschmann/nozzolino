@@ -5,6 +5,9 @@ import {
   buildVaultIndex,
   writeNote,
   createNote,
+  createFolder,
+  moveNote,
+  listEmptyFolders,
   renameNote,
   updateFrontmatter,
   deleteNote,
@@ -29,6 +32,7 @@ import type { ImportSummary } from '@notes-app/import';
 import { WebVaultFS } from '../fs/WebVaultFS.js';
 import { CapacitorVaultFS, NativeVaultPlugin } from '../fs/CapacitorVaultFS.js';
 import { watchVaultByPoll, type CapacitorWatcher } from '../fs/CapacitorWatcher.js';
+import { readRecentVaults, rememberVault } from './recentVaults.js';
 import {
   NativeEtagCache,
   configureNativeSync,
@@ -419,6 +423,42 @@ function startMobileSync(config: SyncSettings): void {
   resumeMobileSync();
 }
 
+/** (Re-)starts the poll watcher for the open vault (native only). */
+function startWatcher(): void {
+  if (!vaultFS || !index) return;
+  // Inject a scanConflicts thunk so the watcher can diff conflicts each tick
+  // without importing vault ops (M6.5.2).
+  watcher = watchVaultByPoll(vaultFS, index, emit, selfWriteHashes, () =>
+    scanExistingConflicts(getCtx()),
+  );
+}
+
+function stopWatcher(): void {
+  watcher?.close();
+  watcher = null;
+}
+
+/**
+ * Makes `uri` the root of the native plugin. There is only one root, so if the folder
+ * cannot be read the previous vault becomes active again before this throws.
+ */
+async function switchNativeRoot(uri: string, capFS: CapacitorVaultFS): Promise<void> {
+  const previous = currentVaultUri;
+  try {
+    await NativeVaultPlugin.setRoot({ uri });
+    // An unreadable folder (e.g. permission revoked) must not look like an empty vault.
+    await capFS.listDirectory('');
+  } catch (err) {
+    if (previous && previous !== uri) await NativeVaultPlugin.setRoot({ uri: previous });
+    if (previous && vaultFS && index) {
+      startWatcher();
+      startMobileSync(readSyncConfig());
+    }
+    throw err;
+  }
+  currentVaultUri = uri;
+}
+
 /** Opens a vault file in another app (native) or a new tab (browser dev build). */
 async function openVaultFile(path: string): Promise<void> {
   if (Capacitor.isNativePlatform()) {
@@ -443,6 +483,8 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
       // previous vault would continue on the new one, so it must end before switching.
       stopMobileSync();
       await syncInFlight?.done;
+      // The watcher would compare the old index with the files of the new root.
+      stopWatcher();
 
       if (isNative) {
         // A background pass from an earlier session may still be running.
@@ -453,8 +495,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
 
         if (uriArg && uriArg !== 'default') {
           // Opening a specific URI (from getRecent click or auto-open)
-          await NativeVaultPlugin.setRoot({ uri: uriArg });
-          currentVaultUri = uriArg;
+          await switchNativeRoot(uriArg, capFS);
         } else {
           // Load previously saved URI (returning user)
           await capFS.open();
@@ -481,9 +522,6 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
 
       index = await buildVaultIndex(vaultFS);
 
-      // (Re-)start the poll watcher on native only.
-      // Close any previous watcher and clear the self-write registry first.
-      if (watcher) { watcher.close(); watcher = null; }
       selfWriteHashes.clear();
 
       if (Capacitor.isNativePlatform()) {
@@ -492,15 +530,8 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
           emit('vault:conflictDetected', record);
         }
 
-        // M6.5.2 — start the poll watcher; inject a scanConflicts thunk so
-        // the watcher can diff conflicts each tick without importing vault ops.
-        watcher = watchVaultByPoll(
-          vaultFS,
-          index,
-          emit,
-          selfWriteHashes,
-          () => scanExistingConflicts(getCtx()),
-        );
+        startWatcher();
+        if (currentVaultUri) rememberVault(currentVaultUri);
       }
 
       // Start server-mode sync if configured (no-op for syncthing/none).
@@ -513,8 +544,20 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     }
 
     // -----------------------------------------------------------------------
+    case 'vault:inspect': {
+      if (!Capacitor.isNativePlatform()) return null;
+      const uri = args[0] as string;
+      // Opened before, so the user has already agreed.
+      if (readRecentVaults().some((v) => v.path === uri)) return null;
+      if ((await NativeVaultPlugin.getSavedFolder()).uri === uri) return null;
+      return NativeVaultPlugin.inspectFolder({ uri });
+    }
+
     case 'vault:getRecent': {
       if (Capacitor.isNativePlatform()) {
+        const recent = readRecentVaults();
+        if (recent.length > 0) return recent;
+        // Older versions kept only the current folder, on the native side.
         try {
           const { uri } = await NativeVaultPlugin.getSavedFolder();
           if (uri) {
@@ -553,10 +596,26 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     }
 
     case 'file:create': {
-      const title = args[0] as string;
-      const record = await createNote(getCtx(), title);
+      const [title, dir] = args as [string, string | undefined];
+      const record = await createNote(getCtx(), title, dir);
       await synthesizeChanged(record.path, 'add', record);
       return record;
+    }
+
+    case 'file:move': {
+      const [relPath, targetDir] = args as [string, string];
+      const result = await moveNote(getCtx(), relPath, targetDir);
+      await synthesizeChanged(result.renamed.path, 'add', result.renamed);
+      return result;
+    }
+
+    case 'folder:create': {
+      const [parent, name] = args as [string, string];
+      return createFolder(getCtx(), parent, name);
+    }
+
+    case 'folder:list': {
+      return listEmptyFolders(getCtx().vaultFS);
     }
 
     case 'file:rename': {

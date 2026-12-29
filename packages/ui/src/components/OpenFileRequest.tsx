@@ -14,7 +14,7 @@ export async function openRequestedNote({ vaultPath, relativePath }: NoteRequest
     }
     await state.openVault(vaultPath);
     if (useStore.getState().vaultRoot !== vaultPath) {
-      return 'Unsaved changes could not be saved, so the vault was not switched.';
+      return useStore.getState().vaultError ?? 'The vault could not be opened.';
     }
   }
   const record = await ipc.openFileNote(vaultPath, relativePath);

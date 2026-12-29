@@ -273,14 +273,15 @@ describe('switching vaults', () => {
       return [];
     });
     await getState().openVault('/new');
-    expect(during).toMatchObject({ activeNoteId: null, notes: [], conflicts: [], graphOpen: false });
+    expect(during).toMatchObject({ vaultRoot: null, activeNoteId: null, conflicts: [], graphOpen: false });
     expect(getState().vaultRoot).toBe('/new');
   });
 
-  it('leaves no vault open when the new one cannot be opened', async () => {
+  it('returns to the old vault when the new one cannot be opened', async () => {
     mockInvoke.mockRejectedValue(new Error('EACCES'));
-    await expect(getState().openVault('/new')).rejects.toThrow('EACCES');
-    expect(getState().vaultRoot).toBeNull();
-    expect(getState().activeNoteId).toBeNull();
+    await getState().openVault('/new');
+    expect(getState()).toMatchObject({ vaultRoot: '/old', vaultError: 'EACCES', activeNoteId: null });
+    expect(getState().conflicts).toHaveLength(1);
+    expect(getState().notes).toHaveLength(1);
   });
 });

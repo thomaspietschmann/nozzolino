@@ -27,20 +27,25 @@ This guide covers everything the notes app can do, how to use it, and all keyboa
 
 When you first open the app, you are prompted to pick a **vault folder** — a plain directory on disk where all your notes will live as `.md` files. Notes are never stored in a proprietary database; you can open them in any text editor at any time.
 
+If the folder already has contents, the app asks before it indexes them. On the next start it reopens the last vault. To use another one, click the **vault name** at the top of the sidebar, or choose **Switch vault…** in the command palette.
+
 ---
 
 ## Notes — CRUD
 
 ### Creating a note
 
-Three ways:
-1. Click the **`+`** button in the sidebar header.
+Ways to do it:
+1. Press `Ctrl+N` / `⌘N`, or click the **`+`** button in the sidebar header.
 2. Open the command palette (`Ctrl+K` / `⌘K`) and choose **New note** (or type a title and press Enter when "New note" is selected).
-3. Type `[[My New Note]]` anywhere in an existing note and click the unresolved link — the app creates the note for you.
+3. Right-click (or long-press) a folder in the folder tree and choose **New note here**.
+4. Type `[[My New Note]]` anywhere in an existing note and click the unresolved link — the app creates the note for you.
+
+A new note is empty and starts in its title. Type the title and press **Enter** to continue in the text.
 
 ### Opening a note
 
-Click it in the sidebar file tree, or open it via the command palette (`Ctrl+K`).
+Click it in the sidebar, or open it via the command palette (`Ctrl+K`).
 
 ### Renaming a note
 
@@ -182,25 +187,33 @@ Each note has an optional YAML frontmatter block with `id`, `created`, `modified
 2. Type in the **"Add tag…"** input and press `Enter`.
 3. To remove a tag, click **×** next to it.
 
-Tags appear in the command palette as filter chips so you can narrow search results.
+Tags appear in the sidebar and in the command palette as filter chips so you can narrow the results. Above ten tags the panel shows a small hint; you can still add more.
+
+### Setting an emoji
+
+Click the smiley next to the note's title, or in the metadata panel, and choose or type an emoji. **Remove emoji** takes it away again.
 
 ---
 
 ## File tree & navigation
 
-The sidebar shows your notes in a **folder tree** — notes inside subfolders of your vault appear nested under their folder.
+The sidebar is hidden while you write. Open or hide it with the **☰** button or `Ctrl+\` / `⌘\` (the key next to Enter on many non-US keyboards).
+
+At its top you can filter all notes by title and tag. Click **A–Z** for the **folder tree**, where notes inside subfolders of your vault appear nested under their folder.
 
 - Click a **folder name** to expand/collapse it.
 - Click a **note** to open it.
 - **Keyboard navigation** inside the tree: use `↑`/`↓` to move focus, `Enter` to open, `←`/`→` to collapse/expand folders.
+- **+ New folder**, or **New folder here…** in the menu of a folder, creates a folder.
+- **Move to folder…** in the menu of a note moves it together with its attachments. Links are updated, and an existing note is never overwritten.
 
 ---
 
 ## Month view
 
-Click the **📅** button in the sidebar header to switch to the **month browser** — notes grouped by the month they were last modified.
+By default the sidebar shows the **month browser** — notes grouped by the month they were last modified.
 
-Click **A–Z** to switch back to the folder tree.
+Click **A–Z** to switch to the folder tree and **📅** to switch back. The app remembers your choice.
 
 ---
 
@@ -285,7 +298,7 @@ Paste an image (from clipboard) directly into the editor. The app saves it as a 
 Click the **⚙** button in the sidebar header to open settings.
 
 - **Theme** — switch between **Dark** (default) and **Light** mode.
-- **Accent colour** — pick one of several accent colours. The accent is used for links, active states, and the progress ring.
+- **Accent colour** — pick one of several accent colours. Magenta is the default. The accent is used for links, active states, and the progress ring.
 
 ---
 

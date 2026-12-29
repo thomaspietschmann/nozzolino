@@ -2,11 +2,11 @@ import { relative, basename, dirname, extname, isAbsolute, join, sep } from 'pat
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { readFile as readFileNode } from 'node:fs/promises';
+import { readdir, readFile as readFileNode } from 'node:fs/promises';
 import { dialog, shell } from 'electron';
 import type { MessageBoxOptions } from 'electron';
 import { IPC, encodeLinkPath, resolveLinkTarget } from '@notes-app/common';
-import type { NoteRecord, ConflictRecord } from '@notes-app/common';
+import type { FolderOverview, NoteRecord, ConflictRecord } from '@notes-app/common';
 import {
   buildVaultIndex,
   watchVault,
@@ -14,6 +14,10 @@ import {
   scanExistingConflicts,
   writeNote,
   createNote,
+  createFolder as createFolderOp,
+  moveNote,
+  inspectFolder,
+  listEmptyFolders,
   renameNote,
   updateFrontmatter as updateFrontmatterOp,
   deleteNote,
@@ -69,19 +73,34 @@ export function getIndex() {
   return vaultIndex;
 }
 
+/** Counts the notes of a folder that is not open yet. Reads no file. */
+export async function inspectVault(vaultPath: string): Promise<FolderOverview> {
+  return inspectFolder(new NodeVaultFS(vaultPath));
+}
+
+/** Forgets what is known about files of the open vault. */
+function resetFileTracking(): void {
+  for (const { timer } of pendingUnlinks.values()) clearTimeout(timer);
+  pendingUnlinks.clear();
+  selfWriteHashes.clear();
+}
+
 export async function openVault(vaultPath: string) {
+  // Fail before the open vault is touched. A missing folder would look like an empty vault.
+  await readdir(vaultPath);
   // The old engine must not outlive its vault, not even while the new one is indexed.
   stopSync();
   await watcher?.close();
-  // Leftovers of the previous vault must not be applied to notes of the same name here.
-  forgetPendingChanges();
+  // Paths of the previous vault mean other files in this one.
+  resetFileTracking();
 
   currentVaultRoot = vaultPath;
-  vaultFS = new NodeVaultFS(vaultPath);
+  const openedFS = new NodeVaultFS(vaultPath);
+  vaultFS = openedFS;
   vaultIndex = await buildVaultIndex(vaultFS);
 
   watcher = watchVault(vaultPath, async (event, absolutePath) => {
-    if (!vaultIndex || !vaultFS) return;
+    if (!vaultIndex || vaultFS !== openedFS) return;
     const relativePath = relative(vaultPath, absolutePath);
     const name = basename(absolutePath);
 
@@ -121,6 +140,7 @@ export async function openVault(vaultPath: string) {
 
     try {
       const record = await vaultIndex.addOrRefresh(vaultFS, relativePath);
+      if (vaultFS !== openedFS) return; // another vault was opened meanwhile
       const pending = pendingUnlinks.get(record.id);
       if (pending) {
         clearTimeout(pending.timer);
@@ -197,8 +217,21 @@ export async function writeFile(
   return writeNote(getCtx(), relativePath, body, baseBody);
 }
 
-export async function createFile(title: string): Promise<NoteRecord> {
-  return createNote(getCtx(), title);
+export async function createFile(title: string, dir?: string): Promise<NoteRecord> {
+  return createNote(getCtx(), title, dir);
+}
+
+export async function moveFile(relativePath: string, targetDir: string): Promise<RenameResult> {
+  return moveNote(getCtx(), relativePath, targetDir);
+}
+
+export async function createFolder(parent: string, name: string): Promise<string> {
+  return createFolderOp(getCtx(), parent, name);
+}
+
+/** Folders that do not follow from the paths of the notes. */
+export async function listFolders(): Promise<string[]> {
+  return listEmptyFolders(getCtx().vaultFS);
 }
 
 export async function renameFile(
@@ -279,12 +312,6 @@ export function linkForFile(notePath: string, absolutePath: string): string {
   return encodeLinkPath(sep === '\\' ? path.replaceAll(sep, '/') : path);
 }
 
-function forgetPendingChanges(): void {
-  for (const { timer } of pendingUnlinks.values()) clearTimeout(timer);
-  pendingUnlinks.clear();
-  selfWriteHashes.clear();
-}
-
 /** The record of a note that may be newer than the watcher has reported. */
 export async function noteAt(vaultPath: string, relativePath: string): Promise<NoteRecord> {
   if (!vaultFS || !vaultIndex || currentVaultRoot !== vaultPath) {
@@ -300,7 +327,7 @@ export async function noteAt(vaultPath: string, relativePath: string): Promise<N
 
 export async function closeVault(): Promise<void> {
   stopSync();
-  forgetPendingChanges();
+  resetFileTracking();
   // Reset first: a vault opened while the old watcher shuts down must not be cleared.
   const closing = watcher;
   watcher = null;

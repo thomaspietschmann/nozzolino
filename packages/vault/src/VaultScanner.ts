@@ -1,4 +1,5 @@
 import { SYNCTHING_CONFLICT_INFIX } from '@notes-app/common';
+import type { FolderOverview } from '@notes-app/common';
 import type { DirEntry, VaultFS } from './VaultFS.js';
 
 const IGNORED_DIRS = new Set([
@@ -31,6 +32,58 @@ export async function scanVaultEntries(vaultFS: VaultFS): Promise<DirEntry[]> {
   return results;
 }
 
+/** Counts the notes of a folder without reading them. Gives up after `timeLimitMs`. */
+export async function inspectFolder(vaultFS: VaultFS, timeLimitMs = 3000): Promise<FolderOverview> {
+  const deadline = Date.now() + timeLimitMs;
+  const overview: FolderOverview = { noteCount: 0, isEmpty: true, complete: true };
+  const pending = [''];
+  for (let dir = pending.pop(); dir !== undefined; dir = pending.pop()) {
+    if (Date.now() >= deadline) return { ...overview, complete: false };
+    let entries: DirEntry[];
+    try {
+      entries = await vaultFS.listDirectory(dir);
+    } catch (err) {
+      if (dir === '') throw err;
+      continue; // not readable, so its notes would not be indexed either
+    }
+    for (const entry of entries) {
+      if (isIgnoredName(entry.name)) continue;
+      overview.isEmpty = false;
+      if (entry.isDirectory) pending.push(entry.path);
+      else if (isNote(entry.name)) overview.noteCount++;
+    }
+  }
+  return overview;
+}
+
+/**
+ * Folders without any file in them or below. The other ones either follow from the paths
+ * of their notes or hold only attachments.
+ */
+export async function listEmptyFolders(vaultFS: VaultFS): Promise<string[]> {
+  const empty: string[] = [];
+  /** Returns whether there is a file in or below the folder. */
+  const visit = async (dir: string): Promise<boolean> => {
+    let entries: DirEntry[];
+    try {
+      entries = await vaultFS.listDirectory(dir);
+    } catch {
+      return true;
+    }
+    let hasFiles = false;
+    for (const entry of entries) {
+      if (isIgnoredName(entry.name)) continue;
+      if (!entry.isDirectory || (await visit(entry.path))) hasFiles = true;
+    }
+    if (!hasFiles && dir !== '') empty.push(dir);
+    return hasFiles;
+  };
+  await visit('');
+  return empty.sort();
+}
+
+const isNote = (name: string) => name.endsWith('.md') && !name.includes(SYNCTHING_CONFLICT_INFIX);
+
 async function walk(
   vaultFS: VaultFS,
   dir: string,
@@ -49,7 +102,7 @@ async function walk(
     if (isIgnoredName(entry.name)) continue;
     if (entry.isDirectory) {
       await walk(vaultFS, entry.path, results, strict);
-    } else if (entry.name.endsWith('.md') && !entry.name.includes(SYNCTHING_CONFLICT_INFIX)) {
+    } else if (isNote(entry.name)) {
       results.push(entry);
     }
   }
