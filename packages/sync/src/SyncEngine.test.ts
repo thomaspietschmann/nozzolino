@@ -586,6 +586,34 @@ describe('SyncEngine safety', () => {
     expect(res.status).toBe('synced');
   });
 
+  it('does not take moved notes for a mass deletion, in either direction', async () => {
+    await seedSynced(server, fs, cache, ...NOTES);
+    for (const p of NOTES.slice(0, 5)) await fs.deleteFile(p);
+    // Moving keeps the content, or rewrites relative links in it.
+    const moved = NOTES.slice(0, 5).map((p) => `moved/${p.split('/').pop()}`);
+    moved.forEach((p, i) => fs.seed(p, i % 2 ? `content of ${NOTES[i]}` : 'links rewritten'));
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res).toMatchObject({ status: 'synced', deletedRemote: NOTES.slice(0, 5) });
+    expect([...server.files.keys()].sort()).toEqual([...moved, NOTES[5]].sort());
+
+    // Another device that still has the old folders.
+    const otherFs = new MemoryVaultFS();
+    const otherCache = new InMemoryEtagCache();
+    await seedSynced(new FakeServer(), otherFs, otherCache, ...NOTES);
+    const other = await makeEngine(server, otherFs, otherCache).engine.syncOnce();
+    expect(other).toMatchObject({ status: 'synced', deletedLocal: NOTES.slice(0, 5) });
+    expect(await otherFs.readFile(moved[0]!)).toBe('links rewritten');
+  });
+
+  it('asks only about files that are really gone', async () => {
+    await seedSynced(server, fs, cache, ...NOTES);
+    for (const p of NOTES.slice(0, 5)) await fs.deleteFile(p);
+    fs.seed('moved/a.md', 'links rewritten');
+    const { engine } = makeEngine(server, fs, cache);
+    expect((await engine.syncOnce()).heldDeletes).toEqual({ local: [], remote: NOTES.slice(1, 5) });
+    expect(server.files.size).toBe(6);
+  });
+
   it('carries out a held deletion once approved', async () => {
     await seedSynced(server, fs, cache, 'a.md', 'b.md');
     await fs.deleteFile('a.md');

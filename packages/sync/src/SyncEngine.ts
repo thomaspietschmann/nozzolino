@@ -301,7 +301,7 @@ export class SyncEngine {
       failed.add(path);
       result.failed.push({ path, error });
     });
-    const held = this.checkMassDelete(planned, server, local);
+    const held = await this.checkMassDelete(planned, server, local);
     if (held) {
       result.heldDeletes = held;
       result.detail =
@@ -432,19 +432,26 @@ export class SyncEngine {
   /**
    * Returns the planned deletions if they look like a lost vault rather than like
    * the user's doing: one side is completely empty, or more than MASS_DELETE_MIN
-   * files and more than half of all synced files would go.
+   * files and more than half of all synced files would go. Files that were only moved
+   * to another folder are not counted.
    */
-  private checkMassDelete(
+  private async checkMassDelete(
     planned: PlannedDeletes,
     server: Map<string, ServerFileEntry>,
     local: Set<string>,
-  ): HeldDeletes | null {
-    const paths = [...planned.local, ...planned.remote];
+  ): Promise<HeldDeletes | null> {
+    let paths = [...planned.local, ...planned.remote];
     const synced = this.deps.cache.keys().filter((p) => server.has(p) || local.has(p)).length;
-    const suspicious =
+    const tooMany = (): boolean =>
+      paths.length > MASS_DELETE_MIN && paths.length * 2 > synced;
+    const sideEmpty =
       (server.size === 0 && planned.local.size > 0) ||
-      (local.size === 0 && planned.remote.size > 0) ||
-      (paths.length > MASS_DELETE_MIN && paths.length * 2 > synced);
+      (local.size === 0 && planned.remote.size > 0);
+    if (!sideEmpty && tooMany()) {
+      const moved = await this.findMoved(planned, server, local);
+      paths = paths.filter((p) => !moved.has(p));
+    }
+    const suspicious = sideEmpty || tooMany();
     const approved = this.approvedDeletes;
     this.approvedDeletes = new Set();
     if (!suspicious || paths.every((p) => approved.has(p))) {
@@ -453,7 +460,11 @@ export class SyncEngine {
       return null;
     }
 
-    const held: HeldDeletes = { local: [...planned.local], remote: [...planned.remote] };
+    const counted = new Set(paths);
+    const held: HeldDeletes = {
+      local: [...planned.local].filter((p) => counted.has(p)),
+      remote: [...planned.remote].filter((p) => counted.has(p)),
+    };
     this.lastHeld = held;
     const signature = JSON.stringify([held.local.slice().sort(), held.remote.slice().sort()]);
     if (signature !== this.notifiedHeld && !this.stopped) {
@@ -465,6 +476,68 @@ export class SyncEngine {
       }
     }
     return held;
+  }
+
+  /**
+   * Planned deletions whose file turned up elsewhere on the same side, as after moving notes
+   * to another folder: a new file with the same content, or a note with the same name,
+   * because moving rewrites its relative links. Each new file accounts for one deletion.
+   */
+  private async findMoved(
+    planned: PlannedDeletes,
+    server: Map<string, ServerFileEntry>,
+    local: Set<string>,
+  ): Promise<Set<string>> {
+    const { cache } = this.deps;
+    const moved = new Set<string>();
+    const match = async (
+      gone: Set<string>,
+      arrived: string[],
+      etagOf: (path: string) => Promise<string | undefined>,
+    ): Promise<void> => {
+      if (gone.size === 0) return;
+      const byKey = new Map<string, string[]>();
+      const add = (key: string, path: string): void => {
+        byKey.set(key, [...(byKey.get(key) ?? []), path]);
+      };
+      const nameOf = (path: string): string | undefined =>
+        path.endsWith('.md') ? `name:${path.split('/').pop()}` : undefined;
+      for (const path of arrived) {
+        const etag = await etagOf(path);
+        if (etag) add(`etag:${etag}`, path);
+        const name = nameOf(path);
+        if (name) add(name, path);
+      }
+      const used = new Set<string>();
+      for (const path of gone) {
+        const keys = [`etag:${cache.get(path)}`, nameOf(path)];
+        const found = keys
+          .flatMap((key) => (key && byKey.get(key)) || [])
+          .find((candidate) => !used.has(candidate));
+        if (!found) continue;
+        used.add(found);
+        moved.add(path);
+      }
+    };
+    const isNew = (path: string): boolean => cache.get(path) === undefined;
+    await match(
+      planned.remote,
+      [...local].filter((p) => !server.has(p) && isNew(p)),
+      async (path) => {
+        try {
+          return await this.localEtag(path);
+        } catch (error) {
+          if (error instanceof StoppedError) throw error;
+          return undefined; // not readable, so it accounts for nothing by content
+        }
+      },
+    );
+    await match(
+      planned.local,
+      [...server.keys()].filter((p) => !local.has(p) && isNew(p)),
+      async (path) => server.get(path)?.etag,
+    );
+    return moved;
   }
 
   private async localEtag(path: string): Promise<string> {
