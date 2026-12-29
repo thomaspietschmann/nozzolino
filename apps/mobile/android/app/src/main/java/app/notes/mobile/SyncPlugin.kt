@@ -19,7 +19,7 @@ import kotlin.concurrent.thread
  * The JS SyncEngine owns the vault while the app is visible. When the app is hidden, the
  * bridge waits for the running JS pass and calls [start]; when it returns, the bridge
  * calls [stop] and waits for it before syncing again. Between the two, a single pass in
- * [SyncForegroundService] and the periodic [SyncWorker] keep the vault up to date. Both
+ * [SyncForegroundService] and the recurring [SyncWorker] keep the vault up to date. Both
  * engines share the etags in [EtagStore].
  */
 @CapacitorPlugin(

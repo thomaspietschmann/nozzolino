@@ -23,6 +23,8 @@ interface VaultPluginProxy {
   readBinaryFile(options: { path: string }): Promise<{ base64: string }>;
   /** Opens the file in another app (ACTION_VIEW). */
   openFile(options: { path: string }): Promise<void>;
+  /** Asks where to save, then writes the vault there as a zip. `name` is null if cancelled. */
+  exportZip(options: { name: string }): Promise<{ name: string | null }>;
 }
 
 export const NativeVaultPlugin = registerPlugin<VaultPluginProxy>('VaultPlugin');

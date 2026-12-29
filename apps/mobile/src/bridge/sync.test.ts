@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryVaultFS } from '@notes-app/vault';
 import { sha256Hex16 } from '@notes-app/common';
+import type { SyncReport } from '@notes-app/common';
 
 const platform = { native: false };
 
@@ -37,13 +38,13 @@ vi.mock('../fs/CapacitorWatcher.js', () => ({
 const { installBridge } = await import('./bridge.js');
 
 const storage = new Map<string, string>();
-const confirm = vi.fn(() => false);
 vi.stubGlobal('localStorage', {
   getItem: (k: string) => storage.get(k) ?? null,
   setItem: (k: string, v: string) => void storage.set(k, v),
   removeItem: (k: string) => void storage.delete(k),
 });
-vi.stubGlobal('window', { confirm });
+vi.stubGlobal('window', {});
+vi.stubGlobal('navigator', { onLine: true });
 
 /** Files per server URL. */
 const servers = new Map<string, Map<string, string>>();
@@ -83,7 +84,6 @@ describe('bridge — server sync', () => {
     storage.clear();
     vaults.clear();
     servers.clear();
-    confirm.mockReset().mockReturnValue(false);
     servers.set('https://one', new Map());
     servers.set('https://two', new Map());
     installBridge();
@@ -114,16 +114,43 @@ describe('bridge — server sync', () => {
     expect([...servers.get('https://two')!.keys()]).toEqual(['a.md', 'sub/b.md']);
   });
 
-  it('asks once about a mass deletion and restores the files when confirmed', async () => {
+  const lastReport = () => {
+    const reports: SyncReport[] = [];
+    api().on('sync:statusChanged', (r) => reports.push(r as SyncReport));
+    return () => reports.at(-1);
+  };
+
+  it('holds back a mass deletion and restores the files when asked to', async () => {
+    const last = lastReport();
     servers.get('https://one')!.clear();
     await forceSync();
-    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    const held = { local: ['a.md', 'sub/b.md'], remote: [] };
+    expect(last()).toMatchObject({ status: 'error', heldDeletes: held });
     expect(servers.get('https://one')!.size).toBe(0);
     expect(vaults.get('v1')!.getTextFiles().size).toBe(2);
 
-    confirm.mockReturnValue(true);
+    await api().invoke('sync:resolveHeldDeletes', 'restore', held);
+    expect(servers.get('https://one')!.size).toBe(2);
+    expect(vaults.get('v1')!.getTextFiles().size).toBe(2);
+    expect(last()).toEqual({ status: 'synced' });
+  });
+
+  it('carries out a held mass deletion once it is confirmed, but only for the files shown', async () => {
+    const last = lastReport();
+    servers.get('https://one')!.clear();
     await forceSync();
-    await vi.waitFor(() => expect(servers.get('https://one')!.size).toBe(2));
+    await api().invoke('sync:resolveHeldDeletes', 'delete', { local: ['a.md'], remote: [] });
+    expect(vaults.get('v1')!.getTextFiles().size).toBe(2);
+    await api().invoke('sync:resolveHeldDeletes', 'delete', last()!.heldDeletes);
+    expect(vaults.get('v1')!.getTextFiles().size).toBe(0);
+    expect(last()?.status).toBe('synced');
+  });
+
+  it('explains an incomplete configuration', async () => {
+    const last = lastReport();
+    await api().invoke('sync:setConfig', { syncMode: 'server', serverUrl: 'https://one' });
+    expect(last()).toMatchObject({ status: 'error' });
+    expect(last()!.detail).toContain('token is missing');
   });
 
   it('reports pulled notes as foreign edits', async () => {

@@ -64,9 +64,21 @@ object NativeSync {
             .build()
     }
 
-    /** Runs one pass on the calling thread. Never throws; the next run retries. */
-    fun run(context: Context) {
-        val pass = slot.tryEnter() ?: return
+    /**
+     * Runs one pass on the calling thread. Never throws; the next run retries. Returns
+     * whether native still owns the vault, i.e. whether another pass should follow.
+     */
+    fun run(context: Context): Boolean {
+        val pass = slot.tryEnter() ?: return false
+        try {
+            runPass(context, pass)
+        } finally {
+            slot.leave(pass)
+        }
+        return SyncConfig.load(context).isRunnable && ownership.nativeMayRun()
+    }
+
+    private fun runPass(context: Context, pass: PassSlot.Pass) {
         try {
             val mayContinue = { !pass.cancelled && ownership.nativeMayRun() }
             val config = SyncConfig.load(context)
@@ -102,8 +114,6 @@ object NativeSync {
             Log.d(TAG, "pass finished: $result")
         } catch (e: Exception) {
             Log.w(TAG, "sync pass failed: ${e.message}")
-        } finally {
-            slot.leave(pass)
         }
     }
 

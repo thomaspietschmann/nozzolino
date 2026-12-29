@@ -3,6 +3,8 @@ package app.notes.mobile
 import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.util.Base64
 import android.util.Log
 import androidx.activity.result.ActivityResult
@@ -14,6 +16,8 @@ import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.io.FileNotFoundException
+import java.io.IOException
+import kotlin.concurrent.thread
 
 /**
  * Native Capacitor plugin exposing the 9-method VaultFS interface over Android SAF
@@ -193,6 +197,61 @@ class VaultPlugin : Plugin() {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         activity.startActivity(intent)
         null
+    }
+
+    // ── Export ────────────────────────────────────────────────────────────────
+
+    /** Lets the user choose where to save, then writes the vault there as a zip. */
+    @PluginMethod
+    fun exportZip(call: PluginCall) {
+        if (files == null) {
+            call.reject("No vault folder open")
+            return
+        }
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/zip")
+            .putExtra(Intent.EXTRA_TITLE, call.getString("name") ?: "vault.zip")
+        startActivityForResult(call, intent, "exportZipResult")
+    }
+
+    @ActivityCallback
+    @Suppress("unused")
+    private fun exportZipResult(call: PluginCall, result: ActivityResult) {
+        val target = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || target == null) {
+            call.resolve(JSObject().put("name", JSObject.NULL))
+            return
+        }
+        // Not on the plugin thread: saves and other calls go on during a long export.
+        thread(name = "notes-export") {
+            val resolver = context.contentResolver
+            try {
+                val out = resolver.openOutputStream(target, "wt")
+                    ?: throw IOException("the chosen file cannot be written")
+                out.use { exportVault(vault(), it, DocumentsContract.getDocumentId(target)) }
+                call.resolve(JSObject().put("name", displayName(target)))
+            } catch (e: Throwable) { // also OutOfMemoryError for a huge attachment
+                try {
+                    DocumentsContract.deleteDocument(resolver, target)
+                } catch (_: Exception) {
+                    // An incomplete file stays behind; the error below is reported anyway.
+                }
+                call.reject(e.message ?: e.toString())
+            }
+        }
+    }
+
+    private fun displayName(uri: Uri): String {
+        val columns = arrayOf(OpenableColumns.DISPLAY_NAME)
+        val name = try {
+            context.contentResolver.query(uri, columns, null, null, null)?.use {
+                if (it.moveToFirst()) it.getString(0) else null
+            }
+        } catch (_: Exception) {
+            null
+        }
+        return name ?: "the chosen file"
     }
 
     // ── Private helpers ───────────────────────────────────────────────────────

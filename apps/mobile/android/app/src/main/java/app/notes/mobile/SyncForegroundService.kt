@@ -11,7 +11,9 @@ import kotlin.concurrent.thread
 
 /**
  * Runs a single native sync pass right after the app went to the background, so that the
- * last edits reach the server without waiting for [SyncWorker], and then stops itself.
+ * last edits reach the server without waiting for [SyncWorker], and then stops itself. It
+ * does not keep running: Android 15+ limits this service type to 6 hours per day, and Doze
+ * cuts the network for foreground services, too.
  */
 class SyncForegroundService : Service() {
 
@@ -55,7 +57,7 @@ class SyncForegroundService : Service() {
             return START_NOT_STICKY
         }
         thread(name = "notes-sync") {
-            NativeSync.run(applicationContext)
+            SyncWorker.followUp(applicationContext, null, NativeSync.run(applicationContext))
             stopSelf(startId)
         }
         return START_NOT_STICKY
