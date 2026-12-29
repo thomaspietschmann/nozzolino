@@ -24,6 +24,12 @@ describe('parseWikiLinks', () => {
     expect(links[1]).toEqual({ targetTitle: 'NoteB', relationshipType: 'references' });
   });
 
+  it('parses escaped pipes as used inside table cells', () => {
+    expect(parseWikiLinks('| [[Client Corp\\|\\|client of]] | x |')).toEqual([
+      { targetTitle: 'Client Corp', relationshipType: 'client of' },
+    ]);
+  });
+
   it('returns an empty array when no wikilinks are present', () => {
     expect(parseWikiLinks('No links here.')).toEqual([]);
     expect(parseWikiLinks('')).toEqual([]);
@@ -89,6 +95,10 @@ describe('replaceWikiLinkTarget', () => {
     const result = replaceWikiLinkTarget('[[A]] and [[A||ref]] and [[A||dep]]', 'A', 'B');
 
     expect(result).toBe('[[B]] and [[B||ref]] and [[B||dep]]');
+  });
+
+  it('keeps escaped pipes inside table cells', () => {
+    expect(replaceWikiLinkTarget('| [[A\\|\\|ref]] |', 'A', 'B')).toBe('| [[B\\|\\|ref]] |');
   });
 
   it('does not replace partial matches inside longer titles', () => {
