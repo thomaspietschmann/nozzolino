@@ -439,8 +439,7 @@ describe('M6.3 — Mobile gestures', function () {
     // Count via JS — works even if rows aren't in the DOM viewport
     const beforeRows = await countNoteRows(driver);
 
-    // Tap "New note" — this OPENS a title-entry form (not a direct create action).
-    // Sidebar.tsx: setShowNewNote(true) → shows <form><input placeholder="Note title…" /></form>
+    // Tap "New note" — creates the note, closes the drawer and focuses the title.
     const newNoteBtn = await driver.$('button[title="New note"]');
     if (!(await newNoteBtn.isDisplayed())) {
       this.skip();
@@ -448,26 +447,26 @@ describe('M6.3 — Mobile gestures', function () {
     }
     await newNoteBtn.click();
 
-    // Wait for the title input to appear (autoFocus — may need a moment on SAF devices)
+    // Wait for the title input to appear (may need a moment on SAF devices)
     await driver.waitUntil(
       async () => {
         try {
-          const inp = await driver.$('input[placeholder="Note title…"]');
+          const inp = await driver.$('input[aria-label="Note title"]');
           return await inp.isDisplayed();
         } catch {
           return false;
         }
       },
-      { timeout: 3000, timeoutMsg: 'Title input form never appeared after clicking New note' },
+      { timeout: 3000, timeoutMsg: 'Title input never appeared after clicking New note' },
     );
 
-    // Type a title and submit via Enter — triggers handleCreate in Sidebar.tsx.
+    // Type a title and submit via Enter, which renames the note.
     // Use a unique title: the emulator runs with noReset:true, so a fixed name
     // would already exist on a re-run and createNote would (correctly) dedupe,
     // making this "exactly +1" assertion fail for a non-bug reason.
-    const titleInput = await driver.$('input[placeholder="Note title…"]');
+    const titleInput = await driver.$('input[aria-label="Note title"]');
     await titleInput.setValue(`Regression Test Note ${Date.now()}`);
-    await driver.keys(['Enter']); // form submit
+    await driver.keys(['Enter']);
 
     // Brief pause to let the SAF write complete before polling
     await driver.pause(800);

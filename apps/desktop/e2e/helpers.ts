@@ -26,6 +26,20 @@ export interface TestCtx {
 export interface LaunchOptions {
   /** Extra environment variables passed to the Electron process (e.g. E2E_IMPORT_ZIP). */
   env?: Record<string, string>;
+  /**
+   * The sidebar hides whenever a note is opened. By default it is opened again before each
+   * locator action, as most tests navigate with it. False leaves it alone.
+   */
+  keepSidebarOpen?: boolean;
+}
+
+/** Shows the sidebar whenever a locator is used while it is hidden. */
+export async function keepSidebarOpen(page: Page): Promise<void> {
+  const toggle = page.getByRole('button', { name: 'Open sidebar' });
+  // Before the handler, which would take the button away from this click.
+  await toggle.click();
+  // dispatchEvent: a real click would not reach it below the palette.
+  await page.addLocatorHandler(toggle, () => toggle.dispatchEvent('click'));
 }
 
 /**
@@ -62,11 +76,13 @@ export async function launch(
   const page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');
 
+  if (opts.keepSidebarOpen !== false) await keepSidebarOpen(page);
+
   // Wait until at least one note is visible in the sidebar
   const firstTitle = Object.keys(files)
     .find((p) => !p.includes('/') && p.endsWith('.md'))
     ?.replace(/\.md$/, '');
-  if (firstTitle) {
+  if (firstTitle && opts.keepSidebarOpen !== false) {
     await page.waitForSelector(`aside >> text=${firstTitle}`, { timeout: 10_000 });
   }
 

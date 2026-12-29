@@ -52,7 +52,7 @@ test.describe('Editor keymaps', () => {
     await expect(editor).toBeVisible({ timeout: 5_000 });
     // Wait for this specific note's content to load (toBeVisible passes immediately
     // since the editor was already visible from the prior note).
-    await expect(editor.locator('h1').first()).toContainText(title, { timeout: 5_000 });
+    await expect(page.locator('main h1.cursor-text')).toHaveText(title, { timeout: 5_000 });
     // The NoteEditor mount effect positions the cursor in the body paragraph.
     // Click the last paragraph to ensure focus and correct cursor placement.
     await editor.locator('p').last().click();
@@ -182,7 +182,7 @@ test.describe('Markdown input rules', () => {
     const editor = page.locator('.ProseMirror');
     await expect(editor).toBeVisible({ timeout: 5_000 });
     // Wait for this specific note's content to load.
-    await expect(editor.locator('h1').first()).toContainText(title, { timeout: 5_000 });
+    await expect(page.locator('main h1.cursor-text')).toHaveText(title, { timeout: 5_000 });
     // fromMarkdown guarantees a trailing empty paragraph; NoteEditor positions
     // the cursor there on mount. Click it to ensure focus is in the body.
     await editor.locator('p').last().click();
