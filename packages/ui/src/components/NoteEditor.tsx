@@ -1,22 +1,31 @@
 import { useEffect, useRef, useCallback, useMemo } from 'react';
-import { EditorView, TextSelection, createEditorState, toMarkdown } from '@notes-app/editor';
+import {
+  EditorView,
+  TextSelection,
+  createEditorState,
+  refreshWikilinks,
+  toMarkdown,
+} from '@notes-app/editor';
 import type { CreateEditorStateOptions, SaveImageFn } from '@notes-app/editor';
-import { AUTOSAVE_DEBOUNCE_MS } from '@notes-app/common';
+import { AUTOSAVE_DEBOUNCE_MS, base64ToBytes, resolveLinkTarget } from '@notes-app/common';
 import { useStore } from '../store.js';
 import { ipc } from '../ipc.js';
+import { setActiveEditor } from '../activeEditor.js';
 
 interface NoteEditorProps {
   content: string;
   noteId: string;
 }
 
+type EditorCallbacks = Required<Omit<CreateEditorStateOptions, 'content'>>;
+
 export function NoteEditor({ content, noteId }: NoteEditorProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Stable ref holding the current editor options for use in the external-update
-  // effect (V2 fix: ensures all plugins are reused, not just content).
-  const optsRef = useRef<CreateEditorStateOptions>({});
+  // Always holds the callbacks of the latest render; editor plugins reach them
+  // through the stable wrappers in editorOptions.
+  const optsRef = useRef<EditorCallbacks | null>(null);
 
   const {
     saveNote,
@@ -52,6 +61,30 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     },
     [notes, noteId]
   );
+
+  const notePath = notes.find((n) => n.id === noteId)?.path ?? '';
+
+  const resolveImageSrc = useCallback(
+    async (src: string) => {
+      const image = await ipc.readImage(notePath, src);
+      if (!image) return null;
+      const bytes = base64ToBytes(image.base64) as BlobPart;
+      return URL.createObjectURL(new Blob([bytes], { type: image.mime }));
+    },
+    [notePath]
+  );
+
+  const openLink = useCallback(
+    (href: string) => {
+      const target = resolveLinkTarget(notePath, href);
+      const note = target.kind === 'vault' ? notes.find((n) => n.path === target.path) : undefined;
+      if (note) void selectNote(note.id);
+      else ipc.openLink(notePath, href).catch(console.error);
+    },
+    [notes, notePath, selectNote]
+  );
+
+  const linkForFile = useCallback((file: File) => ipc.linkForFile(notePath, file), [notePath]);
 
   const getSuggestions = useCallback(
     (query: string) => {
@@ -90,12 +123,36 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     [notes, selectNote]
   );
 
-  // Keep optsRef current so the external-update effect always has all plugins (V2 fix).
-  const opts = useMemo<CreateEditorStateOptions>(
-    () => ({ saveImage, getSuggestions, getTypeSuggestions, isResolved, onCreateNote, onNavigate }),
-    [saveImage, getSuggestions, getTypeSuggestions, isResolved, onCreateNote, onNavigate]
-  );
-  optsRef.current = opts;
+  optsRef.current = {
+    saveImage,
+    resolveImageSrc,
+    openLink,
+    linkForFile,
+    getSuggestions,
+    getTypeSuggestions,
+    isResolved,
+    onCreateNote,
+    onNavigate,
+  };
+  const editorOptions = useMemo<EditorCallbacks>(() => {
+    const current = () => optsRef.current!;
+    return {
+      saveImage: (...args) => current().saveImage(...args),
+      resolveImageSrc: (...args) => current().resolveImageSrc(...args),
+      openLink: (...args) => current().openLink(...args),
+      linkForFile: (...args) => current().linkForFile(...args),
+      getSuggestions: (...args) => current().getSuggestions(...args),
+      getTypeSuggestions: (...args) => current().getTypeSuggestions(...args),
+      isResolved: (...args) => current().isResolved(...args),
+      onCreateNote: (...args) => current().onCreateNote(...args),
+      onNavigate: (...args) => current().onNavigate(...args),
+    };
+  }, []);
+
+  // Links to notes that appeared, vanished or were renamed change their style.
+  useEffect(() => {
+    if (viewRef.current) refreshWikilinks(viewRef.current);
+  }, [notes]);
 
   // Register an imperative flush handle so store.setTags can ensure the disk
   // body is up to date before patching frontmatter (V1 fix).
@@ -122,7 +179,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
 
     viewRef.current?.destroy();
 
-    const state = createEditorState({ content, ...optsRef.current });
+    const state = createEditorState({ content, ...editorOptions });
 
     const view = new EditorView(mountRef.current, {
       state,
@@ -142,6 +199,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     });
 
     viewRef.current = view;
+    setActiveEditor(view);
     view.focus();
 
     // Position cursor at the start of the body content (the block after the
@@ -167,6 +225,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
 
     return () => {
       if (saveTimer.current) clearTimeout(saveTimer.current);
+      setActiveEditor(null);
       view.destroy();
       viewRef.current = null;
     };
@@ -185,7 +244,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     if (current === content) return;
 
     const prevAnchor = view.state.selection.anchor;
-    const newState = createEditorState({ content, ...optsRef.current });
+    const newState = createEditorState({ content, ...editorOptions });
     // Remap selection — clamp to new doc size to avoid out-of-range errors
     try {
       const safeAnchor = Math.min(prevAnchor, newState.doc.content.size);
@@ -194,12 +253,12 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     } catch {
       view.updateState(newState);
     }
-  }, [content]);
+  }, [content, editorOptions]);
 
   return (
     <div
       ref={mountRef}
-      className="prose-editor flex-1 px-12 py-8 text-zinc-900 dark:text-zinc-100 overflow-y-auto"
+      className="prose-editor relative flex-1 px-12 py-8 text-zinc-900 dark:text-zinc-100 overflow-y-auto"
     />
   );
 }

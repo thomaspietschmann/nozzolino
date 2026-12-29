@@ -75,6 +75,19 @@ export function registerIpcHandlers(win: BrowserWindow) {
     return vault.saveImage(base64, ext, activePath || 'untitled.md');
   });
 
+  ipcMain.handle(IPC.IMAGE_READ, async (_event, notePath: string, src: string) => {
+    return vault.readImage(notePath, src);
+  });
+
+  // ─── Links ───────────────────────────────────────────────────────────────
+  ipcMain.handle(IPC.LINK_OPEN, async (_event, notePath: string, href: string) => {
+    await vault.openLink(notePath, href, win);
+  });
+
+  ipcMain.handle(IPC.LINK_FOR_FILE, async (_event, notePath: string, absolutePath: string) => {
+    return vault.linkForFile(notePath, absolutePath);
+  });
+
   // ─── Sync / conflict resolution ──────────────────────────────────────────
   ipcMain.handle(
     IPC.SYNC_RESOLVE_CONFLICT,

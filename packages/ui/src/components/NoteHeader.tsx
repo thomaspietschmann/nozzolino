@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useStore } from '../store.js';
+import { insertTableInActiveEditor } from '../activeEditor.js';
 
 interface NoteHeaderProps {
   noteId: string;
@@ -60,6 +61,18 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
       )}
       {isDirty && (
         <span className="text-xs text-zinc-400 dark:text-zinc-500 shrink-0">unsaved</span>
+      )}
+      {!graphOpen && (
+        <button
+          title="Insert table"
+          aria-label="Insert table"
+          // Keep the cursor in the editor: the table goes there.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={insertTableInActiveEditor}
+          className="p-1.5 rounded transition-colors text-sm leading-none shrink-0 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300"
+        >
+          ▦
+        </button>
       )}
       <button
         title={graphOpen ? 'Show editor (Ctrl+G)' : 'Show graph (Ctrl+G)'}

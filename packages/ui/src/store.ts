@@ -201,6 +201,9 @@ export const useStore = create<AppState>((set, get) => ({
     const note = notes.find((n) => n.id === id);
     if (!note) return;
 
+    // Renaming rewrites links to attachments in the body, so it needs the latest text.
+    if (get().activeNoteId === id && get().isDirty && editorFlush) await editorFlush();
+
     const { renamed, propagated } = await ipc.renameFile(note.path, newTitle);
     set((s) => {
       // Build a map of path → updated record for the propagated notes.
@@ -210,6 +213,7 @@ export const useStore = create<AppState>((set, get) => ({
           if (n.id === id) return renamed;
           return propagatedByPath.get(n.path) ?? n;
         }),
+        ...(s.activeNoteId === id && !s.isDirty ? { activeNoteContent: renamed.bodyText } : {}),
       };
     });
   },

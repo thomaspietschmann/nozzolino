@@ -21,6 +21,8 @@ interface VaultPluginProxy {
   stat(options: { path: string }): Promise<{ mtime: number }>;
   writeBinaryFile(options: { path: string; base64: string }): Promise<void>;
   readBinaryFile(options: { path: string }): Promise<{ base64: string }>;
+  /** Opens the file in another app (ACTION_VIEW). */
+  openFile(options: { path: string }): Promise<void>;
 }
 
 export const NativeVaultPlugin = registerPlugin<VaultPluginProxy>('VaultPlugin');

@@ -67,6 +67,23 @@ export const ipc = {
     return window.electronAPI.invoke<string>(IPC.IMAGE_SAVE, base64, ext, activePath);
   },
 
+  /** Image data for a destination written in a note; null if there is no such image. */
+  readImage(notePath: string, src: string): Promise<{ base64: string; mime: string } | null> {
+    return window.electronAPI.invoke(IPC.IMAGE_READ, notePath, src);
+  },
+
+  /** Opens a link destination in the browser or the default app of the OS. */
+  openLink(notePath: string, href: string): Promise<void> {
+    return window.electronAPI.invoke<void>(IPC.LINK_OPEN, notePath, href);
+  },
+
+  /** Link destination for a dropped file; null where files have no path. */
+  async linkForFile(notePath: string, file: File): Promise<string | null> {
+    const absolutePath = window.electronAPI.getPathForFile?.(file);
+    if (!absolutePath) return null;
+    return window.electronAPI.invoke<string>(IPC.LINK_FOR_FILE, notePath, absolutePath);
+  },
+
   updateFrontmatter(
     relativePath: string,
     patch: Partial<{ tags: string[]; emoji: string | null }>

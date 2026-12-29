@@ -156,6 +156,8 @@ class VaultPlugin : Plugin() {
             ) ?: run { call.reject("renameDocument returned null for $from"); return }
             val newDocId = DocumentsContract.getDocumentId(newUri)
             docIdCache.remove(from)
+            // A renamed directory takes its children along; their IDs are looked up again.
+            docIdCache.keys.removeAll { it.startsWith("$from/") }
             docIdCache[to] = newDocId
             call.resolve()
         } catch (e: Exception) {
@@ -277,6 +279,23 @@ class VaultPlugin : Plugin() {
             call.resolve(JSObject().put("base64", base64))
         } catch (e: Exception) {
             call.reject("readBinaryFile failed: ${e.message}")
+        }
+    }
+
+    /** Open a file with the app the user has installed for its type. */
+    @PluginMethod
+    fun openFile(call: PluginCall) {
+        val path = call.getString("path") ?: run { call.reject("path required"); return }
+        try {
+            val docId = resolveDocId(path) ?: run { call.reject("ENOENT: $path"); return }
+            val uri = docUri(docId)
+            val intent = Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            activity.startActivity(intent)
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject("openFile failed: ${e.message}")
         }
     }
 
