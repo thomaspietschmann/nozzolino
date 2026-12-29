@@ -161,6 +161,17 @@ describe('foreign formatting', () => {
     expect(reserialize(`${table}\n\nx\n`)).toBe(`${table}\n\nx\n`);
   });
 
+  it('keeps surplus cells of a table inside a list or quote', () => {
+    const table = '| a | b |\n|---|---|\n| 1 | 2 | 3 |';
+    const inList = `- edit\n\n  ${table.replace(/\n/g, '\n  ')}\n`;
+    const inQuote = `> edit\n>\n> ${table.replace(/\n/g, '\n> ')}\n`;
+    for (const markdown of [inList, inQuote]) {
+      expect(toMarkdown(typeInto(fromMarkdown(markdown), 'edit', '!'))).toBe(
+        markdown.replace('edit', 'edit!'),
+      );
+    }
+  });
+
   it('closes an unclosed fence only when something follows', () => {
     const doc = fromMarkdown('```js\ncode\n\n');
     expect(toMarkdown(doc)).toBe('```js\ncode\n\n');
@@ -257,5 +268,111 @@ describe('content that needs care on save', () => {
       ]),
     );
     expect(toMarkdown(doc)).toBe('| a<br>b | |\n| --- | --- |\n| c | d |\n');
+  });
+});
+
+describe('edits that must not damage the file', () => {
+  const { strong, link } = schema.marks;
+  const apply = (markdown: string, edit: (state: EditorState) => EditorState | Node) => {
+    const result = edit(EditorState.create({ doc: fromMarkdown(markdown) }));
+    return toMarkdown(result instanceof EditorState ? result.doc : result);
+  };
+  const mark = (markdown: string, from: number, to: number, type = strong) =>
+    apply(markdown, (s) => s.tr.addMark(from, to, type.create(type === link ? { href: 'x' } : null)).doc);
+
+  it.each([
+    // [source, from, to, result]
+    ['a *b* c', 1, 4, '**a *b*** c'],
+    ['*note* text', 1, 10, '***note* text**'],
+    ['_note_', 2, 3, '_n**o**te_'],
+    ['foo:bar', 1, 5, '**foo:**&#98;ar'],
+    ['a\nb', 1, 3, '**a**\nb'],
+    ['a $x_1$ \\*b*', 1, 2, '**a** $x_1$ \\*b*'],
+  ])('makes part of %j bold', (source, from, to, expected) => {
+    const output = mark(source, from, to);
+    expect(output).toBe(`${expected}\n`);
+    // Nothing of the delimiters may end up as text.
+    expect(fromMarkdown(output).textContent).toBe(fromMarkdown(source).textContent);
+  });
+
+  it('writes matching delimiters around a link inside _emphasis_', () => {
+    const output = mark('_ab_', 1, 2, link);
+    expect(fromMarkdown(output).textContent).toBe('ab');
+    expect(fromMarkdown(output).child(0).child(1).marks.map((m) => m.type.name)).toEqual(['em']);
+  });
+
+  it('splits a hard-wrapped paragraph at the end of a line without escaping the rest', () => {
+    const output = apply('one\n*two* $a_b$\n', (s) => s.apply(s.tr.split(4)));
+    expect(output).toBe('one\n\n*two* $a_b$\n');
+  });
+
+  it('keeps one paragraph when a line in its middle is emptied', () => {
+    expect(apply('a\nb\nc\n', (s) => s.tr.delete(3, 4).doc)).toBe('a\nc\n');
+  });
+
+  it('keeps unknown syntax in a long paragraph with many special characters', () => {
+    const unknown = '[[T|al]] $x_1$ '.repeat(20).trim();
+    const output = apply(`x \\*a* ${unknown}\n`, (s) => s.tr.insertText('y', 1).doc);
+    expect(output).toBe(`yx \\*a* ${unknown}\n`);
+  });
+
+  it('puts blocks other than text below the checkbox of a task', () => {
+    const { heading, code_block: code } = schema.nodes;
+    const asHeading = apply('- [ ] a\n', (s) => s.tr.setBlockType(3, 3, heading, { level: 2 }).doc);
+    expect(asHeading).toBe('- [ ]\n  ## a\n');
+    const asCode = apply('- [x] a\n', (s) => s.tr.setBlockType(3, 3, code).doc);
+    expect(asCode).toBe('- [x]\n  ```\n  a\n  ```\n');
+    expect(reserialize(asCode)).toBe(asCode);
+    expect(fromMarkdown(asCode).child(0).child(0).attrs['checked']).toBe(true);
+  });
+
+  it('does not let text swallow a nested list', () => {
+    const { bullet_list: ul, ordered_list: ol, list_item: li, paragraph: p, doc } = schema.nodes;
+    const nested = [
+      ul.create(null, li.create(null, p.create())),
+      ol.create({ order: 5 }, li.create(null, p.create(null, schema.text('b')))),
+    ];
+    for (const list of nested) {
+      const item = li.create(null, [p.create(null, schema.text('a')), list]);
+      const back = fromMarkdown(toMarkdown(doc.create(null, ul.create(null, item))));
+      expect(back.child(0).child(0).child(0).type.name).toBe('paragraph');
+      expect(back.child(0).child(0).child(1).type.name).toBe(list.type.name);
+    }
+  });
+
+  it('does not write list items that read as a rule', () => {
+    const typed = apply('- a\n', (s) => s.tr.insertText('--', 3, 4).doc);
+    expect(fromMarkdown(typed).textContent).toBe('--');
+    expect(reserialize('* a\n* ---\n')).toBe('* a\n* ---\n');
+    expect(fromMarkdown(reserialize('- a\n- ***\n')).child(0).childCount).toBe(2);
+  });
+
+  it('keeps lists and code blocks apart that move together', () => {
+    const without = (markdown: string, index: number) =>
+      apply(markdown, (s) => {
+        const children: Node[] = [];
+        s.doc.forEach((child, _offset, i) => i !== index && children.push(child));
+        return schema.nodes.doc.create(null, children);
+      });
+    const count = (markdown: string) => fromMarkdown(markdown).childCount;
+    expect(count(without('    a\n\n---\n\n    b\n\nx\n', 1))).toBe(3);
+    expect(count(without('+ a\n\nx\n\n+ b\n\n- c\n\nx\n', 1))).toBe(4);
+  });
+
+  it('keeps an underlined heading below an edited list item', () => {
+    const output = apply('+ a\n+\n\nx\n', (s) => s.tr.insertText('b', 7).doc);
+    expect(output).toBe('+ a\n+ b\n\nx\n');
+    const doc = fromMarkdown('+ *\n#tag\n---\n');
+    let at = 0;
+    doc.descendants((node, pos) => {
+      if (!at && node.isTextblock) at = pos + 1;
+    });
+    const edited = toMarkdown(EditorState.create({ doc }).tr.insertText('b', at).doc);
+    expect(fromMarkdown(edited).child(1).type.name).toBe('heading');
+  });
+
+  it('keeps a trailing <br> in a table cell and spaces in code', () => {
+    expect(reserialize('| a<br> | b |\n| --- | --- |\n')).toBe('| a<br> | b |\n| --- | --- |\n');
+    expect(reserialize('x ``  a  `` y\n')).toBe('x `  a  ` y\n');
   });
 });

@@ -103,21 +103,6 @@ function isTight(tokens: Token[], open: number): boolean {
   return true;
 }
 
-/** GFM drops the surplus cells of rows that are longer than the header. */
-function losesCells(tokens: Token[], lines: string[]): boolean {
-  if (tokens[0]?.type !== 'table_open') return false;
-  const columns = tokens.filter((t) => t.type === 'th_open').length;
-  return tokens.some((token) => {
-    if (token.type !== 'tr_open' || !token.map) return false;
-    const line = (lines[token.map[0]] ?? '')
-      .replace(/\[\[[^\]|]+\|\|[^\]]+\]\]/g, 'x')
-      .trim()
-      .replace(/^\|/, '')
-      .replace(/(^|[^\\])\|$/, '$1');
-    return line.split(/(?<!\\)\|/).length > columns;
-  });
-}
-
 /** Splits the token stream into one group per top-level block. */
 function topLevelGroups(tokens: Token[]): Token[][] {
   const groups: Token[][] = [];
@@ -201,13 +186,11 @@ export function fromMarkdown(markdown: string): Node {
     advanceTo(from);
 
     let node: Node | null = null;
-    if (!losesCells(group, lines)) {
-      try {
-        const doc = tokensToDoc(group);
-        if (doc.childCount === 1) node = doc.child(0);
-      } catch {
-        // Unknown token: fall through to a raw block.
-      }
+    try {
+      const doc = tokensToDoc(group);
+      if (doc.childCount === 1) node = doc.child(0);
+    } catch {
+      // Unknown token: fall through to a raw block.
     }
     addBlock(node, from, to, first);
   }

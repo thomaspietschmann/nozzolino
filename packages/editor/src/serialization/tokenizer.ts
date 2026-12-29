@@ -35,6 +35,7 @@ function createTokenizer(): MarkdownIt {
 
   addFootnotes(instance);
   keepReferenceDefinitions(instance);
+  keepSurplusCells(instance);
   addWikilinks(instance);
   addTasks(instance);
   return instance;
@@ -44,11 +45,16 @@ function lineAt(state: StateBlock, line: number): string {
   return state.src.slice(state.bMarks[line]! + state.tShift[line]!, state.eMarks[line]);
 }
 
+function blockRule(instance: MarkdownIt, name: string): BlockRule {
+  const { ruler } = instance.block;
+  const rules = (ruler as unknown as { __rules__: { name: string; fn: BlockRule }[] }).__rules__;
+  return rules.find((rule) => rule.name === name)!.fn;
+}
+
 /** Emits link reference definitions as raw blocks; markdown-it drops them. */
 function keepReferenceDefinitions(instance: MarkdownIt): void {
   const { ruler } = instance.block;
-  const rules = (ruler as unknown as { __rules__: { name: string; fn: BlockRule }[] }).__rules__;
-  const original = rules.find((rule) => rule.name === 'reference')!.fn;
+  const original = blockRule(instance, 'reference');
 
   ruler.at('reference', (state, startLine, endLine, silent) => {
     if (!original(state, startLine, endLine, silent)) return false;
@@ -59,6 +65,33 @@ function keepReferenceDefinitions(instance: MarkdownIt): void {
     }
     return true;
   });
+}
+
+/** GFM drops the cells of rows that are longer than the header; keeps such tables as raw blocks. */
+function keepSurplusCells(instance: MarkdownIt): void {
+  const original = blockRule(instance, 'table');
+  instance.block.ruler.at(
+    'table',
+    (state, startLine, endLine, silent) => {
+      const before = state.tokens.length;
+      if (!original(state, startLine, endLine, silent)) return false;
+      if (silent) return true;
+      const columns = state.tokens.slice(before).filter((t) => t.type === 'th_open').length;
+      let hasSurplus = false;
+      for (let line = startLine + 2; line < state.line; line++) {
+        const row = lineAt(state, line).trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1');
+        if (row.split(/(?<!\\)\|/).length > columns) hasSurplus = true;
+      }
+      if (hasSurplus) {
+        state.tokens.length = before;
+        const token = state.push('raw_block', '', 0);
+        token.content = state.getLines(startLine, state.line, state.blkIndent, false);
+        token.map = [startLine, state.line];
+      }
+      return true;
+    },
+    { alt: ['paragraph', 'reference'] },
+  );
 }
 
 function addFootnotes(instance: MarkdownIt): void {
@@ -102,7 +135,7 @@ function addFootnotes(instance: MarkdownIt): void {
       map[1] = state.line;
       return true;
     },
-    { alt: ['paragraph', 'reference'] },
+    { alt: ['paragraph', 'reference', 'blockquote', 'list'] },
   );
 
   instance.inline.ruler.before('link', 'footnote_ref', (state, silent) => {
@@ -117,7 +150,8 @@ function addFootnotes(instance: MarkdownIt): void {
 
 function addWikilinks(instance: MarkdownIt): void {
   instance.inline.ruler.before('link', 'wikilink', (state, silent) => {
-    if (!state.src.startsWith('[[', state.pos)) return false;
+    // `[[[a]]](b)` and `[[^1]](b)` are links around a wikilink or footnote.
+    if (!/^\[\[(?![[^])/.test(state.src.slice(state.pos, state.pos + 3))) return false;
     // Same length, so positions stay valid.
     WIKILINK_AT.lastIndex = state.pos;
     const match = WIKILINK_AT.exec(state.src.replaceAll(PIPES, '||'));

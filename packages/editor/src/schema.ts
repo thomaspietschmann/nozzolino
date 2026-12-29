@@ -322,6 +322,7 @@ export const schema = new Schema({
     // `code` and `raw_html` stay last: the serializer only leaves the text of the
     // innermost mark unescaped.
     code: {
+      excludes: 'code raw_html',
       parseDOM: [{ tag: 'code' }],
       toDOM() {
         return ['code', 0];

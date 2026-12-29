@@ -1,10 +1,8 @@
-import {
-  MarkdownSerializerState,
-  defaultMarkdownSerializer,
-} from 'prosemirror-markdown';
+import { MarkdownSerializerState } from 'prosemirror-markdown';
 import type { MarkdownSerializer } from 'prosemirror-markdown';
 import type { Mark, Node } from 'prosemirror-model';
 import { TableMap } from 'prosemirror-tables';
+import { schema } from '../schema.js';
 import { tokenize } from './tokenizer.js';
 import type { MarkdownEnv, Token } from './tokenizer.js';
 import { tokensToDoc } from './fromMarkdown.js';
@@ -13,7 +11,7 @@ import type { BlockSource } from './sourceMap.js';
 
 type NodeSerializers = MarkdownSerializer['nodes'];
 type MarkSerializers = MarkdownSerializer['marks'];
-type InlineContext = 'paragraph' | 'heading' | 'cell';
+type InlineContext = 'paragraph' | 'task' | 'heading' | 'cell';
 
 // ─── Link destinations ───────────────────────────────────────────────────────
 
@@ -55,32 +53,59 @@ function altText(alt: string): string {
 function emphasis(mark: Mark, parent: Node, start: number, end: number): string {
   const markup = mark.attrs['markup'] as string;
   if (!markup.startsWith('_')) return markup;
-  const before = start > 0 ? parent.child(start - 1).text?.slice(-1) : undefined;
-  const after = end < parent.childCount ? parent.child(end).text?.[0] : undefined;
-  const inWord = (ch: string | undefined) => ch !== undefined && !/[\s\p{P}]/u.test(ch);
-  return inWord(before) || inWord(after) ? '*'.repeat(markup.length) : markup;
+  // Only plain text touches the delimiter; anything else starts with punctuation.
+  const touches = (index: number, inside: Node, ch: (text: string) => string | undefined) => {
+    const outside = parent.maybeChild(index);
+    if (!outside?.isText || outside.marks.some((m) => !m.isInSet(inside.marks))) return false;
+    return isWordCharacter(ch(outside.text!));
+  };
+  const inWord =
+    touches(start - 1, parent.child(start), (text) => [...text].pop()) ||
+    touches(end, parent.child(end - 1), (text) => text[0]);
+  return inWord ? '*'.repeat(markup.length) : markup;
+}
+
+function isWordCharacter(ch: string | undefined): boolean {
+  return ch !== undefined && !/[\s\p{P}\p{S}]/u.test(ch);
 }
 
 const emphasisSpec: MarkSerializers[string] = {
-  open(_state, mark, parent, index) {
+  open(state, mark, parent, index) {
+    const { inline, openEmphasis } = state as State;
     let end = index;
     while (end < parent.childCount && mark.isInSet(parent.child(end).marks)) end++;
-    return emphasis(mark, parent, index, end);
+    const forced = mark.type.name === 'strong' ? '**' : inline.em;
+    const own = inline.em ? forced! : emphasis(mark, parent, index, end);
+    openEmphasis.push(own);
+    return own;
   },
-  close(_state, mark, parent, index) {
-    let start = index;
-    while (start > 0 && mark.isInSet(parent.child(start - 1).marks)) start--;
-    return emphasis(mark, parent, start, index);
-  },
+  // Marks are closed in reverse order; the delimiter has to match the opening one.
+  close: (state) => (state as State).openEmphasis.pop()!,
   mixable: true,
   expelEnclosingWhitespace: true,
 };
+
+/** Backticks and padding in front of inline code; reversed behind it. */
+function codeDelimiter(node: Node): string[] {
+  const text = node.text ?? '';
+  const runs = (text.match(/`+/g) ?? []).map((run) => run.length);
+  let length = 1;
+  while (runs.includes(length)) length++;
+  // One space on both sides is dropped when reading.
+  const padded = /^`|`$/.test(text) || (/^ .* $/s.test(text) && text.trim() !== '');
+  return ['`'.repeat(length), padded ? ' ' : ''];
+}
 
 const marks: MarkSerializers = {
   em: emphasisSpec,
   strong: emphasisSpec,
   strikethrough: { open: '~~', close: '~~', mixable: true, expelEnclosingWhitespace: true },
-  code: defaultMarkdownSerializer.marks['code']!,
+  code: {
+    open: (_state, _mark, parent, index) => codeDelimiter(parent.child(index)).join(''),
+    close: (_state, _mark, parent, index) =>
+      codeDelimiter(parent.child(index - 1)).reverse().join(''),
+    escape: false,
+  },
   raw_html: { open: '', close: '', escape: false },
   link: {
     open(state, mark, parent, index) {
@@ -107,33 +132,57 @@ const marks: MarkSerializers = {
   },
 };
 
+function isMultiline(context: InlineContext): boolean {
+  return context === 'paragraph' || context === 'task';
+}
+
 /** Ends the current source line; trailing spaces would turn into a hard break. */
 function newline(state: State, prefix: string): void {
   state.out = state.out.replace(/[ \t]+$/, '');
   state.write(`${prefix}\n`);
 }
 
-/** Breaks at the end of a paragraph have no Markdown form. */
-function hasContentAfter(parent: Node, index: number): boolean {
-  for (let i = index + 1; i < parent.childCount; i++) {
-    const { name } = parent.child(i).type;
-    if (name !== 'soft_break' && name !== 'hard_break') return true;
-  }
-  return false;
+const EMPHASIS = ['em', 'strong', 'strikethrough'];
+
+function hasMark(node: Node, name: string): boolean {
+  return node.marks.some((mark) => mark.type.name === name);
+}
+
+/** Whether `neighbour` has emphasis that `node` is not part of. */
+function emphasisEnds(node: Node, neighbour: Node | null): boolean {
+  return !!neighbour?.marks.some((m) => EMPHASIS.includes(m.type.name) && !m.isInSet(node.marks));
 }
 
 const inlineNodes = {
-  text(state: State, node: Node) {
-    state.text(node.text!, !state.inAutolink);
+  text(state: State, node: Node, parent: Node, index: number) {
+    let text = node.text!;
+    let tail = '';
+    if (state.inline.letters && !hasMark(node, 'code') && !hasMark(node, 'raw_html')) {
+      // `**a:**b` does not close: a delimiter between punctuation and a letter
+      // only counts when the letter is written as a character reference.
+      if (emphasisEnds(node, parent.maybeChild(index - 1))) {
+        const first = String.fromCodePoint(text.codePointAt(0)!);
+        const reference = state.reference(first);
+        if (reference) {
+          state.write(reference);
+          text = text.slice(first.length);
+        }
+      }
+      if (text && emphasisEnds(node, parent.maybeChild(index + 1))) {
+        const last = [...text].pop()!;
+        tail = state.reference(last);
+        if (tail) text = text.slice(0, -last.length);
+      }
+    }
+    if (text) state.text(text, !state.inAutolink);
+    if (tail) state.write(tail);
   },
-  soft_break(state: State, _node: Node, parent: Node, index: number) {
-    if (!hasContentAfter(parent, index)) return;
-    if (state.inline.context === 'paragraph') newline(state, '');
+  soft_break(state: State) {
+    if (isMultiline(state.inline.context)) newline(state, '');
     else state.write(' ');
   },
-  hard_break(state: State, _node: Node, parent: Node, index: number) {
-    if (!hasContentAfter(parent, index)) return;
-    if (state.inline.context === 'paragraph') newline(state, '\\');
+  hard_break(state: State) {
+    if (isMultiline(state.inline.context)) newline(state, '\\');
     else state.write(state.inline.context === 'cell' ? '<br>' : ' ');
   },
   wikilink(state: State, node: Node) {
@@ -177,9 +226,10 @@ function serializeList(
   used: string,
   indent: string,
   first: (index: number) => string,
+  previous: Node | null,
 ): void {
-  // An unclosed list right in front is only separated by its marker.
-  if (state.inTightList) state.flushClose(1);
+  // Leaves out the blank line in front of a list nested in a tight list.
+  if (state.inTightList && (!previous || canTouch(previous, list))) state.flushClose(1);
   const outerTight = state.inTightList;
   const tight = list.attrs['tight'] as boolean;
   state.inTightList = tight;
@@ -222,16 +272,22 @@ function codeInfo(node: Node): string {
 
 function textblock(context: InlineContext) {
   return (state: State, node: Node, parent: Node, index: number) => {
-    let text = renderInline(node, context, state.inline.env);
+    const isFirstInItem = index === 0 && parent.type.name === 'list_item';
+    const isTask = context === 'paragraph' && isFirstInItem && parent.attrs['checked'] !== null;
+    let text = renderInline(node, isTask ? 'task' : context, state.inline.env);
     // A literal "[ ] " at the start of an item must not turn it into a task.
     if (
       context === 'paragraph' &&
-      index === 0 &&
-      parent.type.name === 'list_item' &&
+      isFirstInItem &&
       parent.attrs['checked'] === null &&
       /^\[[ xX]\](\s|$)/.test(text)
     ) {
       text = `\\${text}`;
+    }
+    // `- --` would be a rule instead of an item with text.
+    if (isFirstInItem && !isTask && /^([-*_])[ \t]*(?:\1[ \t]*)*(?:\n|$)/.test(text)) {
+      const line = state.out.slice(state.out.lastIndexOf('\n') + 1) + text.split('\n')[0]!;
+      if (/(?:^|\s)([-*_])(?:[ \t]*\1){2,}[ \t]*$/.test(line)) text = `\\${text}`;
     }
     if (context === 'heading') state.write(`${'#'.repeat(node.attrs['level'] as number)} `);
     if (text) state.text(text, false);
@@ -250,7 +306,10 @@ const blockNodes = {
     state.wrapBlock('> ', null, node, () => state.renderContent(node));
   },
   horizontal_rule(state: State, node: Node) {
-    state.write(node.attrs['markup'] as string);
+    // `- ---` would be a single rule instead of a list item with a rule in it.
+    const line = state.out.slice(state.out.lastIndexOf('\n') + 1);
+    const markup = node.attrs['markup'] as string;
+    state.write(line.includes(markup[0]!) ? (line.includes('*') ? '---' : '***') : markup);
     state.closeBlock(node);
   },
   code_block: fenced,
@@ -264,19 +323,26 @@ const blockNodes = {
       state.renderContent(node),
     );
   },
-  bullet_list(state: State, node: Node) {
+  bullet_list(state: State, node: Node, parent: Node, index: number) {
     const used = listMarker(state, node);
-    serializeList(state, node, used, '  ', () => `${used} `);
+    serializeList(state, node, used, '  ', () => `${used} `, parent.maybeChild(index - 1));
   },
-  ordered_list(state: State, node: Node) {
+  ordered_list(state: State, node: Node, parent: Node, index: number) {
     const used = listMarker(state, node);
     const start = node.attrs['order'] as number;
     const width = String(start + node.childCount - 1).length + 2;
-    serializeList(state, node, used, ' '.repeat(width), (i) =>
-      `${start + i}${used} `.padEnd(width),
-    );
+    const first = (i: number) => `${start + i}${used} `.padEnd(width);
+    serializeList(state, node, used, ' '.repeat(width), first, parent.maybeChild(index - 1));
   },
   list_item(state: State, node: Node) {
+    // Only text can stand behind a checkbox; other blocks go below it.
+    let first = 0;
+    while (first < node.childCount - 1 && isBlankParagraph(node.child(first))) first++;
+    const { name } = node.child(first).type;
+    if (node.attrs['checked'] !== null && name !== 'paragraph') {
+      const canFollow = ['heading', 'code_block', 'blockquote'].includes(name);
+      state.out = `${state.out.trimEnd()}\n${canFollow ? '' : `${state.delim.trimEnd()}\n`}`;
+    }
     state.renderContent(node);
   },
   table(state: State, node: Node) {
@@ -333,8 +399,12 @@ const nodes = { ...inlineNodes, ...blockNodes } as unknown as NodeSerializers;
 
 interface InlineOptions {
   context: InlineContext;
-  /** Decides per escapable character (in output order) whether it gets a backslash. */
+  /** Decides per escapable character (in output order) whether it is escaped. */
   escape: (index: number) => boolean;
+  /** Character for all `em` marks; `strong` is then written with `**`. */
+  em?: '*' | '_';
+  /** Also offer the letters next to emphasis for escaping, see `text`. */
+  letters?: boolean;
   env: MarkdownEnv;
 }
 
@@ -357,6 +427,7 @@ const BaseState = MarkdownSerializerState as unknown as new (
 class State extends BaseState {
   escapable = 0;
   previousList: { type: string; marker: string } | null = null;
+  openEmphasis: string[] = [];
 
   constructor(readonly inline: InlineOptions) {
     super(nodes, marks, {});
@@ -382,6 +453,12 @@ class State extends BaseState {
     });
   }
 
+  /** Numeric character reference for a letter, or '' if it can stay as it is. */
+  reference(ch: string): string {
+    if (!isWordCharacter(ch) || !this.inline.escape(this.escapable++)) return '';
+    return `&#${ch.codePointAt(0)!};`;
+  }
+
   override esc(str: string): string {
     let out = '';
     for (let i = 0; i < str.length; i++) {
@@ -390,6 +467,10 @@ class State extends BaseState {
       const escapable =
         /[`*\\~[\]_<&|!#]/.test(ch) ||
         (/[-+>=]/.test(ch) && before.trim() === '') ||
+        // `[^1]:` at the start of a line would define a footnote.
+        (ch === ':' && i === 0 && /\[\^[^\]\s]+\]$/.test(this.out)) ||
+        // A link text like `[^a](b)` would be read as a footnote reference.
+        (ch === '^' && i === 0 && this.out.endsWith('[')) ||
         (/[.)]/.test(ch) && /^\s*\d+$/.test(before));
       if (escapable && this.inline.escape(this.escapable++)) out += '\\';
       out += ch;
@@ -404,17 +485,42 @@ function isBlankParagraph(node: Node): boolean {
 
 // ─── Minimal escaping ────────────────────────────────────────────────────────
 
-/** More special characters than this are not probed one by one. */
-const MAX_ESCAPE_PROBES = 60;
+/** Upper limit of attempts to leave out backslashes in one textblock. */
+const MAX_ESCAPE_PROBES = 300;
 
 /**
  * Renders a textblock with only those backslashes that are needed to read the
  * same content back. Whether one is needed is decided by parsing the result, so
  * syntax the editor does not know (`$a_b$`, `[[Title|alias]]`, …) stays as typed.
  */
-function renderInline(node: Node, context: InlineContext, env: MarkdownEnv): string {
+function renderInline(block: Node, context: InlineContext, env: MarkdownEnv): string {
+  const original = context === 'cell' ? block : withoutStrayBreaks(block);
+  const node = normalizeMarks(original);
+  const variants: [Node, Pick<InlineOptions, 'em' | 'letters'>][] = [
+    [node, {}],
+    [original, {}],
+    [node, { em: '*' }],
+    [node, { em: '*', letters: true }],
+    [node, { em: '_', letters: true }],
+    // Losing emphasis is better than leaving stray delimiters in the text.
+    [normalizeMarks(withoutEmphasis(original)), {}],
+  ];
+  let fallback: string | undefined;
+  for (const [content, options] of variants) {
+    const text = renderMinimal(content, { ...options, context, env });
+    if (text.survives) return text.text;
+    fallback = text.text;
+  }
+  return fallback!;
+}
+
+function renderMinimal(
+  node: Node,
+  options: Omit<InlineOptions, 'escape'>,
+): { text: string; survives: boolean } {
+  const { context, env } = options;
   const attempt = (escape: (index: number) => boolean) => {
-    const state = new State({ context, escape, env });
+    const state = new State({ ...options, escape });
     state.renderInline(node);
     const text = state.out.replace(/^[ \t]+|[ \t]+$/g, '');
     return { text, escapable: state.escapable };
@@ -426,21 +532,151 @@ function renderInline(node: Node, context: InlineContext, env: MarkdownEnv): str
   };
 
   const plain = attempt(() => false);
-  if (plain.escapable === 0 || survives(plain.text)) return plain.text;
+  if (survives(plain.text)) return { text: plain.text, survives: true };
 
   const all = attempt(() => true);
-  if (all.escapable > MAX_ESCAPE_PROBES || !survives(all.text)) return all.text;
+  if (!survives(all.text)) return { text: all.text, survives: false };
 
   const needed = new Set(Array.from({ length: all.escapable }, (_, i) => i));
   let best = all.text;
-  // From the end, so that the opening character of a construct keeps its backslash.
-  for (const index of [...needed].reverse()) {
-    needed.delete(index);
-    const { text } = attempt((i) => needed.has(i));
-    if (survives(text)) best = text;
-    else needed.add(index);
+  let probes = 0;
+  const drop = (from: number, to: number) => {
+    if (probes++ >= MAX_ESCAPE_PROBES) return;
+    const { text } = attempt((i) => needed.has(i) && (i < from || i >= to));
+    if (survives(text)) {
+      for (let i = from; i < to; i++) needed.delete(i);
+      best = text;
+    } else if (to - from > 1) {
+      // From the end, so that the opening character of a construct keeps its backslash.
+      const middle = (from + to) >> 1;
+      drop(middle, to);
+      drop(from, middle);
+    }
+  };
+  drop(0, all.escapable);
+  return { text: best, survives: true };
+}
+
+/**
+ * Drops line breaks that would leave a blank line: those at the end of a
+ * paragraph, and a soft break at the start or right behind another break.
+ */
+function withoutStrayBreaks(node: Node): Node {
+  const children: Node[] = [];
+  let breaks: Node[] = [];
+  node.forEach((child) => {
+    const isSoft = child.type.name === 'soft_break';
+    if (isSoft && (children.length === 0 || breaks.length > 0)) return;
+    if (isSoft || child.type.name === 'hard_break' || (breaks.length > 0 && isSpace(child))) {
+      breaks.push(child);
+      return;
+    }
+    children.push(...breaks);
+    breaks = [];
+    children.push(child);
+  });
+  return node.type.create(node.attrs, children);
+}
+
+function withoutEmphasis(node: Node): Node {
+  const children: Node[] = [];
+  node.forEach((child) => {
+    children.push(child.mark(child.marks.filter((m) => !EMPHASIS.includes(m.type.name))));
+  });
+  return node.type.create(node.attrs, children);
+}
+
+/**
+ * Arranges marks the way Markdown can write them: of marks that start together
+ * the longest is the outermost, and none starts or ends at a space or line break.
+ */
+function normalizeMarks(node: Node): Node {
+  const pieces: Node[] = [];
+  node.forEach((child) => {
+    if (!child.isText || hasMark(child, 'code')) {
+      // Links cannot be nested, and these are read like links.
+      const isLink = child.type.name === 'wikilink' || child.type.name === 'footnote_ref';
+      pieces.push(isLink ? child.mark(child.marks.filter((m) => m.type.name !== 'link')) : child);
+      return;
+    }
+    const [, before, text, after] = /^(\s*)(.*?)(\s*)$/s.exec(child.text!)!;
+    // An edited HTML tag may have become plain text.
+    const isTag = !hasMark(child, 'raw_html') || isInlineHtml(text!);
+    const marks = isTag ? child.marks : child.marks.filter((m) => m.type.name !== 'raw_html');
+    for (const part of [before, text, after]) {
+      if (part) pieces.push(schema.text(part, marks));
+    }
+  });
+  const isUnescaped = (m: Mark) => m.type.name === 'code' || m.type.name === 'raw_html';
+
+  const solid: { marks: readonly Mark[]; spaces: Node[] }[] = [];
+  let spaces: Node[] = [];
+  for (const piece of pieces) {
+    if (isSpace(piece)) {
+      spaces.push(piece);
+      continue;
+    }
+    // Neighbours with `_a_*b*` are one run of emphasis; write it with one delimiter.
+    const previous = solid[solid.length - 1]?.marks ?? [];
+    const marks = piece.marks.map((mark) => {
+      if (!EMPHASIS.includes(mark.type.name)) return mark;
+      const isJoined = spaces.every((space) => mark.type.isInSet(space.marks));
+      return (isJoined && mark.type.isInSet(previous)) || mark;
+    });
+    solid.push({ marks, spaces });
+    spaces = [];
   }
-  return best;
+  /** Whether a mark of the piece in front of `index` also covers the piece there. */
+  const continues = (mark: Mark, index: number) => {
+    const { marks, spaces: between } = solid[index]!;
+    return mark.isInSet(marks) && between.every((space) => mark.type.isInSet(space.marks));
+  };
+  const runEnd = (mark: Mark, from: number) => {
+    let end = from + 1;
+    while (end < solid.length && continues(mark, end)) end++;
+    return end;
+  };
+  const orders: Mark[][] = [];
+  solid.forEach(({ marks }, i) => {
+    const kept: Mark[] = [];
+    for (const mark of orders[i - 1] ?? []) {
+      if (isUnescaped(mark) || !continues(mark, i)) break;
+      kept.push(mark);
+    }
+    // The serializer expects the marks with unescaped content last.
+    const rank = (mark: Mark) => (isUnescaped(mark) ? -1 : runEnd(mark, i));
+    const opened = marks.filter((mark) => !mark.isInSet(kept));
+    orders.push([...kept, ...opened.sort((a, b) => rank(b) - rank(a))]);
+  });
+
+  let next = 0;
+  const children = pieces.map((piece) => {
+    if (!isSpace(piece)) return piece.mark(orders[next++]!);
+    const before = orders[next - 1] ?? [];
+    const after = orders[next] ?? [];
+    let shared = 0;
+    while (
+      shared < before.length &&
+      after[shared]?.eq(before[shared]!) &&
+      !isUnescaped(before[shared]!) &&
+      continues(before[shared]!, next)
+    ) {
+      shared++;
+    }
+    return piece.mark(before.slice(0, shared));
+  });
+  return node.type.create(node.attrs, children);
+}
+
+/** Line break or blank text; both cannot carry marks at the edge of a run. */
+function isSpace(node: Node): boolean {
+  if (node.isText) return !node.text!.trim() && !hasMark(node, 'code');
+  return node.type.name === 'soft_break' || node.type.name === 'hard_break';
+}
+
+function isInlineHtml(text: string): boolean {
+  const children = tokenize(`x${text}`)[1]?.children ?? [];
+  return children[0]?.content === 'x' && children.slice(1).every((token) => token.type === 'html_inline' || token.type === 'hardbreak');
 }
 
 /** Parses the text of a single textblock; null when it reads as anything else. */
@@ -452,6 +688,11 @@ function parseInline(text: string, context: InlineContext, env: MarkdownEnv): No
     const start = tokens.findIndex((t) => t.type === 'paragraph_open');
     if (tokens[0]?.type !== 'table_open' || start < 0) return null;
     tokens = tokens.slice(start, start + 3);
+  } else if (context === 'task') {
+    // Behind a checkbox nothing can start a block.
+    tokens = tokenize(`- [ ] ${text.replace(/\n/g, '\n  ')}`, { ...env });
+    if (tokens.length !== 7 || tokens[1]!.meta === null) return null;
+    tokens = tokens.slice(2, 5);
   } else {
     tokens = tokenize(context === 'heading' ? `# ${text}` : text, { ...env });
   }
@@ -469,7 +710,7 @@ function fingerprint(node: Node, context: InlineContext): string {
   let out = '';
   node.forEach((child) => {
     const { name } = child.type;
-    if (name === 'soft_break' && context !== 'paragraph') out += ' ';
+    if (name === 'soft_break' && !isMultiline(context)) out += ' ';
     else if (name === 'hard_break' && context === 'heading') out += ' ';
     else if (name === 'soft_break' || name === 'hard_break') out += `\u0002${name}\u0002`;
     else {
@@ -519,24 +760,37 @@ function inferSlots(entries: Entry[]): void {
   }
 }
 
-/** Whether `b` may follow `a` without a blank line although one of them was edited. */
-function canTouch(a: Node, b: Node): boolean {
-  const types = [a.type.name, b.type.name];
-  if (types.includes('heading') || types.includes('code_block')) return true;
+function startsWithText(list: Node): boolean {
+  const block = list.firstChild!.firstChild!;
+  if (block.type.name.endsWith('_list')) return startsWithText(block);
+  return block.type.name !== 'paragraph' || block.textContent.trim() !== '';
+}
+
+/**
+ * Whether `b` may follow `a` without a blank line although one of them was
+ * edited. `source` is the text of `b` if it is written unchanged.
+ */
+function canTouch(a: Node, b: Node, source?: string): boolean {
+  if (a.type.name === 'heading' || a.type.name === 'code_block') return true;
+  if (b.type.name === 'heading' || b.type.name === 'code_block') {
+    // Underlined headings and indented code would become part of the text above.
+    return source === undefined || /^ {0,3}(?:#{1,6}(?:\s|$)|`{3}|~{3})/.test(source);
+  }
   if (b.type.name === 'footnote_def') return true;
-  return (
-    a.type.name === 'paragraph' &&
-    b.type.name.endsWith('_list') &&
-    b.firstChild!.textContent.trim() !== ''
-  );
+  if (!b.type.name.endsWith('_list')) return false;
+  // Another list in front has a different marker.
+  if (a.type.name.endsWith('_list')) return true;
+  // Text would swallow an empty item and numbers other than 1.
+  const isOne = b.type.name === 'bullet_list' || b.attrs['order'] === 1;
+  return a.type.name === 'paragraph' && isOne && startsWithText(b);
 }
 
 /** Whether the original source would read differently behind its new predecessor. */
-function clashes(source: string, node: Node, previous: Entry): boolean {
+function clashes(source: string, previous: Entry): boolean {
   const { name } = previous.node.type;
-  const isList = name.endsWith('_list');
-  if ((isList || name === 'footnote_def') && /^[ \t]/.test(source)) return true;
-  return isList && previous.node.type === node.type && marker(previous.node) === marker(node);
+  // An indented line would continue a list, footnote or indented code block.
+  const continues = name.endsWith('_list') || name === 'footnote_def' || name === 'code_block';
+  return continues && /^[ \t]/.test(source);
 }
 
 function isEmptyBlock(node: Node): boolean {
@@ -590,7 +844,7 @@ export function toMarkdown(doc: Node): string {
       const gap = adjacent ? layout!.gaps[slot]! : null;
       const edited = !source || !previous.source;
       const usable =
-        gap !== null && (!edited || /\n[^\S\n]*\r?\n/.test(gap) || canTouch(previous.node, node));
+        gap !== null && (!edited || /\n[^\S\n]*\r?\n/.test(gap) || canTouch(previous.node, node, source?.text));
       // The end of the previous block is not part of a gap that was cut off by the file end.
       out += usable && gap ? gap : eol + eol;
     }
@@ -598,7 +852,8 @@ export function toMarkdown(doc: Node): string {
     const verbatim =
       source !== undefined &&
       !(source.openEnded && i < entries.length - 1) &&
-      !(previous && !adjacent && clashes(source.text, node, previous));
+      !(previous && !adjacent && clashes(source.text, previous)) &&
+      !(previousList?.type === node.type.name && previousList.marker === marker(node));
     if (verbatim) {
       out += source.text;
       previousList = node.type.name.endsWith('_list')
