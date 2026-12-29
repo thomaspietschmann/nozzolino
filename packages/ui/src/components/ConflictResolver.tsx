@@ -18,13 +18,20 @@ export function ConflictResolver() {
     setLoading(true);
     // Save pending edits first so that they are part of the "current" version.
     flushPendingEdits()
-      .then(() =>
-        Promise.all([
+      .then((saved) => {
+        // Resolving would drop the unsaved text; the save error banner explains why.
+        if (!saved) {
+          setActiveConflict(null);
+          return null;
+        }
+        return Promise.all([
           ipc.readFile(activeConflict.notePath),
           ipc.readFile(activeConflict.conflictFilePath),
-        ])
-      )
-      .then(([current, conflict]) => {
+        ]);
+      })
+      .then((contents) => {
+        if (!contents) return;
+        const [current, conflict] = contents;
         setCurrentContent(current);
         setConflictContent(conflict);
         setMergeText(current);
@@ -35,7 +42,7 @@ export function ConflictResolver() {
         setMergeText('');
       })
       .finally(() => setLoading(false));
-  }, [activeConflict, flushPendingEdits]);
+  }, [activeConflict, flushPendingEdits, setActiveConflict]);
 
   // Close on Escape
   useEffect(() => {

@@ -247,6 +247,25 @@ describe('pending edits are saved before the editor goes away', () => {
     expect(flushAnswers).toEqual([true, false]);
   });
 
+  it.each([
+    ['a tag change', 'file:updateFrontmatter', () => state().setTags('a', ['t'])],
+    ['ZIP export', 'export:zip', () => state().exportVault()],
+    ['opening another vault', 'vault:open', () => state().openVault('/other')],
+  ] as [string, string, () => Promise<unknown>][])('before %s', async (_name, channel, run) => {
+    let diskAtCall: string | undefined;
+    handlers[channel] = () => {
+      diskAtCall = disk.get('A.md');
+      return channel === 'vault:open' ? [] : record('a', 'A.md');
+    };
+    try {
+      type(' one');
+      await act(async () => void (await run()));
+    } finally {
+      delete handlers[channel];
+    }
+    expect(diskAtCall).toContain('alpha one');
+  });
+
   it('but a deleted note is not written back', async () => {
     type(' one');
     await act(() => state().deleteNote('a'));
@@ -316,6 +335,35 @@ describe('saves are bound to their note', () => {
 });
 
 describe('external changes of the open note', () => {
+  it('the unlink event of our own running rename does not close the note', async () => {
+    const rename = handlers['file:rename']!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    handlers['file:rename'] = async (path, title) => {
+      const result = rename(path!, title!);
+      await gate; // links in other notes are being rewritten
+      return result;
+    };
+    try {
+      let renamed!: Promise<void>;
+      act(() => void (renamed = state().renameNote('a', 'Renamed')));
+      await settle();
+      emit('vault:fileChanged', { event: 'unlink', relativePath: 'A.md' });
+      await act(async () => {
+        release();
+        await renamed;
+      });
+      await settle();
+    } finally {
+      handlers['file:rename'] = rename;
+    }
+    expect(state().activeNoteId).toBe('new-id-Renamed');
+    expect(state().notes.map((n) => n.path)).toEqual(['Renamed.md', 'B.md']);
+    type(' one');
+    await autosave();
+    expect(disk.get('Renamed.md')).toContain('alpha one');
+  });
+
   it('reload the editor when there are no unsaved edits', async () => {
     disk.set('A.md', 'changed outside');
     emit('vault:fileChanged', { event: 'change', relativePath: 'A.md', record: record('a', 'A.md') });
@@ -371,6 +419,29 @@ describe('errors are shown and nothing is dropped', () => {
     expect(typed()).toBe('alpha');
     expect(banner()).toBe('');
     expect(disk.get('A.md')).toBe('alpha');
+  });
+
+  it('the conflict resolver does not open over text that cannot be saved', async () => {
+    disk.set('A.conflict.md', 'other version');
+    const conflict = {
+      noteId: 'a',
+      notePath: 'A.md',
+      conflictFilePath: 'A.conflict.md',
+      detectedAt: new Date(0),
+    };
+    writeError = new Error('disk full');
+    type(' one');
+    await act(async () => state().setActiveConflict(conflict));
+    await settle();
+    expect(state().activeConflict).toBeNull();
+    expect(typed()).toBe('alpha one');
+    expect(banner()).toContain('disk full');
+
+    writeError = null;
+    await act(async () => state().setActiveConflict(conflict));
+    await settle();
+    expect(container.querySelector('textarea')?.value).toContain('alpha one');
+    act(() => state().setActiveConflict(null));
   });
 
   it('a rename to an existing title shows the error and restores the title', async () => {

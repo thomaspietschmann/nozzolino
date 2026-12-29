@@ -521,10 +521,19 @@ export const useStore = create<AppState>((set, get) => ({
   },
 
   removeNoteRecord(relativePath: string) {
+    const { notes, activeNoteId, isDirty } = get();
+    const isActive = notes.some((n) => n.id === activeNoteId && n.path === relativePath);
+    // Unsaved text wins over an external delete: keep the note, the next save restores the file.
+    if (isActive && isDirty) return;
+    // Our own rename may still be running when the watcher reports the old path as gone.
+    // Decide afterwards: by then the record has its new path and stays.
+    const running = isActive && activeNoteId ? noteQueues.get(activeNoteId) : undefined;
+    if (running) {
+      const retry = () => get().removeNoteRecord(relativePath);
+      void running.then(retry, retry);
+      return;
+    }
     set((s) => {
-      const isActive = s.notes.some((n) => n.id === s.activeNoteId && n.path === relativePath);
-      // Unsaved text wins over an external delete: keep the note, the next save restores the file.
-      if (isActive && s.isDirty) return s;
       return {
         notes: s.notes.filter((n) => n.path !== relativePath),
         ...(isActive ? CLOSED_NOTE : {}),
