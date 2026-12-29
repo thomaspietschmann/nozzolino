@@ -1,0 +1,74 @@
+import { Plugin } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
+import { schema } from '../schema.js';
+
+/** Opens the destination of a Markdown link as written in the note. */
+export type OpenLinkFn = (href: string) => void;
+/** Returns the link destination for a dropped file, or null if it has no path. */
+export type LinkForFileFn = (file: File) => Promise<string | null>;
+
+const URL_PATTERN = /^(?:https?:\/\/|mailto:)\S+$/i;
+
+export function buildLinkPlugin(options: { openLink?: OpenLinkFn; linkForFile?: LinkForFileFn }): Plugin {
+  const { openLink, linkForFile } = options;
+  return new Plugin({
+    props: {
+      handleDOMEvents: {
+        // Ctrl/Cmd+click with the mouse, plain tap on touch screens.
+        click(view, event) {
+          const anchor = (event.target as Element).closest?.('a[href]');
+          if (!anchor || !view.dom.contains(anchor)) return false;
+          event.preventDefault();
+          const isTouch = (event as PointerEvent).pointerType === 'touch';
+          if (!openLink || !(event.ctrlKey || event.metaKey || isTouch)) return false;
+          openLink(anchor.getAttribute('href')!);
+          return true;
+        },
+      },
+
+      // A URL pasted over selected text links that text.
+      handlePaste(view, event) {
+        const url = event.clipboardData?.getData('text/plain').trim() ?? '';
+        const { from, to, empty, $from, $to } = view.state.selection;
+        if (empty || !URL_PATTERN.test(url) || !$from.sameParent($to)) return false;
+        if (!$from.parent.inlineContent || $from.parent.type.spec.code) return false;
+        view.dispatch(view.state.tr.addMark(from, to, schema.marks.link.create({ href: url })));
+        return true;
+      },
+
+      // Dropped files are linked, not copied. Images are handled by the image plugin.
+      handleDrop(view, event) {
+        const files = [...(event.dataTransfer?.files ?? [])].filter((f) => !f.type.startsWith('image/'));
+        if (!linkForFile || view.dragging || files.length === 0) return false;
+        event.preventDefault();
+        const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+        void insertFileLinks(view, files, linkForFile, pos ?? view.state.selection.from);
+        return true;
+      },
+    },
+  });
+}
+
+async function insertFileLinks(
+  view: EditorView,
+  files: File[],
+  linkForFile: LinkForFileFn,
+  pos: number,
+): Promise<void> {
+  const links: { name: string; href: string }[] = [];
+  for (const file of files) {
+    const href = await linkForFile(file);
+    if (href) links.push({ name: file.name, href });
+  }
+  if (view.isDestroyed || links.length === 0) return;
+  const { tr } = view.state;
+  let at = Math.min(pos, tr.doc.content.size);
+  const start = at;
+  links.forEach(({ name, href }, i) => {
+    if (i > 0) tr.insertText(' ', at++);
+    const before = tr.doc.content.size;
+    tr.insert(at, schema.text(name, [schema.marks.link.create({ href })]));
+    at += tr.doc.content.size - before;
+  });
+  if (at > start) view.dispatch(tr);
+}

@@ -31,7 +31,6 @@ function destination(href: string): string {
     .replace(/\\(?=[!-/:-@[-`{-~])/g, '\\\\')
     .replace(/&(?=#?\w+;)/g, '&amp;')
     .replace(/[\r\n]+/g, '%0A');
-  // eslint-disable-next-line no-control-regex
   if (/[\s\x00-\x1f\x7f]|^</.test(escaped) || !hasBalancedParens(escaped)) {
     return `<${escaped.replace(/[<>]/g, '\\$&')}>`;
   }

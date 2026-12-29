@@ -1,5 +1,6 @@
 import { keymap } from 'prosemirror-keymap';
 import {
+  chainCommands,
   toggleMark,
   setBlockType,
   wrapIn,
@@ -12,17 +13,26 @@ import {
 } from 'prosemirror-commands';
 import { undo, redo } from 'prosemirror-history';
 import {
-  splitListItem,
   liftListItem,
   sinkListItem,
 } from 'prosemirror-schema-list';
-import type { Plugin } from 'prosemirror-state';
+import type { Command, Plugin } from 'prosemirror-state';
 import { schema } from '../schema.js';
+import {
+  breakInCell,
+  moveColumn,
+  moveRow,
+  nextCell,
+  nextRow,
+  previousCell,
+  tableFromTypedRow,
+} from './tables.js';
+import { splitItem } from './tasks.js';
 
 const mac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
 
 export function buildKeymaps(): Plugin[] {
-  const keys: Record<string, ReturnType<typeof toggleMark>> = {
+  const keys: Record<string, Command> = {
     'Mod-z': undo,
     'Shift-Mod-z': redo,
     'Mod-b': toggleMark(schema.marks['strong']!),
@@ -33,17 +43,22 @@ export function buildKeymaps(): Plugin[] {
     'Alt-ArrowDown': joinDown,
     'Mod-BracketLeft': lift,
     Escape: selectParentNode,
-    'Shift-Enter': exitCode,
+    'Shift-Enter': chainCommands(exitCode, breakInCell),
+    'Mod-Shift-Alt-ArrowUp': moveRow(-1),
+    'Mod-Shift-Alt-ArrowDown': moveRow(1),
+    'Mod-Shift-Alt-ArrowLeft': moveColumn(-1),
+    'Mod-Shift-Alt-ArrowRight': moveColumn(1),
     'Mod-1': setBlockType(schema.nodes['heading']!, { level: 1 }),
     'Mod-2': setBlockType(schema.nodes['heading']!, { level: 2 }),
     'Mod-3': setBlockType(schema.nodes['heading']!, { level: 3 }),
     'Mod-0': setBlockType(schema.nodes['paragraph']!),
     'Mod->': wrapIn(schema.nodes['blockquote']!),
-    Enter: splitListItem(schema.nodes['list_item']!),
-    // Tab: indent list item when inside a list; otherwise swallow the key so the
+    Enter: chainCommands(nextRow, tableFromTypedRow, splitItem),
+    // Tab: next table cell, or indent list item when inside a list; otherwise swallow the key so the
     // browser does not cycle focus away from the editor.  In code blocks, insert
     // two spaces as indentation instead.
     Tab: (state, dispatch) => {
+      if (nextCell(state, dispatch)) return true;
       if (sinkListItem(schema.nodes['list_item']!)(state, dispatch)) return true;
       if (state.selection.$from.parent.type.name === 'code_block') {
         if (dispatch) dispatch(state.tr.insertText('  '));
@@ -53,6 +68,7 @@ export function buildKeymaps(): Plugin[] {
     },
     // Shift-Tab: outdent list item; otherwise swallow to prevent reverse focus cycling.
     'Shift-Tab': (state, dispatch) => {
+      if (previousCell(state, dispatch)) return true;
       liftListItem(schema.nodes['list_item']!)(state, dispatch);
       return true;
     },
