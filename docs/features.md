@@ -153,7 +153,7 @@ Press **`Ctrl+K`** (`⌘K`) to open the command palette at any time.
 - **Actions** — at the bottom of the palette you'll find vault-wide actions:
   - **New note** — creates a note (uses the current search text as the title).
   - **Toggle metadata panel** — opens/closes the frontmatter & backlinks panel.
-  - **Export vault to ZIP…** — exports all notes as a ZIP archive.
+  - **Export vault to ZIP…** — exports all notes and attachments as a ZIP archive. On Android the system asks where to save it.
   - **Keyboard shortcuts** — opens the shortcut overlay.
 
 ---
@@ -214,15 +214,30 @@ The app supports two sync mechanisms (choose under **Settings → Sync**):
 Open the sidebar **⚙ Settings** panel → **Sync** and pick a mode:
 
 - **Syncthing** — the app only watches files and resolves conflicts; transport is handled externally.
-- **Server** — enter the server **URL** and **token**, then **Test** the connection. The app polls the
-  server (~60s on desktop, ~120s on mobile foreground), pushing local changes and pulling remote ones.
-  On Android it also syncs when you leave the app and then about every 15 minutes in the background;
-  Android may delay this while the phone is idle. If most of the vault seems to be missing on one
-  side, background sync deletes nothing and shows a notification instead.
+- **Server** — enter the server **URL** and **token**, then **Test** the connection. The app syncs when
+  it starts, about two seconds after each save, as soon as the network is back, and every 60 seconds
+  to pick up changes from other devices. To sync by hand, click the status dot → **Sync now**, or pull
+  down the note list or a note on a touch screen.
   When both sides changed the same note, it falls back to the same conflict-resolution flow as Syncthing.
   If a sync would delete most of your notes (for example because the server volume is not mounted),
-  it stops and asks first.
+  it stops and asks first: you can restore the files or confirm the deletion.
 - **None** — no sync.
+
+#### Background sync on Android (server mode)
+
+The app syncs when you leave it, then about every 5 minutes in the background, and again the moment
+you open it. Android has the last word on the background part:
+
+- While the phone lies idle (Doze), Android bundles background work into rare windows, so a sync can
+  be hours late. The same goes for apps you rarely open and for battery saver.
+- A permanently running service would not help: Android 15 and newer stop it after 6 hours per day,
+  and Doze cuts its network access, too.
+- Notes that changed on both sides wait until you open the app, which then shows the conflict.
+- If most of the vault seems to be missing on one side, nothing is deleted. A notification asks you
+  to open the app, where you decide.
+
+So notes can be out of date for the first moment after opening the app. The status dot is yellow until
+that first sync has finished. With Syncthing, background sync is Syncthing's job.
 
 ### Running the bundled sync server
 
@@ -242,18 +257,24 @@ URL = your server URL, token = `SYNC_TOKEN`.
 
 ### Sync status dot
 
-The coloured dot at the top of the sidebar shows sync status:
+The dot in the top right corner of every screen shows the sync status. Click it for details: the reason
+of an error, the time of the last complete sync (server mode) and the list of open conflicts.
 
 | Colour | Meaning |
 |---|---|
-| 🟢 Green | Synced |
-| 🟡 Yellow | Syncing |
-| 🔴 Red (solid) | Conflict detected |
-| 🔴 Red (ring) | Offline |
+| 🟢 Green | Everything is synced (server mode only) |
+| 🟡 Yellow | Syncing, or a change is waiting to be synced |
+| 🔴 Red (solid) | Error: open conflict, server unreachable, token rejected, or a note could not be saved |
+| 🔴 Red (ring) | No network connection |
+| ⚪ Grey | The app does not sync: Syncthing does it, or sync is off |
+
+With Syncthing the dot is never green, because the app cannot see how far Syncthing is.
 
 ### Conflicts
 
-When the same note is edited on two devices between syncs, a conflict file (`.sync-conflict-…`) appears in the vault. The app detects this and shows a **conflict banner** above the editor. Click **"Review versions"** to open the diff view, pick the content you want to keep, and click **"Resolve"**.
+When the same note is edited on two devices between syncs, a conflict file (`.sync-conflict-…`) appears in the vault. The app detects this and shows a **conflict banner** above the editor. Click **"Review versions"** to see both versions side by side, edit the merged result, and click **"Mark as resolved"**.
+
+The merge view covers only the note area. You can look at other notes in between; your merge text is kept until the conflict is resolved, also across a restart. If a newer version of the note arrives while you are merging, the app says so and keeps that version as another conflict.
 
 **On a single device** — the app never creates false conflicts. Your own autosave writes are tracked internally and never trigger the conflict flow.
 
