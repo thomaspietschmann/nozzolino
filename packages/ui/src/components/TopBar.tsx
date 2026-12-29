@@ -7,8 +7,9 @@ const isMacOS = typeof window !== 'undefined' && window.electronAPI?.platform ==
 const region = (value: 'drag' | 'no-drag') =>
   isMacOS ? ({ WebkitAppRegion: value } as CSSProperties) : undefined;
 
+// Large enough for a finger on a phone.
 const BUTTON =
-  'p-2 md:p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 leading-none';
+  'w-11 h-11 md:w-auto md:h-auto md:p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 leading-none';
 
 /** Keeps the cursor in the editor. */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
@@ -22,7 +23,7 @@ export function TopBar() {
   const { activeNoteId, graphOpen, toggleGraph } = useStore();
   return (
     <div
-      className={`flex items-center gap-1 h-12 md:h-9 shrink-0 pl-2 pr-12 md:pr-9 ${
+      className={`flex items-center gap-1 h-12 md:h-9 shrink-0 pl-1 md:pl-2 pr-12 md:pr-9 ${
         // Room for the traffic lights, which are above the sidebar while that is open.
         isMacOS && !sidebarOpen ? 'md:pl-20' : ''
       }`}

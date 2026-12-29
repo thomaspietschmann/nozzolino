@@ -33,13 +33,22 @@ export interface LaunchOptions {
   keepSidebarOpen?: boolean;
 }
 
+const openSidebarButton = (page: Page) => page.getByRole('button', { name: 'Open sidebar' });
+
 /** Shows the sidebar whenever a locator is used while it is hidden. */
 export async function keepSidebarOpen(page: Page): Promise<void> {
-  const toggle = page.getByRole('button', { name: 'Open sidebar' });
+  const toggle = openSidebarButton(page);
   // Before the handler, which would take the button away from this click.
   await toggle.click();
   // dispatchEvent: a real click would not reach it below the palette.
   await page.addLocatorHandler(toggle, () => toggle.dispatchEvent('click'));
+}
+
+/** Hides the sidebar for good; on a narrow window it would cover the note. */
+export async function stopKeepingSidebarOpen(page: Page): Promise<void> {
+  await page.removeLocatorHandler(openSidebarButton(page));
+  const hide = page.getByRole('button', { name: 'Hide sidebar' });
+  if (await hide.isVisible()) await hide.click();
 }
 
 /**

@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 import { existsSync } from 'fs';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
-import { launch, cleanup, sidebar } from './helpers.js';
+import { launch, cleanup, sidebar, stopKeepingSidebarOpen } from './helpers.js';
 import type { TestCtx } from './helpers.js';
 
 const fm = (id: string) => `---\nid: ${id}\ntags: []\n---\n`;
@@ -135,10 +135,9 @@ test('the layout is dense, on narrow windows too, and the peek stays on screen',
   expect(await style('line-height', '.ProseMirror p')).toBeLessThanOrEqual(22);
 
   await sidebar(ctx.page).getByText('Company').click();
+  await stopKeepingSidebarOpen(ctx.page);
   await ctx.page.setViewportSize({ width: 400, height: 800 });
   await expect.poll(() => style('padding-left')).toBeLessThanOrEqual(16);
-  const scrim = ctx.page.locator('.bg-black\\/40');
-  if (await scrim.isVisible()) await scrim.click({ position: { x: 390, y: 400 } });
   await editor().locator('.wikilink').hover();
   const box = (await ctx.page.getByTestId('wikilink-peek').boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);

@@ -7,7 +7,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { launch, cleanup, sidebar } from './helpers.js';
+import { launch, cleanup, sidebar, stopKeepingSidebarOpen } from './helpers.js';
 import type { TestCtx } from './helpers.js';
 
 const note = (id: string, body: string) => `---\nid: ${id}\ntags: []\n---\n${body}\n`;
@@ -145,16 +145,13 @@ test('while merging, other notes stay reachable and nothing gets lost', async ()
 test('phone width: dot, search, details and delete are visible and do not overlap', async () => {
   const { app, page } = ctx;
   await openNote('Alpha');
+  await stopKeepingSidebarOpen(page);
   await app.evaluate(({ BrowserWindow }) => {
     const win = BrowserWindow.getAllWindows()[0]!;
     win.setMinimumSize(100, 100);
     win.setContentSize(390, 800);
   });
   await page.waitForFunction(() => window.innerWidth < 768);
-  // The drawer is still open from the desktop layout.
-  if (await page.getByLabel('Close sidebar').isVisible()) {
-    await page.getByLabel('Close sidebar').click();
-  }
 
   const box = async (locator: Locator) => {
     await expect(locator).toBeInViewport({ ratio: 1 });

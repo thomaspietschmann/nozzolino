@@ -79,6 +79,7 @@ test.afterEach(async () => {
 test('a file passed at start opens in its known vault', async () => {
   await start(join(vault, 'sub', 'Deep.md'));
   await expect(editor()).toContainText('Deep body', { timeout: 10_000 });
+  await page.getByTestId('sidebar-toggle').click();
   await expect(sidebar(page).getByText('First')).toBeVisible();
   await expect(dialog()).toHaveCount(0);
 });
@@ -103,7 +104,6 @@ test('a file outside every vault is only indexed after asking', async () => {
 
   await openWithRunningApp(join(outside, 'Stray.md'));
   await expect(dialog()).toContainText(outside);
-  await expect(dialog()).not.toContainText('Server sync');
   await dialog().getByRole('button', { name: 'Cancel' }).click();
 
   await expect(editor()).toContainText('First body');
@@ -124,19 +124,35 @@ test('a file outside every vault is only indexed after asking', async () => {
   await expect(readFile(join(outside, 'First.md'), 'utf-8')).rejects.toThrow();
 });
 
-test('asks before opening a folder when no vault is open, and warns about server sync', async () => {
+test('does not sync the folder of a file with the server of another vault', async () => {
   const outside = join(root, 'elsewhere');
   await put(join(outside, 'Stray.md'), 'Stray body\n');
   await put(
     join(userData, 'settings.json'),
     JSON.stringify({
-      recentVaults: [],
+      recentVaults: [{ path: vault, name: 'vault', lastOpened: '2025-01-01' }],
+      // As written by versions with one setting for all vaults.
       sync: { syncMode: 'server', serverUrl: 'http://127.0.0.1:1', syncToken: 't' },
     }),
   );
   await start(join(outside, 'Stray.md'));
+  await expect(page.getByTestId('sync-dot')).toHaveAttribute('data-state', 'error', { timeout: 10_000 });
+  await dialog().getByRole('button', { name: 'Open folder' }).click();
+  await expect(editor()).toContainText('Stray body', { timeout: 10_000 });
+  await expect(page.getByTestId('sync-dot')).toHaveAttribute('data-state', 'unmanaged');
 
-  await expect(dialog()).toContainText('will be synced with http://127.0.0.1:1', { timeout: 10_000 });
+  await openWithRunningApp(join(vault, 'First.md'));
+  await expect(editor()).toContainText('First body', { timeout: 10_000 });
+  await expect(page.getByTestId('sync-dot')).toHaveAttribute('data-state', 'error');
+});
+
+test('asks before opening a folder when no vault is open', async () => {
+  const outside = join(root, 'elsewhere');
+  await put(join(outside, 'Stray.md'), 'Stray body\n');
+  await put(join(userData, 'settings.json'), JSON.stringify({ recentVaults: [] }));
+  await start(join(outside, 'Stray.md'));
+
+  await expect(dialog()).toContainText(outside, { timeout: 10_000 });
   await dialog().getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByTestId('open-vault-btn')).toBeVisible();
 });

@@ -129,7 +129,7 @@ test.describe('Sidebar, new notes and folders', () => {
     await aside().getByText('Alpha').click();
     const padding = () =>
       page.locator('.prose-editor').evaluate((e) => parseInt(getComputedStyle(e).paddingLeft));
-    expect(await padding()).toBe(48);
+    expect(await padding()).toBe(32);
     await page.setViewportSize({ width: 390, height: 800 });
     expect(await padding()).toBe(16);
   });

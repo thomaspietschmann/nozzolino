@@ -65,7 +65,7 @@ export function Sidebar() {
           <button
             title={viewMode === 'alpha' ? 'Switch to by month' : 'Switch to A–Z'}
             onClick={toggleViewMode}
-            className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none"
+            className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none whitespace-nowrap"
           >
             {viewMode === 'alpha' ? '📅' : 'A–Z'}
           </button>

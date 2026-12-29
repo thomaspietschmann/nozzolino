@@ -50,7 +50,7 @@ export function SyncIndicator() {
         onClick={() => setSyncPanelOpen(!showSyncPanel)}
         // On macOS the title bar area drags the window and would swallow the click.
         style={{ WebkitAppRegion: 'no-drag' } as CSSProperties}
-        className="fixed top-0 right-0 z-[60] w-12 h-12 md:w-8 md:h-8 flex items-center justify-center"
+        className="fixed top-0 right-0 z-[60] w-12 h-12 md:w-8 md:h-9 flex items-center justify-center"
       >
         <span className={`w-2.5 h-2.5 rounded-full ${DOT_STYLE[dot]}`} />
       </button>
