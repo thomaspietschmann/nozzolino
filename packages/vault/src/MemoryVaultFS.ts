@@ -5,6 +5,8 @@ export class MemoryVaultFS implements VaultFS {
   private text = new Map<string, string>();
   private binary = new Map<string, string>(); // path → base64
   private mtimes = new Map<string, Date>();
+  /** Folders created with mkdir; all others follow from the file paths. */
+  private dirs = new Set<string>();
 
   seed(path: string, content: string, mtime?: Date): void {
     this.text.set(path, content);
@@ -38,6 +40,14 @@ export class MemoryVaultFS implements VaultFS {
     if (!found) throw new Error(`ENOENT: ${from}`);
   }
 
+  async moveFile(from: string, to: string): Promise<void> {
+    const taken = [...this.text.keys(), ...this.binary.keys()];
+    if (taken.some((path) => path === to || path.startsWith(`${to}/`))) {
+      throw new Error(`EEXIST: ${to}`);
+    }
+    await this.renameFile(from, to);
+  }
+
   async deleteFile(path: string): Promise<void> {
     this.text.delete(path);
     this.binary.delete(path);
@@ -66,6 +76,12 @@ export class MemoryVaultFS implements VaultFS {
         }
       }
     }
+    for (const dir of this.dirs) {
+      const name = dir.startsWith(prefix) ? dir.slice(prefix.length).split('/')[0]! : '';
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      entries.push({ name, path: prefix + name, isDirectory: true });
+    }
     return entries;
   }
 
@@ -73,8 +89,8 @@ export class MemoryVaultFS implements VaultFS {
     return this.text.has(path) || this.binary.has(path);
   }
 
-  async mkdir(_path: string): Promise<void> {
-    // No-op: directories are implicit from file paths in MemoryVaultFS
+  async mkdir(path: string): Promise<void> {
+    this.dirs.add(path);
   }
 
   async stat(path: string): Promise<{ mtime: Date }> {

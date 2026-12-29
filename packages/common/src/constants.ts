@@ -29,9 +29,10 @@ export const SYNTAX_HIGHLIGHT_LANGUAGES = [
 export type SyntaxHighlightLanguage = (typeof SYNTAX_HIGHLIGHT_LANGUAGES)[number];
 
 // ─── Accent colour presets (technical-guidelines §12) ────────────────────────
-// Exactly 6 presets. No free hex picker.
+// A small fixed set. No free hex picker.
 
 export const ACCENT_PRESETS = [
+  { name: 'Magenta', key: 'magenta', value: '#d946ef' },
   { name: 'Indigo', key: 'indigo', value: '#6366f1' },
   { name: 'Teal', key: 'teal', value: '#14b8a6' },
   { name: 'Rose', key: 'rose', value: '#f43f5e' },
@@ -42,12 +43,15 @@ export const ACCENT_PRESETS = [
 
 export type AccentPresetKey = (typeof ACCENT_PRESETS)[number]['key'];
 
+export const DEFAULT_ACCENT: AccentPresetKey = 'magenta';
+
 // ─── IPC channel names (Electron contextBridge) ──────────────────────────────
 // Single source of truth — both main process and renderer import from here.
 
 export const IPC = {
   // Vault
   VAULT_OPEN: 'vault:open',
+  VAULT_INSPECT: 'vault:inspect',
   VAULT_GET_CONFIG: 'vault:getConfig',
   VAULT_GET_NOTES: 'vault:getNotes',
   VAULT_GET_RECENT: 'vault:getRecent',
@@ -59,11 +63,13 @@ export const IPC = {
   FILE_WRITE: 'file:write',
   FILE_CREATE: 'file:create',
   FILE_RENAME: 'file:rename',
+  FILE_MOVE: 'file:move',
   FILE_DELETE: 'file:delete',
   FILE_LIST: 'file:list',
   FILE_UPDATE_FRONTMATTER: 'file:updateFrontmatter',
   // Folder operations
   FOLDER_CREATE: 'folder:create',
+  FOLDER_LIST: 'folder:list',
   FOLDER_RENAME: 'folder:rename',
   FOLDER_DELETE: 'folder:delete',
   // Dialogs
@@ -114,6 +120,9 @@ export const SYNCTHING_CONFLICT_INFIX = '.sync-conflict-';
 
 /** Auto-save debounce in milliseconds (M1 editor). */
 export const AUTOSAVE_DEBOUNCE_MS = 1000;
+
+/** Number of tags per note above which the UI shows a hint. Never a hard limit. */
+export const TAG_SOFT_CAP = 10;
 
 /** Search debounce in milliseconds (M3 search UI). */
 export const SEARCH_DEBOUNCE_MS = 300;

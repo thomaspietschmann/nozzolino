@@ -55,6 +55,15 @@ export interface NoteRecord {
   bodyText: string;
 }
 
+/** What a folder contains, found out without reading any file. */
+export interface FolderOverview {
+  noteCount: number;
+  /** No files or folders at all, apart from hidden ones. */
+  isEmpty: boolean;
+  /** False if counting was cut short; there may be more notes. */
+  complete: boolean;
+}
+
 /** Four possible sync states shown by the status dot. */
 export type SyncStatus = 'synced' | 'syncing' | 'error' | 'offline';
 

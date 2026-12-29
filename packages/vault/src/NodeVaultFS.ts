@@ -34,6 +34,23 @@ export class NodeVaultFS implements VaultFS {
     await fs.rename(this.abs(from), absTo);
   }
 
+  async moveFile(from: string, to: string): Promise<void> {
+    const absFrom = this.abs(from);
+    const absTo = this.abs(to);
+    await fs.mkdir(dirname(absTo), { recursive: true });
+    if (await this.exists(to)) throw new Error(`EEXIST: ${to}`);
+    if (!(await fs.lstat(absFrom)).isFile()) return fs.rename(absFrom, absTo);
+    try {
+      // Unlike rename, link never replaces a file that appeared in the meantime.
+      await fs.link(absFrom, absTo);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw err;
+      // No hard links on this file system.
+      return fs.rename(absFrom, absTo);
+    }
+    await fs.unlink(absFrom);
+  }
+
   async deleteFile(path: string): Promise<void> {
     await fs.unlink(this.abs(path));
   }

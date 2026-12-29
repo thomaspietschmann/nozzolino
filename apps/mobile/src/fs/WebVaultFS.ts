@@ -86,6 +86,13 @@ export class WebVaultFS implements VaultFS {
     if (!found) throw new Error(`ENOENT: ${from}`);
   }
 
+  async moveFile(from: string, to: string): Promise<void> {
+    if ((await this.exists(to)) || (await this.listDirectory(to)).length > 0) {
+      throw new Error(`EEXIST: ${to}`);
+    }
+    await this.renameFile(from, to);
+  }
+
   async deleteFile(path: string): Promise<void> {
     const db = this.getDB();
     await db.delete('text', path);

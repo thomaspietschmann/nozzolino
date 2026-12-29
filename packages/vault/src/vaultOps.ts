@@ -9,11 +9,13 @@ import {
   encodeLinkPath,
   relativeTo,
   relinkMovedFolder,
+  relinkMovedNote,
   resolveLinkTarget,
 } from '@notes-app/common';
-import type { Frontmatter, NoteRecord, ConflictRecord } from '@notes-app/common';
+import type { Frontmatter, NoteRecord, NoteRename, ConflictRecord } from '@notes-app/common';
 import { isConflictFile, primaryPathForConflict, freeConflictPath } from '@notes-app/sync';
-import type { VaultFS } from './VaultFS.js';
+import type { DirEntry, VaultFS } from './VaultFS.js';
+import { isIgnored } from './VaultScanner.js';
 import type { VaultIndex } from './VaultIndex.js';
 import { atomicWrite } from './atomicWrite.js';
 import { mergeForSave } from './saveNote.js';
@@ -135,19 +137,71 @@ export async function writeNote(
   });
 }
 
-/** Creates a note. An existing title gets a numeric suffix ("Untitled 2"), never overwritten. */
-export async function createNote(ctx: VaultOpsContext, title: string): Promise<NoteRecord> {
+/** Entries of a folder; none if it does not exist. Throws if it exists but is unreadable. */
+async function listIfExists(vaultFS: VaultFS, dir: string): Promise<DirEntry[]> {
+  try {
+    return await vaultFS.listDirectory(dir);
+  } catch (err) {
+    if (await vaultFS.exists(dir)) throw err;
+    return [];
+  }
+}
+
+/** Throws unless `dir` ('' for the vault root) is a folder that the vault scan visits. */
+function assertVisibleFolder(dir: string): void {
+  if (dir === '') return;
+  if (dir.split('/').some((name) => name === '' || isIgnored(name))) {
+    throw new Error(`"${dir}" cannot be used as a folder for notes.`);
+  }
+}
+
+/**
+ * Creates a folder inside `parent` ('' for the vault root) and returns its path. If there
+ * is one already, returns that.
+ */
+export async function createFolder(
+  ctx: VaultOpsContext,
+  parent: string,
+  name: string,
+): Promise<string> {
+  const { vaultFS } = ctx;
+  // Windows does not allow dots and spaces at the end.
+  const cleanName = sanitizeTitle(name.trim()).replace(/[. ]+$/, '');
+  const path = posixJoin(parent, cleanName);
+  if (!cleanName) throw new Error('A folder needs a name.');
+  assertVisibleFolder(path);
+  return nameLock(vaultFS, ALL_NAMES, async () => {
+    const entries = await listIfExists(vaultFS, parent);
+    const existing = entries.find((e) => foldFileName(e.name) === foldFileName(cleanName));
+    if (existing && !existing.isDirectory) throw new Error(`A file named "${cleanName}" already exists.`);
+    if (existing) return existing.path;
+    await vaultFS.mkdir(path);
+    return path;
+  });
+}
+
+/**
+ * Creates an empty note in `dir` ('' for the vault root). A title that is taken, there or
+ * anywhere else in the vault, gets a numeric suffix ("Untitled 2"): nothing is overwritten,
+ * and [[links]], which contain only the title, stay unambiguous.
+ */
+export async function createNote(
+  ctx: VaultOpsContext,
+  title: string,
+  dir = '',
+): Promise<NoteRecord> {
   const { vaultFS, index, generateId } = ctx;
+  assertVisibleFolder(dir);
   return nameLock(vaultFS, ALL_NAMES, async () => {
     // Compare against the directory, not the index: unparsable files are not indexed.
-    const entries = await vaultFS.listDirectory('');
-    const freeTitle = pickFreeTitle(title, new Set(entries.map((e) => foldFileName(e.name))));
-    const fileName = `${sanitizeTitle(freeTitle)}.md`;
+    const entries = await listIfExists(vaultFS, dir);
+    const taken = [...entries.map((e) => e.name), ...index.getAllNotes().map((n) => `${n.title}.md`)];
+    const freeTitle = pickFreeTitle(title, new Set(taken.map(foldFileName)));
+    const path = posixJoin(dir, `${sanitizeTitle(freeTitle)}.md`);
     const now = new Date().toISOString();
     const fm: Frontmatter = { id: generateId(), tags: [], created: now, modified: now };
-    const content = serializeFrontmatter(fm, `# ${freeTitle}\n\n`);
-    await writeAttributed(ctx, fileName, content);
-    return index.addOrRefresh(vaultFS, fileName);
+    await writeAttributed(ctx, path, serializeFrontmatter(fm, ''));
+    return index.addOrRefresh(vaultFS, path);
   });
 }
 
@@ -204,6 +258,132 @@ export async function renameNote(
     propagated: [...propagated, ...relinked.filter((n) => !seen.has(n.path))],
     attachmentsMoved,
   };
+}
+
+/**
+ * Moves a note to another folder ('' for the vault root), together with its attachment
+ * folder and conflict copies, and rewrites the relative links from and to them. Throws
+ * NoteExistsError if there is a file with that name; nothing is ever overwritten.
+ */
+export async function moveNote(
+  ctx: VaultOpsContext,
+  relativePath: string,
+  targetDir: string,
+): Promise<RenameResult> {
+  const { vaultFS, index } = ctx;
+  assertVisibleFolder(targetDir);
+  const name = posixBasename(relativePath);
+  const newPath = posixJoin(targetDir, name);
+  if (newPath === relativePath) {
+    const renamed = await index.addOrRefresh(vaultFS, relativePath);
+    return { renamed, propagated: [], attachmentsMoved: false };
+  }
+  return nameLock(vaultFS, ALL_NAMES, async () => {
+    const taken = await listIfExists(vaultFS, targetDir);
+    if (taken.some((e) => foldFileName(e.name) === foldFileName(name))) {
+      throw new NoteExistsError(posixBasename(name, '.md'));
+    }
+    await noteLock(vaultFS, relativePath, async () => {
+      const id = index.getNoteByPath(relativePath)?.id;
+      await vaultFS.moveFile(relativePath, newPath);
+      index.removeByPath(relativePath);
+      await index.addOrRefresh(vaultFS, newPath, id);
+    });
+    const move: NoteRename = {
+      oldPath: relativePath,
+      newPath,
+      attachmentsMoved: await moveAttachmentFolder(ctx, relativePath, newPath, taken),
+    };
+    await moveConflictCopies(ctx, relativePath, targetDir, taken);
+
+    const propagated: NoteRecord[] = [];
+    for (const note of index.getAllNotes()) {
+      // Spares reading every file. The moved note is always checked.
+      if (note.path !== newPath && relinkMovedNote(note.bodyText, note.path, move) === note.bodyText) {
+        continue;
+      }
+      try {
+        const record = await noteLock(vaultFS, note.path, () => relinkFile(ctx, note.path, move));
+        if (record) propagated.push(record);
+      } catch (err) {
+        console.warn(`Could not update the links of ${note.path}:`, err);
+      }
+    }
+    return {
+      renamed: index.getNoteByPath(newPath)!,
+      propagated,
+      attachmentsMoved: move.attachmentsMoved,
+    };
+  });
+}
+
+/** Rewrites the links of one note after a move. Returns null if there was nothing to do. */
+async function relinkFile(
+  ctx: VaultOpsContext,
+  path: string,
+  move: NoteRename,
+): Promise<NoteRecord | null> {
+  const { vaultFS, index } = ctx;
+  const content = await vaultFS.readFile(path);
+  const known = new Map<string, boolean>();
+  for (;;) {
+    const unknown = new Set<string>();
+    const relinked = relinkMovedNote(content, path, move, (target) => {
+      if (!known.has(target)) unknown.add(target);
+      return known.get(target) ?? true;
+    });
+    if (unknown.size === 0) {
+      if (relinked === content) return null;
+      await writeAttributed(ctx, path, relinked);
+      return index.addOrRefresh(vaultFS, path);
+    }
+    // Look the files up, then decide again.
+    for (const target of unknown) known.set(target, await vaultFS.exists(target));
+  }
+}
+
+/**
+ * Moves the attachment folder of a moved note. It stays, with all links still valid, if it
+ * contains notes or the target folder, or if the target has an entry of that name.
+ */
+async function moveAttachmentFolder(
+  ctx: VaultOpsContext,
+  oldNotePath: string,
+  newNotePath: string,
+  taken: DirEntry[],
+): Promise<boolean> {
+  const { vaultFS, index } = ctx;
+  const oldDir = attachmentDir(oldNotePath);
+  const newDir = attachmentDir(newNotePath);
+  if (newDir.startsWith(`${oldDir}/`) || (await isEmptyDir(vaultFS, oldDir))) return false;
+  if (taken.some((e) => foldFileName(e.name) === foldFileName(posixBasename(newDir)))) return false;
+  if (index.getAllNotes().some((n) => n.path.startsWith(`${oldDir}/`))) return false;
+  try {
+    await vaultFS.moveFile(oldDir, newDir);
+    return true;
+  } catch (err) {
+    console.warn(`Could not move attachment folder ${oldDir}:`, err);
+    return false;
+  }
+}
+
+/** Conflict copies are found by their place next to the note, so they must follow it. */
+async function moveConflictCopies(
+  ctx: VaultOpsContext,
+  oldNotePath: string,
+  targetDir: string,
+  taken: DirEntry[],
+): Promise<void> {
+  const oldDir = posixDirname(oldNotePath);
+  try {
+    for (const entry of await ctx.vaultFS.listDirectory(oldDir === '.' ? '' : oldDir)) {
+      if (!isConflictFile(entry.name) || primaryPathForConflict(entry.path) !== oldNotePath) continue;
+      if (taken.some((e) => e.name === entry.name)) continue;
+      await ctx.vaultFS.moveFile(entry.path, posixJoin(targetDir, entry.name));
+    }
+  } catch (err) {
+    console.warn(`Could not move the conflict copies of ${oldNotePath}:`, err);
+  }
 }
 
 async function isEmptyDir(vaultFS: VaultFS, dir: string): Promise<boolean> {

@@ -48,7 +48,7 @@ describe.each([
 
     expect(second.path).toBe('Untitled 2.md');
     expect(second.title).toBe('Untitled 2');
-    expect(second.bodyText).toContain('# Untitled 2');
+    expect(second.bodyText).toBe('');
     expect(third.path).toBe('untitled 3.md');
     expect(await fs.readFile('Untitled.md')).toContain('precious');
   });
