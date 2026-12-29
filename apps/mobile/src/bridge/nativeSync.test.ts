@@ -5,6 +5,7 @@ import { MemoryVaultFS } from '@notes-app/vault';
 // bridge and the sync engine are real.
 
 let native: boolean;
+const vaults: MemoryVaultFS[] = [];
 let calls: string[];
 let etagStore: Record<string, Record<string, string>>;
 let appStateListener: ((state: { isActive: boolean }) => void) | undefined;
@@ -62,6 +63,7 @@ vi.mock('../fs/CapacitorVaultFS.js', () => ({
     constructor() {
       super();
       this.seed('Note.md', '# Note\n');
+      vaults.push(this);
     }
   },
   NativeVaultPlugin: plugins.VaultPlugin,
@@ -210,8 +212,57 @@ describe('sync hand-off between the JS engine and native background sync', () =>
     releaseStop();
     await settle();
     expect(serverLists()).toBe(1);
-    await vi.advanceTimersByTimeAsync(120_000);
+    await vi.advanceTimersByTimeAsync(60_000);
     expect(serverLists()).toBe(2);
+  });
+
+  it('syncs soon after a save, but leaves a save on the way out to native', async () => {
+    const invoke = await openApp();
+    await invoke('vault:open', 'content://vault');
+    await settle();
+    calls = [];
+    await invoke('file:write', 'Note.md', 'typed');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(calls).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle();
+    expect(calls).toEqual(['GET /api/files', 'PUT /api/files/Note.md']);
+
+    calls = [];
+    await invoke('file:write', 'Note.md', 'typed more');
+    appStateListener!({ isActive: false });
+    await settle();
+    await invoke('file:write', 'Note.md', 'saved while hidden');
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    expect(calls).toEqual(['start']);
+  });
+
+  it('looks for files that Syncthing has delivered on a forced sync', async () => {
+    const invoke = await openApp({ syncMode: 'syncthing' });
+    await invoke('vault:open', 'content://vault');
+    await settle();
+    const { on } = (window as unknown as {
+      electronAPI: { on: (channel: string, handler: (e: unknown) => void) => () => void };
+    }).electronAPI;
+    const changed = vi.fn();
+    on('vault:fileChanged', changed);
+    vaults.at(-1)!.seed('Delivered.md', 'text');
+    await invoke('sync:forceSync');
+    expect(changed).toHaveBeenCalledWith(
+      expect.objectContaining({ event: 'add', relativePath: 'Delivered.md' }),
+    );
+  });
+
+  it('exports through the native document picker', async () => {
+    const invoke = await openApp();
+    await invoke('vault:open', 'content://vault');
+    plugins.VaultPlugin!.exportZip = async (o: { name: string }) => ({ name: `My ${o.name}` });
+    expect(await invoke('export:zip')).toBe('My vault.zip');
+    plugins.VaultPlugin!.exportZip = async () => ({ name: null }); // cancelled
+    expect(await invoke('export:zip')).toBeNull();
+    plugins.VaultPlugin!.exportZip = async () => Promise.reject(new Error('disk full'));
+    await expect(invoke('export:zip')).rejects.toThrow('disk full');
   });
 
   it('waits for the editor to be saved before native starts', async () => {

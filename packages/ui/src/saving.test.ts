@@ -640,7 +640,7 @@ describe('errors are shown and nothing is dropped', () => {
     const args: unknown[] = [];
     handlers['sync:resolveConflict'] = (...given) => {
       args.push(...given);
-      return record('a', 'A.md');
+      return { record: record('a', 'A.md'), conflict: null };
     };
     await act(async () =>
       state().setActiveConflict(conflictRecord('A.md', 'A.conflict.md'))

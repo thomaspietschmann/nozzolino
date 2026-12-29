@@ -23,9 +23,15 @@ import {
   type VaultOpsContext,
   type VaultFS,
 } from '@notes-app/vault';
-import type { NoteRecord, SyncSettings, SyncStatus } from '@notes-app/common';
+import type { NoteRecord, SyncReport, SyncSettings } from '@notes-app/common';
 import { base64ToBytes, resolveLinkTarget, sha1Hex, sha256Hex16 } from '@notes-app/common';
-import { SyncClient, SyncEngine, InMemoryEtagCache, etagCacheScope } from '@notes-app/sync';
+import {
+  ChangeTrigger,
+  SyncClient,
+  SyncEngine,
+  InMemoryEtagCache,
+  etagCacheScope,
+} from '@notes-app/sync';
 import type { HeldDeletes, SyncFS } from '@notes-app/sync';
 import { ZipImportSource, prepareImport, writeImport } from '@notes-app/import';
 import type { ImportSummary } from '@notes-app/import';
@@ -199,12 +205,12 @@ async function synthesizeChanged(
 const SYNC_CONFIG_KEY = 'notes-app:syncConfig';
 /** Prefix; followed by the vault + server scope. The bare key was used by older versions. */
 const ETAG_CACHE_KEY = 'notes-app:etagCache';
-const MOBILE_POLL_INTERVAL_MS = 120_000;
+const MOBILE_POLL_INTERVAL_MS = 60_000;
 
 let syncEngine: SyncEngine | null = null;
 let syncTimer: ReturnType<typeof setInterval> | null = null;
 /** The running sync pass, so the hand-off to native can wait for it. */
-let syncInFlight: { engine: SyncEngine; done: Promise<void>; remind: () => void } | null = null;
+let syncInFlight: { engine: SyncEngine; done: Promise<void> } | null = null;
 
 function readSyncConfig(): SyncSettings {
   try {
@@ -256,45 +262,44 @@ class LocalStorageEtagCache extends InMemoryEtagCache {
 }
 
 /** Runs a sync pass, or joins the one that is running. Every pass must go through here. */
-function runMobileSync(options: { remind?: boolean } = {}): Promise<void> {
+function runMobileSync(): Promise<void> {
   const engine = syncEngine;
   if (!engine) return Promise.resolve();
-  if (syncInFlight?.engine === engine) {
-    if (options.remind) syncInFlight.remind();
-    return syncInFlight.done;
-  }
-  return trackPass(engine, options);
+  if (syncInFlight?.engine === engine) return syncInFlight.done;
+  return trackPass(engine, () => engine.syncOnce());
 }
 
 /**
  * Registers engine work as the running pass, so that the hand-off to native and a vault
  * switch wait for it. A pass of a replaced engine (config or vault changed) ends first.
  */
-function trackPass(
-  engine: SyncEngine,
-  options: { remind?: boolean } = {},
-  work: () => Promise<unknown> = () => engine.syncOnce(options),
-): Promise<void> {
+function trackPass(engine: SyncEngine, work: () => Promise<unknown>): Promise<void> {
   const previous = syncInFlight?.done;
-  let started = false;
   const pass = {
     engine,
-    remind: () => {
-      // The engine joins its running pass; the reminder still reaches it.
-      if (started) void engine.syncOnce({ remind: true });
-      else options.remind = true;
-    },
     done: (async () => {
       await previous;
-      if (engine !== syncEngine) return;
-      started = true;
-      await work();
+      if (engine === syncEngine) await work();
     })().finally(() => {
       if (syncInFlight === pass) syncInFlight = null;
     }),
   };
   syncInFlight = pass;
   return pass.done;
+}
+
+/** Syncs local changes soon. A running pass may have read older versions, so it ends first. */
+const changes = new ChangeTrigger(async () => {
+  await syncInFlight?.done;
+  // Without a timer the app is in the background, where native owns the vault.
+  if (syncTimer) await syncEngine?.syncChanges(runMobileSync);
+});
+
+/** The vault was changed here (path: a single file). No-op without a server. */
+function noteLocalChange(path?: string): void {
+  syncEngine?.noteLocalChange(path);
+  // In the background the hand-off takes care of it, and so does the pass on return.
+  if (syncEngine && syncTimer) changes.schedule();
 }
 
 const FLUSH_TIMEOUT_MS = 3_000;
@@ -316,6 +321,7 @@ async function flushEditor(): Promise<void> {
 async function pauseMobileSync(): Promise<void> {
   if (syncTimer) clearInterval(syncTimer);
   syncTimer = null;
+  changes.cancel();
   // Text still in the editor must be on disk before native takes over.
   await flushEditor();
   await syncInFlight?.done;
@@ -330,6 +336,7 @@ function resumeMobileSync(): void {
 function stopMobileSync(): void {
   if (syncTimer) clearInterval(syncTimer);
   syncTimer = null;
+  changes.cancel();
   syncEngine?.stop();
   syncEngine = null;
 }
@@ -344,26 +351,21 @@ function unsupportedServerUrl(url: string): string | null {
   return 'Android needs an https:// server address. Put a reverse proxy with HTTPS in front of the server.';
 }
 
-/** Tells the user about a held-back mass deletion. Nothing is deleted from here. */
-function askAboutHeldDeletes(engine: SyncEngine, held: HeldDeletes): void {
-  const count = held.local.length + held.remote.length;
-  const side = held.local.length > 0 ? 'on the server' : 'in this vault';
-  const restore = window.confirm(
-    `Sync paused: ${count} note(s) or attachment(s) are missing ${side}.\n\n` +
-      'OK copies them back and resumes sync. Cancel keeps sync paused, so you can check ' +
-      'the server and the vault folder first.',
-  );
-  if (restore) void trackPass(engine, {}, () => engine.resolveHeldDeletes('restore', held));
-}
+const reportSync = (report: SyncReport): void => emit('sync:statusChanged', report);
 
 function startMobileSync(config: SyncSettings): void {
   stopMobileSync();
-  if (config.syncMode !== 'server' || !config.serverUrl || !config.syncToken) return;
-  if (!vaultFS || !index || !currentVaultKey) return;
+  if (config.syncMode !== 'server' || !vaultFS || !index || !currentVaultKey) return;
+  if (!config.serverUrl || !config.syncToken) {
+    reportSync({
+      status: 'error',
+      detail: 'The server address or the token is missing. Notes are not synced.',
+    });
+    return;
+  }
   const unsupported = unsupportedServerUrl(config.serverUrl);
   if (unsupported) {
-    console.warn(`[bridge] ${unsupported}`);
-    emit('sync:statusChanged', 'error' satisfies SyncStatus);
+    reportSync({ status: 'error', detail: unsupported });
     return;
   }
 
@@ -388,7 +390,7 @@ function startMobileSync(config: SyncSettings): void {
     },
   };
 
-  const created = new SyncEngine({
+  syncEngine = new SyncEngine({
     client,
     fs,
     cache:
@@ -396,7 +398,9 @@ function startMobileSync(config: SyncSettings): void {
         ? new NativeEtagCache({ vaultUri: currentVaultUri, serverUrl: config.serverUrl })
         : new LocalStorageEtagCache(currentVaultKey, config.serverUrl),
     hash: sha256Hex16,
-    onStatus: (status: SyncStatus) => emit('sync:statusChanged', status),
+    isOnline: () => navigator.onLine,
+    // Includes held-back deletions; the UI asks and answers with sync:resolveHeldDeletes.
+    onStatus: (status, info) => reportSync({ status, ...info }),
     onConflict: async (path, serverContent) => {
       const { conflict, record: rec } = await acceptServerVersion(ctx, path, serverContent);
       emit('vault:conflictDetected', conflict);
@@ -413,12 +417,7 @@ function startMobileSync(config: SyncSettings): void {
       if (!(await forgetDeletedNote(ctx, path))) return;
       emit('vault:fileDeleted', path);
     },
-    onHeldDeletes: (held) => {
-      // Deferred: confirm() blocks, and the pass should finish first.
-      setTimeout(() => askAboutHeldDeletes(created, held), 0);
-    },
   });
-  syncEngine = created;
 
   resumeMobileSync();
 }
@@ -428,8 +427,18 @@ function startWatcher(): void {
   if (!vaultFS || !index) return;
   // Inject a scanConflicts thunk so the watcher can diff conflicts each tick
   // without importing vault ops (M6.5.2).
-  watcher = watchVaultByPoll(vaultFS, index, emit, selfWriteHashes, () =>
-    scanExistingConflicts(getCtx()),
+  watcher = watchVaultByPoll(
+    vaultFS,
+    index,
+    (channel, payload) => {
+      // Changed by another app: that has to reach the server just as soon.
+      if (channel === 'vault:fileChanged') {
+        noteLocalChange((payload as FileChangedEvent).relativePath);
+      }
+      emit(channel, payload);
+    },
+    selfWriteHashes,
+    () => scanExistingConflicts(getCtx()),
   );
 }
 
@@ -590,6 +599,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     case 'file:write': {
       const [relPath, content, base] = args as [string, string, string | undefined];
       const conflict = await writeNote(getCtx(), relPath, content, base);
+      noteLocalChange(relPath);
       const record = index!.getNoteByPath(relPath);
       if (record) await synthesizeChanged(relPath, 'change', record);
       return conflict;
@@ -598,13 +608,14 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     case 'file:create': {
       const [title, dir] = args as [string, string | undefined];
       const record = await createNote(getCtx(), title, dir);
+      noteLocalChange(record.path);
       await synthesizeChanged(record.path, 'add', record);
       return record;
     }
 
     case 'file:move': {
       const [relPath, targetDir] = args as [string, string];
-      const result = await moveNote(getCtx(), relPath, targetDir);
+      const result = await moveNote(getCtx(), relPath, targetDir).finally(() => noteLocalChange());
       await synthesizeChanged(result.renamed.path, 'add', result.renamed);
       return result;
     }
@@ -620,7 +631,8 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
 
     case 'file:rename': {
       const [relPath, newTitle] = args as [string, string];
-      const result = await renameNote(getCtx(), relPath, newTitle);
+      // Also after a failure: some of the links may have been rewritten already.
+      const result = await renameNote(getCtx(), relPath, newTitle).finally(() => noteLocalChange());
       await synthesizeChanged(result.renamed.path, 'add', result.renamed);
       return result;
     }
@@ -628,6 +640,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     case 'file:delete': {
       const relPath = args[0] as string;
       await deleteNote(getCtx(), relPath);
+      noteLocalChange(relPath);
       emit('vault:fileDeleted', relPath);
       return undefined;
     }
@@ -635,13 +648,16 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     case 'file:updateFrontmatter': {
       const [relPath, patch] = args as [string, Partial<{ tags: string[]; emoji: string | null }>];
       const record = await updateFrontmatter(getCtx(), relPath, patch);
+      noteLocalChange(relPath);
       await synthesizeChanged(relPath, 'change', record);
       return record;
     }
 
     case 'image:save': {
       const [base64, ext, activePath] = args as [string, string, string];
-      return saveImage(getCtx(), base64, ext, activePath);
+      const src = await saveImage(getCtx(), base64, ext, activePath);
+      noteLocalChange(activePath);
+      return src;
     }
 
     case 'image:read': {
@@ -661,9 +677,10 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     // -----------------------------------------------------------------------
     case 'sync:resolveConflict': {
       const [notePath, conflictFilePath, mergedContent, base] = args as [string, string, string, string | undefined];
-      const record = await resolveConflict(getCtx(), notePath, conflictFilePath, mergedContent, base);
-      await synthesizeChanged(notePath, 'change', record);
-      return record;
+      const resolution = await resolveConflict(getCtx(), notePath, conflictFilePath, mergedContent, base);
+      noteLocalChange(notePath);
+      await synthesizeChanged(notePath, 'change', resolution.record);
+      return resolution;
     }
 
     case 'sync:createConflictFromExternal': {
@@ -690,8 +707,13 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     }
 
     case 'export:zip': {
-      // Deferred (M6.2+): jszip in-WebView
-      return null;
+      if (!Capacitor.isNativePlatform()) {
+        throw new Error('Export is not available in the browser preview.');
+      }
+      // Native writes the archive straight to the chosen document. Passing it through
+      // the WebView would need the whole vault in memory, several times over.
+      const { name } = await NativeVaultPlugin.exportZip({ name: 'vault.zip' });
+      return name;
     }
 
     // -----------------------------------------------------------------------
@@ -721,7 +743,16 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     }
 
     case 'sync:forceSync': {
-      await runMobileSync({ remind: true });
+      if (syncEngine) await runMobileSync();
+      // Syncthing: look for files that it has delivered since the last poll.
+      else await watcher?.poll();
+      return undefined;
+    }
+
+    case 'sync:resolveHeldDeletes': {
+      const [action, held] = args as ['delete' | 'restore', HeldDeletes];
+      const engine = syncEngine;
+      if (engine) await trackPass(engine, () => engine.resolveHeldDeletes(action, held));
       return undefined;
     }
 
@@ -746,7 +777,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
       const { notes, attachments, summary } = await prepareImport(source, { vaultFS: ctx.vaultFS });
       const { skipped } = await writeImport(ctx, notes, attachments, (done, total) => {
         emit('import:progress', { done, total });
-      });
+      }).finally(() => noteLocalChange());
       // Refresh the sidebar/index with every freshly written note.
       for (const note of notes) {
         const record = index!.getNoteByPath(note.relativePath);

@@ -100,13 +100,16 @@ The 4-state sync dot on every screen:
 | Conflict/error | Solid red | Conflict detected or server unreachable / file permission error |
 | No network | Hollow red circle | No network connection |
 
+A grey dot stands for "not synced by this app" (Syncthing mode, or sync is off).
+Conflicts and failed saves turn the dot red in every mode.
+
 ---
 
 ## Consequences
 
 - **Syncthing mode requires no setup in the app.** The user manages Syncthing independently.
-  The app cannot know the sync state in Syncthing mode — the sync dot shows "synced" whenever
-  no conflict files are detected, which is an approximation.
+  The app cannot know the sync state in Syncthing mode, so the sync dot is grey instead of
+  green there and says that Syncthing does the work.
 - **Server mode (M7)** gives precise sync state (the client knows exactly which files have
   been acknowledged by the server).
 - **Atomic writes** mean the app briefly creates a `.tmp` file next to every note on save.

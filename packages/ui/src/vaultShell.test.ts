@@ -321,11 +321,9 @@ describe('sidebar', () => {
   it('shows the sync dot exactly once, wherever the sidebar is', async () => {
     seed('A.md');
     await start();
-    act(() => state().setSyncStatus('synced'));
-    expect(all('main [title="Synced"]')).toHaveLength(1);
+    expect(all('[data-testid="sync-dot"]')).toHaveLength(1);
     act(() => state().toggleSidebar());
-    expect(all('main [title="Synced"]')).toHaveLength(0);
-    expect(all('aside [title="Synced"]')).toHaveLength(1);
+    expect(all('[data-testid="sync-dot"]')).toHaveLength(1);
   });
 
   it('lists by month first; the folder view is remembered', async () => {

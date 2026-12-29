@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useStore } from '../store.js';
-import type { SyncStatus } from '@notes-app/common';
 import { SidebarNotes, useSidebarView } from './SidebarNotes.js';
 import { useVaultUi, vaultName } from '../vaultUi.js';
 import { SyncSettings } from './SyncSettings.js';
@@ -12,7 +11,7 @@ import { ACCENT_PRESETS } from '@notes-app/common';
 const isMacOS = typeof window !== 'undefined' && window.electronAPI?.platform === 'darwin';
 
 export function Sidebar() {
-  const { notes, vaultRoot, createNote, theme, accent, setTheme, setAccent, syncStatus, toggleConflictsPanel, toggleHelp, exportVault, sidebarOpen, setSidebarOpen } =
+  const { notes, vaultRoot, createNote, theme, accent, setTheme, setAccent, toggleHelp, exportVault, sidebarOpen, setSidebarOpen } =
     useStore();
   const openDialog = useVaultUi((s) => s.openDialog);
   const [showSettings, setShowSettings] = useState(false);
@@ -47,7 +46,6 @@ export function Sidebar() {
       {/* Header */}
       <div className="flex items-center justify-between px-3 py-3 border-b border-zinc-200 dark:border-zinc-800">
         <div className="flex items-center gap-2 min-w-0">
-          <SyncDot status={syncStatus} onClick={toggleConflictsPanel} />
           <button
             title="Switch vault"
             onClick={() => openDialog({ kind: 'switchVault' })}
@@ -158,46 +156,5 @@ export function Sidebar() {
 
       {showImport && <ImportDialog onClose={() => setShowImport(false)} />}
     </aside>
-  );
-}
-
-export function SyncDot({ status, onClick }: { status: SyncStatus; onClick?: () => void }) {
-  // ADR-0009 4-state spec:
-  //   synced  → solid green
-  //   syncing → solid yellow (no pulse; pulse would look like an error)
-  //   error   → solid red
-  //   offline → hollow red ring
-  const label: Record<SyncStatus, string> = {
-    synced: 'Synced',
-    syncing: 'Syncing…',
-    error: 'Conflict detected — click to review',
-    offline: 'Offline',
-  };
-
-  if (status === 'offline') {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        title={label.offline}
-        className="w-2.5 h-2.5 rounded-full shrink-0 border-2 border-red-500 bg-transparent cursor-pointer"
-      />
-    );
-  }
-
-  const solidColor: Record<SyncStatus, string> = {
-    synced: 'bg-emerald-500',
-    syncing: 'bg-amber-400',
-    error: 'bg-red-500',
-    offline: '',
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={label[status]}
-      className={`w-2 h-2 rounded-full shrink-0 cursor-pointer ${solidColor[status]}`}
-    />
   );
 }

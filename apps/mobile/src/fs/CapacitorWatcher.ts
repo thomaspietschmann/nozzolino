@@ -20,6 +20,8 @@ interface FileChangedPayload {
 type EmitPayload = FileChangedPayload | ConflictRecord | string;
 
 export interface CapacitorWatcher {
+  /** Look for changes now instead of waiting for the next tick. */
+  poll(): Promise<void>;
   /** Stop polling and remove foreground listener. */
   close(): void;
 }
@@ -222,6 +224,7 @@ export function watchVaultByPoll(
 
   // ── Public handle ─────────────────────────────────────────────────────────
   return {
+    poll,
     close(): void {
       stopInterval();
       void appStateHandle?.remove();

@@ -12,13 +12,11 @@ import { CommandPalette } from './CommandPalette.js';
 import { ConflictBanner } from './ConflictBanner.js';
 import { SaveErrorBanner } from './SaveErrorBanner.js';
 import { ConflictResolver } from './ConflictResolver.js';
-import { ConflictsPanel } from './ConflictsPanel.js';
+import { PullToSync } from './PullToSync.js';
 import { HelpOverlay } from './HelpOverlay.js';
 import { EmptyState } from './EmptyState.js';
 import { TopBar } from './TopBar.js';
 import { VaultDialogs } from './VaultDialogs.js';
-import { ipc } from '../ipc.js';
-import { handleFileChanged } from '../fileEvents.js';
 
 export function AppShell() {
   const {
@@ -27,18 +25,14 @@ export function AppShell() {
     showFrontmatterPanel,
     graphOpen,
     activeConflict,
-    showConflictsPanel,
     conflicts,
     notes,
     editorSession,
-    removeNoteRecord,
-    addConflict,
-    removeConflict,
-    setSyncStatus,
     toggleSearch,
     setSearchOpen,
     toggleGraph,
     setHelpOpen,
+    toggleFrontmatterPanel,
     sidebarOpen,
     setSidebarOpen,
     toggleSidebar,
@@ -51,47 +45,6 @@ export function AppShell() {
     onOpen: () => setSidebarOpen(true),
     onClose: () => setSidebarOpen(false),
   });
-
-  // Subscribe to file watcher events from main process
-  useEffect(() => {
-    const offChanged = ipc.onFileChanged((event) => void handleFileChanged(event));
-
-    const offDeleted = ipc.onFileDeleted((relativePath) => {
-      removeNoteRecord(relativePath);
-    });
-
-    const offConflictDetected = ipc.onConflictDetected((record) => {
-      addConflict(record);
-    });
-
-    const offConflictRemoved = ipc.onConflictRemoved((conflictFilePath) => {
-      removeConflict(conflictFilePath);
-    });
-
-    return () => {
-      offChanged();
-      offDeleted();
-      offConflictDetected();
-      offConflictRemoved();
-    };
-  }, [removeNoteRecord, addConflict, removeConflict]);
-
-  // Online/offline → sync dot
-  useEffect(() => {
-    const onOnline = () => setSyncStatus('synced');
-    const onOffline = () => setSyncStatus('offline');
-    window.addEventListener('online', onOnline);
-    window.addEventListener('offline', onOffline);
-    return () => {
-      window.removeEventListener('online', onOnline);
-      window.removeEventListener('offline', onOffline);
-    };
-  }, [setSyncStatus]);
-
-  // Server-mode sync status (M7) pushed from the main process / bridge.
-  useEffect(() => {
-    return ipc.onSyncStatusChanged((status) => setSyncStatus(status));
-  }, [setSyncStatus]);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -135,7 +88,7 @@ export function AppShell() {
       <AddRelationshipDialog />
       <HelpOverlay />
       <VaultDialogs />
-      {activeConflict && <ConflictResolver />}
+      <PullToSync />
 
       {/* Mobile backdrop scrim — tapping it closes the drawer */}
       {sidebarOpen && (
@@ -148,9 +101,13 @@ export function AppShell() {
 
       <Sidebar />
 
-      <main className="flex-1 flex flex-col min-w-0 overflow-hidden">
+      <main className="relative flex-1 flex flex-col min-w-0 overflow-hidden">
         <TopBar />
         <SaveErrorBanner />
+        {/* Covers only the note area: the sidebar and other notes stay usable. */}
+        {activeConflict && (
+          <ConflictResolver key={activeConflict.conflictFilePath} conflict={activeConflict} />
+        )}
         {activeNoteId && activeNoteContent !== null ? (
           <>
             <NoteHeader noteId={activeNoteId} />
@@ -162,8 +119,19 @@ export function AppShell() {
                 <div className="flex-1 overflow-y-auto">
                   <NoteEditor key={editorSession} content={activeNoteContent} noteId={activeNoteId} />
                 </div>
-                {showFrontmatterPanel && <FrontmatterPanel noteId={activeNoteId} />}
-                {showConflictsPanel && <ConflictsPanel />}
+                {showFrontmatterPanel && (
+                  <>
+                    {/* A phone has no room for a column: show the panel as a drawer. */}
+                    <div
+                      className="fixed inset-0 z-20 bg-black/40 md:hidden"
+                      data-testid="metadata-scrim"
+                      onClick={toggleFrontmatterPanel}
+                    />
+                    <div className="fixed top-12 bottom-0 right-0 z-20 flex md:static md:shrink-0">
+                      <FrontmatterPanel noteId={activeNoteId} />
+                    </div>
+                  </>
+                )}
               </div>
             )}
           </>

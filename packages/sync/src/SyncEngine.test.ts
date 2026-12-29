@@ -3,6 +3,7 @@ import { sha256Hex16, sha256Hex16Bytes, bytesToBase64, base64ToBytes } from '@no
 import { SyncEngine } from './SyncEngine.js';
 import { InMemoryEtagCache, etagCacheScope } from './EtagCache.js';
 import { SyncError } from './SyncClient.js';
+import type { SyncReport } from '@notes-app/common';
 import type { HeldDeletes, ServerFileEntry, SyncFS, SyncTransport } from './syncTypes.js';
 
 /**
@@ -86,6 +87,8 @@ class FakeServer implements SyncTransport {
   files = new Map<string, string>();
   binaries = new Map<string, Uint8Array>();
   offline = false;
+  /** Whether the device has a network connection. */
+  network = true;
 
   async health() {
     return { ok: true, version: 'test' };
@@ -159,6 +162,7 @@ function makeEngine(server: FakeServer, fs: MemoryVaultFS, cache = new InMemoryE
   const localWrites: string[] = [];
   const localDeletes: string[] = [];
   const held: HeldDeletes[] = [];
+  const reports: SyncReport[] = [];
   const engine = new SyncEngine({
     client: server,
     fs,
@@ -167,7 +171,11 @@ function makeEngine(server: FakeServer, fs: MemoryVaultFS, cache = new InMemoryE
     onConflict: async (path, serverContent) => {
       conflicts.push({ path, serverContent });
     },
-    onStatus: (s) => statuses.push(s),
+    onStatus: (status, info) => {
+      statuses.push(status);
+      reports.push({ status, ...info });
+    },
+    isOnline: () => server.network,
     onLocalWrite: (p) => {
       localWrites.push(p);
     },
@@ -178,7 +186,7 @@ function makeEngine(server: FakeServer, fs: MemoryVaultFS, cache = new InMemoryE
       held.push(h);
     },
   });
-  return { engine, held, statuses, conflicts, localWrites, localDeletes, cache };
+  return { engine, held, reports, statuses, conflicts, localWrites, localDeletes, cache };
 }
 
 /** Puts identical, already synced notes on both sides. */
@@ -313,13 +321,99 @@ describe('SyncEngine.syncOnce', () => {
     expect(localDeletes).toEqual(['i.md']);
   });
 
-  it('reports offline when the server is unreachable', async () => {
+  it('reports offline without a network connection', async () => {
     server.offline = true;
+    server.network = false;
     fs.seed('j.md', 'x');
     const { engine, statuses } = makeEngine(server, fs);
     const res = await engine.syncOnce();
     expect(res.status).toBe('offline');
     expect(statuses).toEqual(['syncing', 'offline']);
+  });
+
+  it.each([
+    ['unreachable', new SyncError('fetch failed'), 'cannot be reached (fetch failed)'],
+    ['rejecting the token', new SyncError('listFiles failed: 401', 401), 'rejected the token'],
+    ['failing', new SyncError('listFiles failed: 500', 500), 'an error (500)'],
+    ['not a sync server', new SyncError('unexpected response', 200), 'address correct?'],
+  ])('reports an error with the reason for a server that is %s', async (_n, error, detail) => {
+    server.listFiles = async () => Promise.reject(error);
+    const { engine, reports } = makeEngine(server, fs);
+    await engine.syncOnce();
+    expect(reports.at(-1)).toMatchObject({ status: 'error' });
+    expect(reports.at(-1)!.detail).toContain(detail);
+  });
+
+  it('is not synced while a local change waits for the next pass', async () => {
+    fs.seed('a.md', 'one');
+    const { engine, statuses } = makeEngine(server, fs);
+    await engine.syncOnce();
+    await fs.writeFile('a.md', 'two');
+    engine.noteLocalChange('a.md');
+    expect(statuses).toEqual(['syncing', 'synced', 'syncing']);
+    await engine.syncChanges();
+    expect(server.files.get('a.md')).toBe('two');
+    expect(statuses.at(-1)).toBe('synced');
+  });
+
+  it('runs again for a change made during a pass, and is not synced in between', async () => {
+    fs.seed('a.md', 'one');
+    const { engine, statuses } = makeEngine(server, fs);
+    const put = server.putFile.bind(server);
+    server.putFile = async (path, content, ifMatch) => {
+      if (content === 'one') {
+        await fs.writeFile('a.md', 'two');
+        engine.noteLocalChange('a.md');
+        void engine.syncChanges();
+      }
+      return put(path, content, ifMatch);
+    };
+    await engine.syncOnce();
+    expect(statuses).not.toContain('synced');
+    await vi.waitFor(() => expect(statuses.at(-1)).toBe('synced'));
+    expect(server.files.get('a.md')).toBe('two');
+    const passes = statuses.length;
+    await engine.syncChanges(); // nothing left to do
+    expect(statuses).toHaveLength(passes);
+  });
+
+  it('does not read files again whose modification time has not changed', async () => {
+    fs.seed('a.md', 'one');
+    let mtime = Date.now() - 60_000;
+    const list = fs.listDirectory.bind(fs);
+    fs.listDirectory = async (dir) => (await list(dir)).map((e) => ({ ...e, mtime }));
+    const { engine } = makeEngine(server, fs);
+    await engine.syncOnce();
+    await engine.syncOnce();
+    const read = vi.spyOn(fs, 'readFile');
+    await engine.syncOnce();
+    expect(read).not.toHaveBeenCalled();
+
+    // Changed by another program.
+    await fs.writeFile('a.md', 'two');
+    mtime += 1;
+    await engine.syncOnce();
+    expect(server.files.get('a.md')).toBe('two');
+
+    // Changed by the app, even if the storage reports the old time.
+    await engine.syncOnce();
+    await fs.writeFile('a.md', 'three');
+    engine.noteLocalChange('a.md');
+    await engine.syncOnce();
+    expect(server.files.get('a.md')).toBe('three');
+  });
+
+  it('does not trust a modification time that is only just over', async () => {
+    fs.seed('a.md', 'one');
+    const mtime = Date.now();
+    const list = fs.listDirectory.bind(fs);
+    fs.listDirectory = async (dir) => (await list(dir)).map((e) => ({ ...e, mtime }));
+    const { engine } = makeEngine(server, fs);
+    await engine.syncOnce();
+    await engine.syncOnce();
+    await fs.writeFile('a.md', 'same tick');
+    await engine.syncOnce();
+    expect(server.files.get('a.md')).toBe('same tick');
   });
 
   it('syncs notes and attachments but ignores conflict copies and dotfiles', async () => {
@@ -628,7 +722,10 @@ describe('SyncEngine safety', () => {
       attempts++;
       throw error;
     };
-    if (!healthy) server.health = async () => Promise.reject(new SyncError('fetch failed'));
+    if (!healthy) {
+      server.network = false;
+      server.health = async () => Promise.reject(new SyncError('fetch failed'));
+    }
     const res = await makeEngine(server, fs, cache).engine.syncOnce();
     expect(attempts).toBe(tries);
     expect(res.status).toBe(status);

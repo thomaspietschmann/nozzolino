@@ -5,13 +5,17 @@ import { ipc } from './ipc.js';
 import { VaultOpenScreen } from './components/VaultOpenScreen.js';
 import { AppShell } from './components/AppShell.js';
 import { OpenFileRequest } from './components/OpenFileRequest.js';
+import { SyncIndicator } from './components/SyncIndicator.js';
+import { NoticeToast } from './components/NoticeToast.js';
 import { useFlushOnExit } from './hooks/useFlushOnExit.js';
+import { useSyncEvents } from './hooks/useSyncEvents.js';
 
 export function App() {
   const { vaultRoot, vaultOpening, theme, accent, openVault } = useStore();
   const [starting, setStarting] = useState(vaultRoot === null);
   const started = useRef(false);
   useFlushOnExit();
+  useSyncEvents();
 
   // Reopen the last vault, or the one given by Playwright E2E (E2E_VAULT_PATH env var).
   // If that fails, the open screen shows why and offers the other ones.
@@ -51,6 +55,8 @@ export function App() {
       {screen}
       {/* Only after the start: opening the last vault and the one of a file must not overlap. */}
       {!starting && <OpenFileRequest />}
+      <SyncIndicator />
+      <NoticeToast />
     </>
   );
 }

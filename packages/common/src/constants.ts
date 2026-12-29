@@ -96,6 +96,7 @@ export const IPC = {
   SYNC_SET_CONFIG: 'sync:setConfig',
   SYNC_TEST_CONNECTION: 'sync:testConnection',
   SYNC_STATUS_CHANGED: 'sync:statusChanged',
+  SYNC_RESOLVE_HELD_DELETES: 'sync:resolveHeldDeletes',
   // Save pending edits before quit / backgrounding: request (main → renderer) and answer
   APP_FLUSH_REQUEST: 'app:flushRequest',
   APP_FLUSH_DONE: 'app:flushDone',

@@ -1,7 +1,7 @@
 import type { CSSProperties, MouseEvent } from 'react';
 import { useStore } from '../store.js';
 import { MOD } from '../help/shortcuts.js';
-import { SyncDot } from './Sidebar.js';
+import { NoteMenu } from './NoteMenu.js';
 
 const isMacOS = typeof window !== 'undefined' && window.electronAPI?.platform === 'darwin';
 const region = (value: 'drag' | 'no-drag') =>
@@ -13,13 +13,16 @@ const BUTTON =
 /** Keeps the cursor in the editor. */
 const keepFocus = (e: MouseEvent) => e.preventDefault();
 
-/** Always visible, so that the sidebar can be hidden while writing. */
+/**
+ * Always visible, so that the sidebar can be hidden while writing. The right end stays
+ * free for the sync dot.
+ */
 export function TopBar() {
-  const { sidebarOpen, toggleSidebar, syncStatus, toggleConflictsPanel, toggleSearch } = useStore();
+  const { sidebarOpen, toggleSidebar, toggleSearch } = useStore();
   const { activeNoteId, graphOpen, toggleGraph } = useStore();
   return (
     <div
-      className={`flex items-center gap-1 h-12 md:h-9 shrink-0 px-2 ${
+      className={`flex items-center gap-1 h-12 md:h-9 shrink-0 pl-2 pr-12 md:pr-9 ${
         // Room for the traffic lights, which are above the sidebar while that is open.
         isMacOS && !sidebarOpen ? 'md:pl-20' : ''
       }`}
@@ -36,15 +39,10 @@ export function TopBar() {
       >
         ☰
       </button>
-      {/* The sidebar has its own dot. */}
-      {!sidebarOpen && (
-        <span className="flex p-1" style={region('no-drag')}>
-          <SyncDot status={syncStatus} onClick={toggleConflictsPanel} />
-        </span>
-      )}
       <span className="flex-1" />
       <button
         aria-label="Search"
+        data-testid="palette-toggle"
         title={`Search (${MOD}+K)`}
         onClick={toggleSearch}
         className={BUTTON}
@@ -64,6 +62,9 @@ export function TopBar() {
           ⬡
         </button>
       )}
+      <div style={region('no-drag')}>
+        <NoteMenu buttonClass={BUTTON} />
+      </div>
     </div>
   );
 }

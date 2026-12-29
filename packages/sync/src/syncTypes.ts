@@ -1,4 +1,6 @@
-import type { SyncStatus } from '@notes-app/common';
+import type { HeldDeletes, SyncReport, SyncStatus } from '@notes-app/common';
+
+export type { HeldDeletes } from '@notes-app/common';
 
 /** One file as reported by the server's GET /api/files. */
 export interface ServerFileEntry {
@@ -21,7 +23,8 @@ export interface SyncFS {
   writeFile(path: string, content: string, expected?: string | null): Promise<void>;
   /** See writeFile for `expected`. */
   deleteFile(path: string, expected?: string): Promise<void>;
-  listDirectory(path: string): Promise<{ path: string; isDirectory: boolean }[]>;
+  /** With `mtime` (epoch ms), unchanged files are not read again on every pass. */
+  listDirectory(path: string): Promise<{ path: string; isDirectory: boolean; mtime?: number }[]>;
   exists(path: string): Promise<boolean>;
   /** Read a binary attachment, returning its bytes as base64. */
   readBinaryFile(path: string): Promise<string>;
@@ -39,14 +42,6 @@ export interface EtagCache {
   persist(): Promise<void>;
 }
 
-/** Deletions a pass wanted to make but held back because they look like data loss. */
-export interface HeldDeletes {
-  /** Files that would have been deleted from the local vault. */
-  local: string[];
-  /** Files that would have been deleted from the server. */
-  remote: string[];
-}
-
 /** Result of a single sync pass. */
 export interface SyncResult {
   pushed: string[];
@@ -61,6 +56,8 @@ export interface SyncResult {
   /** Set when a suspicious mass deletion stopped the pass. Nothing was synced then. */
   heldDeletes?: HeldDeletes;
   status: SyncStatus;
+  /** Why `status` is not 'synced', in words for the user. */
+  detail?: string;
 }
 
 export interface SyncDeps {
@@ -74,8 +71,13 @@ export interface SyncDeps {
    * into a conflict copy (M5 flow) and then write `serverContent` to the primary path.
    */
   onConflict: (path: string, serverContent: string) => Promise<void>;
-  /** Surface the running sync status to the UI (the 4-state dot). */
-  onStatus: (status: SyncStatus) => void;
+  /** Surface the running sync status to the UI (the 4-state dot), with the reason for errors. */
+  onStatus: (status: SyncStatus, info: Omit<SyncReport, 'status'>) => void;
+  /**
+   * Whether the device has a network connection at all. It decides if an unreachable
+   * server is reported as 'offline' (no network) or as 'error'. Default: it has one.
+   */
+  isOnline?: () => boolean;
   /** Called after the engine writes a pulled file locally (index refresh + self-write attribution). */
   onLocalWrite?: (path: string, content: string) => void | Promise<void>;
   /** Called after the engine deletes a file locally. */
