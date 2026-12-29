@@ -117,10 +117,14 @@ export async function openVault(vaultPath: string, win: BrowserWindow) {
       if (pending) {
         clearTimeout(pending.timer);
         pendingUnlinks.delete(record.id);
+      }
+      // Same path again: the file was replaced (e.g. by a sync tool), not renamed.
+      if (pending && pending.relativePath !== relativePath) {
         vaultIndex.removeByPath(pending.relativePath);
         const propagated = await propagateRename(getCtx(), pending.title, record.title);
-        win.webContents.send(IPC.VAULT_FILE_CHANGED, { event: 'unlink', relativePath: pending.relativePath });
+        // 'add' first: it moves the record to its new path, so 'unlink' does not close an open note.
         win.webContents.send(IPC.VAULT_FILE_CHANGED, { event: 'add', relativePath, record });
+        win.webContents.send(IPC.VAULT_FILE_CHANGED, { event: 'unlink', relativePath: pending.relativePath });
         for (const updated of propagated) {
           win.webContents.send(IPC.VAULT_FILE_CHANGED, { event: 'change', relativePath: updated.path, record: updated });
         }
@@ -138,7 +142,12 @@ export async function openVault(vaultPath: string, win: BrowserWindow) {
             // If the file is transiently unreadable, treat as external.
           }
         }
-        win.webContents.send(IPC.VAULT_FILE_CHANGED, { event, relativePath, record, selfWrite });
+        win.webContents.send(IPC.VAULT_FILE_CHANGED, {
+          event: pending ? 'change' : event,
+          relativePath,
+          record,
+          selfWrite,
+        });
       }
     } catch {
       // File may have been deleted immediately after event
