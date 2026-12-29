@@ -217,6 +217,20 @@ describe('renameNote with attachments', () => {
     expect(propagated.map((n) => n.bodyText)).toEqual(['![](sub/New%20%281%29/1.png)\n']);
   });
 
+  it('rewrites the vault-relative links of earlier versions', async () => {
+    const fs = new MemoryVaultFS();
+    fs.seed('sub/Old.md', note('a', '![](sub/Old/1.png)\n'));
+    fs.seed('My Note.md', note('b', '![](My Note/2.png) and [x](My Note/a b)\n'));
+    await fs.writeBinaryFile('sub/Old/1.png', 'one');
+    await fs.writeBinaryFile('My Note/2.png', 'two');
+    const ctx = await makeCtx(fs);
+
+    expect((await renameNote(ctx, 'sub/Old.md', 'New')).renamed.bodyText).toBe('![](New/1.png)\n');
+    expect((await renameNote(ctx, 'My Note.md', 'Your Note')).renamed.bodyText).toBe(
+      '![](Your%20Note/2.png) and [x](My Note/a b)\n',
+    );
+  });
+
   it('leaves the folder alone when it contains notes or the new name is taken', async () => {
     const fs = new MemoryVaultFS();
     fs.seed('A.md', note('a', '![](A/1.png)\n'));

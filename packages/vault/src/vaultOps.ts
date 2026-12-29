@@ -124,13 +124,25 @@ async function moveAttachments(
 
   const relink = async (notePath: string): Promise<boolean> => {
     const content = await vaultFS.readFile(notePath);
+    const movedLink = (path: string) =>
+      encodeLinkPath(relativeTo(notePath, newDir + path.slice(oldDir.length)));
     const replaced = rewriteLinkDestinations(content, (href) => {
-      const target = resolveLinkTarget(notePath, href);
-      if (target.kind !== 'vault' || !target.path.startsWith(`${oldDir}/`)) return null;
-      const suffix = /[?#].*$/s.exec(href)?.[0] ?? '';
-      const moved = newDir + target.path.slice(oldDir.length);
-      return encodeLinkPath(relativeTo(notePath, moved)) + suffix;
-    });
+      // Like readImage: earlier versions wrote vault-relative links.
+      for (const base of [notePath, '']) {
+        const target = resolveLinkTarget(base, href);
+        if (target.kind !== 'vault' || !target.path.startsWith(`${oldDir}/`)) continue;
+        return movedLink(target.path) + (/[?#].*$/s.exec(href)?.[0] ?? '');
+      }
+      return null;
+    })
+      // They also left spaces unencoded, which does not read as a link.
+      .split(`](${oldDir}/`)
+      .map((part, i) => {
+        const file = i > 0 && /\s/.test(oldDir) ? /^[^\s()]+(?=\))/.exec(part)?.[0] : undefined;
+        if (file) return `](${movedLink(`${oldDir}/${file}`)}${part.slice(file.length)}`;
+        return i > 0 ? `](${oldDir}/${part}` : part;
+      })
+      .join('');
     if (replaced === content) return false;
     await writeAttributed(ctx, notePath, replaced);
     return true;
