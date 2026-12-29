@@ -5,14 +5,17 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IPC, sha256Hex16 } from '@notes-app/common';
+import type { SyncReport } from '@notes-app/common';
 import { NodeVaultFS } from '@notes-app/vault';
 
 let userData = '';
 const handlers = new Map<string, unknown>();
+let online = true;
 const showMessageBox = vi.fn(async () => ({ response: 0 }));
 
 vi.mock('electron', () => ({
   app: { getPath: () => userData },
+  net: { isOnline: () => online },
   dialog: { showMessageBox: (...args: unknown[]) => showMessageBox(...(args as [])) },
   ipcMain: {
     handle: (channel: string, handler: unknown) => {
@@ -191,6 +194,45 @@ describe('desktop sync', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     await forceSync();
     expect(showMessageBox).toHaveBeenCalledTimes(2);
+  });
+
+  const statuses = () =>
+    sent.filter((e) => e.channel === IPC.SYNC_STATUS_CHANGED).map((e) => e.payload as SyncReport);
+  const lastStatus = () => statuses().at(-1);
+
+  it('uploads a save and an edit by another program without waiting for the next poll', async () => {
+    await writeFile(join(vaultDir, 'a.md'), 'a');
+    await useServer(server.url);
+    await vault.openVault(vaultDir);
+    await vi.waitFor(() => expect(lastStatus()?.status).toBe('synced'));
+
+    await vault.writeFile('a.md', 'typed', 'a');
+    expect(lastStatus()?.status).toBe('syncing');
+    await vi.waitFor(() => expect(server.files.get('a.md')).toContain('typed'), 5000);
+    await vi.waitFor(() => expect(lastStatus()?.status).toBe('synced'));
+
+    await writeFile(join(vaultDir, 'vim.md'), 'from vim');
+    await vi.waitFor(() => expect(server.files.get('vim.md')).toBe('from vim'), 8000);
+  }, 15_000);
+
+  it('tells an unreachable server from a missing network, and names a missing token', async () => {
+    await settings.setSyncConfig({
+      syncMode: 'server', serverUrl: 'http://127.0.0.1:1', syncToken: 't',
+    });
+    await vault.openVault(vaultDir);
+    await forceSync();
+    expect(lastStatus()).toMatchObject({
+      status: 'error', detail: expect.stringContaining('cannot be reached') as string,
+    });
+    online = false;
+    await forceSync();
+    online = true;
+    expect(lastStatus()?.status).toBe('offline');
+
+    vault.applySyncConfig({ syncMode: 'server', serverUrl: server.url, syncToken: '' });
+    expect(lastStatus()).toMatchObject({
+      status: 'error', detail: expect.stringContaining('token is missing') as string,
+    });
   });
 
   it('reports pulled notes as foreign edits and leaves no temp files', async () => {

@@ -6,7 +6,7 @@ import { readFile as readFileNode } from 'node:fs/promises';
 import { dialog, shell } from 'electron';
 import type { MessageBoxOptions } from 'electron';
 import { IPC, encodeLinkPath, resolveLinkTarget } from '@notes-app/common';
-import type { NoteRecord, ConflictRecord } from '@notes-app/common';
+import type { ConflictResolution, NoteRecord, ConflictRecord } from '@notes-app/common';
 import {
   buildVaultIndex,
   watchVault,
@@ -26,7 +26,7 @@ import {
 import type { RenameResult, VaultImage, VaultIndex, VaultWatcher, VaultOpsContext } from '@notes-app/vault';
 import { isConflictFile, primaryPathForConflict } from '@notes-app/sync';
 import archiver from 'archiver';
-import { startSync, stopSync } from './syncManager.js';
+import { noteLocalChange, startSync, stopSync } from './syncManager.js';
 import { getSyncConfig } from './store.js';
 import { getMainWindow, sendToRenderer } from './mainWindow.js';
 import type { SyncSettings } from '@notes-app/common';
@@ -94,6 +94,7 @@ export async function openVault(vaultPath: string) {
         const timer = setTimeout(() => {
           pendingUnlinks.delete(id);
           vaultIndex?.removeByPath(relativePath);
+          noteLocalChange(relativePath);
           sendToRenderer(IPC.VAULT_FILE_CHANGED, { event: 'unlink', relativePath });
         }, RENAME_WINDOW_MS);
         pendingUnlinks.set(id, { title: existingRecord.title, relativePath, timer });
@@ -126,6 +127,7 @@ export async function openVault(vaultPath: string) {
       // Same path again: the file was replaced (e.g. by a sync tool), not renamed.
       if (pending && pending.relativePath !== relativePath) {
         vaultIndex.removeByPath(pending.relativePath);
+        noteLocalChange();
         const propagated = await propagateRename(getCtx(), pending.title, record.title);
         // 'add' first: it moves the record to its new path, so 'unlink' does not close an open note.
         sendToRenderer(IPC.VAULT_FILE_CHANGED, { event: 'add', relativePath, record });
@@ -147,6 +149,8 @@ export async function openVault(vaultPath: string) {
             // If the file is transiently unreadable, treat as external.
           }
         }
+        // Edited with another program: that has to reach the server just as soon.
+        if (!selfWrite) noteLocalChange(relativePath);
         sendToRenderer(IPC.VAULT_FILE_CHANGED, {
           event: pending ? 'change' : event,
           relativePath,
@@ -181,6 +185,15 @@ export function applySyncConfig(config: SyncSettings): void {
   startSync({ config, ctx: getCtx(), vaultPath: currentVaultRoot });
 }
 
+/** Runs an operation that changes the vault and has the result synced soon, also a partial one. */
+async function changing<T>(operation: Promise<T>): Promise<T> {
+  try {
+    return await operation;
+  } finally {
+    noteLocalChange();
+  }
+}
+
 export async function readFile(relativePath: string): Promise<string> {
   if (!vaultFS) throw new Error('No vault open');
   return vaultFS.readFile(relativePath);
@@ -191,29 +204,29 @@ export async function writeFile(
   body: string,
   baseBody?: string,
 ): Promise<ConflictRecord | null> {
-  return writeNote(getCtx(), relativePath, body, baseBody);
+  return changing(writeNote(getCtx(), relativePath, body, baseBody));
 }
 
 export async function createFile(title: string): Promise<NoteRecord> {
-  return createNote(getCtx(), title);
+  return changing(createNote(getCtx(), title));
 }
 
 export async function renameFile(
   relativePath: string,
   newTitle: string,
 ): Promise<RenameResult> {
-  return renameNote(getCtx(), relativePath, newTitle);
+  return changing(renameNote(getCtx(), relativePath, newTitle));
 }
 
 export async function updateFrontmatter(
   relativePath: string,
   patch: Partial<{ tags: string[]; emoji: string | null }>,
 ): Promise<NoteRecord> {
-  return updateFrontmatterOp(getCtx(), relativePath, patch);
+  return changing(updateFrontmatterOp(getCtx(), relativePath, patch));
 }
 
 export async function deleteFile(relativePath: string): Promise<void> {
-  return deleteNote(getCtx(), relativePath);
+  return changing(deleteNote(getCtx(), relativePath));
 }
 
 export async function saveImage(
@@ -221,7 +234,7 @@ export async function saveImage(
   ext: string,
   activeRelativePath: string,
 ): Promise<string> {
-  return saveImageOp(getCtx(), base64, ext, activeRelativePath);
+  return changing(saveImageOp(getCtx(), base64, ext, activeRelativePath));
 }
 
 export async function readImage(notePath: string, src: string): Promise<VaultImage | null> {
@@ -295,8 +308,8 @@ export async function resolveConflict(
   conflictFilePath: string,
   mergedContent: string,
   base?: string,
-): Promise<NoteRecord> {
-  return resolveConflictOp(getCtx(), notePath, conflictFilePath, mergedContent, base);
+): Promise<ConflictResolution> {
+  return changing(resolveConflictOp(getCtx(), notePath, conflictFilePath, mergedContent, base));
 }
 
 export async function createConflictFromExternal(
@@ -325,9 +338,11 @@ export async function importAnytypeRun(filePath: string): Promise<ImportSummary>
   const source = await ZipImportSource.fromBuffer(new Uint8Array(buf));
   const ctx = getCtx();
   const { notes, attachments, summary } = await prepareImport(source, { vaultFS: ctx.vaultFS });
-  const { skipped } = await writeImport(ctx, notes, attachments, (done, total) => {
-    sendToRenderer(IPC.IMPORT_PROGRESS, { done, total });
-  });
+  const { skipped } = await changing(
+    writeImport(ctx, notes, attachments, (done, total) => {
+      sendToRenderer(IPC.IMPORT_PROGRESS, { done, total });
+    }),
+  );
   return { ...summary, skipped: [...summary.skipped, ...skipped] };
 }
 

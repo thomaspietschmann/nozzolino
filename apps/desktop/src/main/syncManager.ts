@@ -1,8 +1,8 @@
-import { dialog } from 'electron';
+import { dialog, net } from 'electron';
 import type { MessageBoxOptions } from 'electron';
 import { IPC, sha256Hex16 } from '@notes-app/common';
-import type { SyncSettings, SyncStatus } from '@notes-app/common';
-import { SyncClient, SyncEngine } from '@notes-app/sync';
+import type { SyncReport, SyncSettings } from '@notes-app/common';
+import { ChangeTrigger, SyncClient, SyncEngine } from '@notes-app/sync';
 import type { HeldDeletes, SyncFS } from '@notes-app/sync';
 import { acceptServerVersion, deleteSyncedFile, forgetDeletedNote, writeSyncedNote } from '@notes-app/vault';
 import type { VaultOpsContext } from '@notes-app/vault';
@@ -13,6 +13,7 @@ const POLL_INTERVAL_MS = 60_000;
 
 let engine: SyncEngine | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
+const changes = new ChangeTrigger(async () => engine?.syncChanges());
 
 export interface StartSyncDeps {
   config: SyncSettings;
@@ -24,18 +25,27 @@ export interface StartSyncDeps {
 export function stopSync(): void {
   if (timer) clearInterval(timer);
   timer = null;
+  changes.cancel();
   engine?.stop();
   engine = null;
 }
 
 /**
  * Starts server-mode sync for the open vault (M7). No-op unless syncMode is
- * 'server' with a URL + token. Runs an immediate pass then polls every 60s.
+ * 'server' with a URL + token. Runs an immediate pass, one shortly after each local
+ * change (see noteLocalChange) and polls every 60s for changes on the server.
  */
 export function startSync(deps: StartSyncDeps): void {
   stopSync();
   const { config, ctx, vaultPath } = deps;
-  if (config.syncMode !== 'server' || !config.serverUrl || !config.syncToken) return;
+  if (config.syncMode !== 'server') return;
+  if (!config.serverUrl || !config.syncToken) {
+    sendToRenderer(IPC.SYNC_STATUS_CHANGED, {
+      status: 'error',
+      detail: 'The server address or the token is missing. Notes are not synced.',
+    } satisfies SyncReport);
+    return;
+  }
 
   const vaultFS = ctx.vaultFS;
   const client = new SyncClient(config.serverUrl, config.syncToken);
@@ -64,7 +74,10 @@ export function startSync(deps: StartSyncDeps): void {
     fs,
     cache: new FileEtagCache(vaultPath, config.serverUrl),
     hash: sha256Hex16,
-    onStatus: (status: SyncStatus) => sendToRenderer(IPC.SYNC_STATUS_CHANGED, status),
+    isOnline: () => net.isOnline(),
+    // Held-back deletions are not forwarded: here a dialog asks about them.
+    onStatus: (status, { detail }) =>
+      sendToRenderer(IPC.SYNC_STATUS_CHANGED, { status, detail } satisfies SyncReport),
     onConflict: async (path, serverContent) => {
       // Snapshot the current local version into a conflict copy (reuses M5),
       // then write the server version onto the primary path.
@@ -143,9 +156,16 @@ async function askAboutHeldDeletes(target: SyncEngine, held: HeldDeletes): Promi
   if (response === 2) await target.resolveHeldDeletes('delete', held);
 }
 
-/** Runs an immediate sync pass (force-sync button / SYNC_FORCE_SYNC). */
-export async function forceSync(): Promise<void> {
-  await engine?.syncOnce({ remind: true });
+/** Syncs shortly after the vault was changed here (path: a single file). No-op without a server. */
+export function noteLocalChange(path?: string): void {
+  if (!engine) return;
+  engine.noteLocalChange(path);
+  changes.schedule();
+}
+
+/** Runs an immediate sync pass. `remind` asks again about deletions that are held back. */
+export async function forceSync(remind = true): Promise<void> {
+  await engine?.syncOnce({ remind });
 }
 
 /** Tests a server URL + token by hitting /api/health. */

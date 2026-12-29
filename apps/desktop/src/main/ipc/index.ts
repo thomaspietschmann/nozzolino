@@ -131,8 +131,8 @@ export function registerIpcHandlers() {
     return syncManager.testConnection(url, token);
   });
 
-  ipcMain.handle(IPC.SYNC_FORCE_SYNC, async () => {
-    await syncManager.forceSync();
+  ipcMain.handle(IPC.SYNC_FORCE_SYNC, async (_event, remind?: boolean) => {
+    await syncManager.forceSync(remind);
   });
 
   // ─── Export ──────────────────────────────────────────────────────────────
