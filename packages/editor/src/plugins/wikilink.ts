@@ -17,7 +17,6 @@ export function wikilinkNodeSpec() {
       attrs: {
         title: {},
         relationshipType: { default: null },
-        resolved: { default: true },
       },
       parseDOM: [
         {
@@ -25,17 +24,15 @@ export function wikilinkNodeSpec() {
           getAttrs(dom: HTMLElement) {
             return {
               title: dom.getAttribute('data-title') ?? '',
-              relationshipType: dom.getAttribute('data-rel') ?? null,
-              resolved: dom.getAttribute('data-resolved') !== 'false',
+              relationshipType: dom.getAttribute('data-rel') || null,
             };
           },
         },
       ],
       toDOM(node: PmNode): [string, Record<string, string>, string] {
-        const { title, relationshipType, resolved } = node.attrs as {
+        const { title, relationshipType } = node.attrs as {
           title: string;
           relationshipType: string | null;
-          resolved: boolean;
         };
         return [
           'span',
@@ -43,8 +40,7 @@ export function wikilinkNodeSpec() {
             'data-wikilink': '',
             'data-title': title,
             'data-rel': relationshipType ?? '',
-            'data-resolved': resolved ? 'true' : 'false',
-            class: `wikilink ${resolved ? '' : 'wikilink--unresolved'}`.trim(),
+            class: 'wikilink',
           },
           `[[${title}${relationshipType ? `||${relationshipType}` : ''}]]`,
         ];
@@ -76,6 +72,9 @@ interface AutocompleteState {
   triggerPos: number;
   selectedIndex: number;
 }
+
+/** One character per leaf node, so that text offsets equal document offsets. */
+const LEAF = '\ufffc';
 
 const autocompleteKey = new PluginKey<AutocompleteState>('wikilinkAutocomplete');
 
@@ -111,7 +110,7 @@ export function buildWikilinkPlugin(
         // Re-derive state from text when selection moves (e.g. arrow keys).
         if (prev.active && tr.selectionSet) {
           const { $from } = tr.selection;
-          const text = $from.parent.textBetween(0, $from.parentOffset, '\n');
+          const text = $from.parent.textBetween(0, $from.parentOffset, '\n', LEAF);
 
           // Check for type mode: [[Title||partialType
           const typeMatch = /\[\[([^\]|]+)\|\|([^\]]*)$/.exec(text);
@@ -137,7 +136,7 @@ export function buildWikilinkPlugin(
       handleTextInput(view: EditorView, _from: number, _to: number, text: string): boolean {
         const state = view.state;
         const { $from } = state.selection;
-        const textBefore = $from.parent.textBetween(0, $from.parentOffset, '\n') + text;
+        const textBefore = $from.parent.textBetween(0, $from.parentOffset, '\n', LEAF) + text;
         const current = getAutocompleteState(state);
 
         // Detect switch to type mode: active title autocomplete + user typed '|'
@@ -196,7 +195,7 @@ export function buildWikilinkPlugin(
           const current = getAutocompleteState(state);
           if (current.active) {
             // Check if we just closed the wikilink
-            const before = $from.parent.textBetween(0, $from.parentOffset, '\n');
+            const before = $from.parent.textBetween(0, $from.parentOffset, '\n', LEAF);
             if (before.endsWith(']')) {
               // Both closing brackets typed — parse and replace with node.
               // Return true to consume this ']' so ProseMirror does not append
@@ -386,7 +385,7 @@ function insertWikilinkNode(
   // Recompute the delete range at insert time by scanning back to the last '[[' in
   // the current text. This is more robust than trusting the stored triggerPos, which
   // points after the '[[' brackets (off-by-two bug when typed via handleTextInput).
-  const textBefore = $from.parent.textBetween(0, $from.parentOffset, '\n');
+  const textBefore = $from.parent.textBetween(0, $from.parentOffset, '\n', LEAF);
   const bracketIdx = textBefore.lastIndexOf('[[');
   const from =
     bracketIdx === -1
@@ -397,7 +396,7 @@ function insertWikilinkNode(
   const wikilinkType = schema.nodes['wikilink'];
   if (!wikilinkType) return;
 
-  const node = wikilinkType.create({ title, relationshipType, resolved: true });
+  const node = wikilinkType.create({ title, relationshipType });
   const tr = state.tr
     .delete(from, to)
     .insert(from, node)
@@ -413,6 +412,13 @@ function insertWikilinkNode(
 
 // ─── Unresolved link decoration plugin ───────────────────────────────────────
 
+const REFRESH_META = 'wikilinkRefresh';
+
+/** Re-evaluates which wikilinks are resolved. Call when the list of notes changes. */
+export function refreshWikilinks(view: EditorView): void {
+  view.dispatch(view.state.tr.setMeta(REFRESH_META, true));
+}
+
 export function buildWikilinkValidationPlugin(
   isResolved: (title: string) => boolean,
   onCreateNote?: (title: string) => void,
@@ -427,7 +433,7 @@ export function buildWikilinkValidationPlugin(
         return buildValidationDecorations(state.doc, isResolved);
       },
       apply(tr, old) {
-        if (!tr.docChanged) return old;
+        if (!tr.docChanged && !tr.getMeta(REFRESH_META)) return old;
         return buildValidationDecorations(tr.doc, isResolved);
       },
     },
@@ -439,17 +445,11 @@ export function buildWikilinkValidationPlugin(
       // unresolved → create it.
       handleClickOn(_view, _pos, node, _nodePos, _event, _direct) {
         if (node.type.name !== 'wikilink') return false;
-        const title = (node.attrs as { title: string; resolved: boolean }).title;
-        const resolved = (node.attrs as { resolved: boolean }).resolved;
-        if (resolved && onNavigate) {
-          onNavigate(title);
-          return true;
-        }
-        if (!resolved && onCreateNote) {
-          onCreateNote(title);
-          return true;
-        }
-        return false;
+        const { title } = node.attrs as { title: string };
+        const action = isResolved(title) ? onNavigate : onCreateNote;
+        if (!action) return false;
+        action(title);
+        return true;
       },
     },
   });
