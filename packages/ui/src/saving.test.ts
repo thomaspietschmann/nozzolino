@@ -613,6 +613,30 @@ describe('errors are shown and nothing is dropped', () => {
     act(() => state().setActiveConflict(null));
   });
 
+  it('the conflict resolver names the version that the merge is based on', async () => {
+    disk.set('A.conflict.md', 'other version');
+    const original = handlers['sync:resolveConflict'];
+    const args: unknown[] = [];
+    handlers['sync:resolveConflict'] = (...given) => {
+      args.push(...given);
+      return record('a', 'A.md');
+    };
+    await act(async () =>
+      state().setActiveConflict(conflictRecord('A.md', 'A.conflict.md'))
+    );
+    await settle();
+    disk.set('A.md', 'newer'); // arrives while the user merges
+    await act(async () =>
+      container.querySelector<HTMLButtonElement>('button.bg-emerald-700')!.click()
+    );
+    await settle();
+    if (original) handlers['sync:resolveConflict'] = original;
+    else delete handlers['sync:resolveConflict'];
+    expect(args[0]).toBe('A.md');
+    expect(args[3]).toBe('alpha');
+    act(() => state().setActiveConflict(null));
+  });
+
   it('a rename to an existing title shows the error and restores the title', async () => {
     act(() => container.querySelector<HTMLElement>('main h1')!.click());
     const input = container.querySelector<HTMLInputElement>('main input')!;

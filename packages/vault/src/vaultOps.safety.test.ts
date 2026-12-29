@@ -12,6 +12,7 @@ import {
   createNote,
   deleteSyncedFile,
   renameNote,
+  resolveConflict,
   updateFrontmatter,
   writeNote,
   writeSyncedNote,
@@ -227,6 +228,18 @@ describe.each([
     await expect(writeSyncedNote(ctx, 'n.md', 'remote', null)).rejects.toThrow(NoteChangedError);
     await save;
     expect(await bodyOf(fs, 'n.md')).toBe('typed');
+  });
+
+  it('of a merge keep a version that arrived while merging', async () => {
+    const { fs, ctx } = await setup();
+    await fs.writeFile('c.sync-conflict-1.md', 'other');
+    const read = await fs.readFile('n.md');
+    await fs.writeFile('n.md', note('id-1', 'newer'));
+    await resolveConflict(ctx, 'n.md', 'c.sync-conflict-1.md', note('id-1', 'merged'), read);
+    expect(await bodyOf(fs, 'n.md')).toBe('merged');
+    const copies = (await names(fs)).filter((n) => n !== 'n.md');
+    expect(copies).toHaveLength(1);
+    expect(await bodyOf(fs, copies[0]!)).toBe('newer');
   });
 
   it('are kept as a conflict copy when the server version replaces them', async () => {
