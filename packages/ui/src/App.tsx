@@ -3,11 +3,15 @@ import { ACCENT_PRESETS } from '@notes-app/common';
 import { useStore } from './store.js';
 import { VaultOpenScreen } from './components/VaultOpenScreen.js';
 import { AppShell } from './components/AppShell.js';
+import { SyncIndicator } from './components/SyncIndicator.js';
+import { NoticeToast } from './components/NoticeToast.js';
 import { useFlushOnExit } from './hooks/useFlushOnExit.js';
+import { useSyncEvents } from './hooks/useSyncEvents.js';
 
 export function App() {
   const { vaultRoot, theme, accent, openVault } = useStore();
   useFlushOnExit();
+  useSyncEvents();
 
   // Auto-open vault when running under Playwright E2E (E2E_VAULT_PATH env var)
   // Run only on mount — intentional empty dep array (auto-open E2E vault)
@@ -32,9 +36,11 @@ export function App() {
     }
   }, [accent]);
 
-  if (!vaultRoot) {
-    return <VaultOpenScreen />;
-  }
-
-  return <AppShell />;
+  return (
+    <>
+      {vaultRoot ? <AppShell /> : <VaultOpenScreen />}
+      <SyncIndicator />
+      <NoticeToast />
+    </>
+  );
 }

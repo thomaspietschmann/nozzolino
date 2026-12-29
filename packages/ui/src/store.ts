@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { NoteRecord, AccentPresetKey, SyncStatus, ConflictRecord, NoteRename } from '@notes-app/common';
+import type { NoteRecord, AccentPresetKey, ConflictRecord, NoteRename } from '@notes-app/common';
 import {
   ACCENT_PRESETS,
   SEARCH_DEBOUNCE_MS,
@@ -11,10 +11,13 @@ import type { SearchIndex } from '@notes-app/search';
 import { buildIndexAsync } from './search/buildIndexAsync.js';
 import type { SearchResult } from '@notes-app/common';
 import { ipc } from './ipc.js';
+import { createSyncSlice, syncStateForVault } from './syncSlice.js';
+import type { SyncSlice } from './syncSlice.js';
+import { setMergeDraft } from './mergeDrafts.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-export interface AppState {
+export interface AppState extends SyncSlice {
   // Vault
   vaultRoot: string | null;
   notes: NoteRecord[];
@@ -60,12 +63,6 @@ export interface AppState {
   // Help overlay
   helpOpen: boolean;
 
-  // Sync
-  syncStatus: SyncStatus;
-  conflicts: ConflictRecord[];
-  activeConflict: ConflictRecord | null;
-  showConflictsPanel: boolean;
-
   // Actions — vault / notes
   openVault: (path: string) => Promise<void>;
   selectNote: (id: string) => Promise<void>;
@@ -86,12 +83,7 @@ export interface AppState {
   deleteNote: (id: string) => Promise<void>;
   setDirty: (dirty: boolean) => void;
   setActiveNoteContent: (content: string) => void;
-  setSyncStatus: (status: SyncStatus) => void;
-  addConflict: (record: ConflictRecord) => void;
-  removeConflict: (conflictFilePath: string) => void;
-  setActiveConflict: (conflict: ConflictRecord | null) => void;
-  toggleConflictsPanel: () => void;
-  /** `base` is the file content that the merge started from. */
+  /** `base` is the file content that the merge started from. Rejects if it is not saved. */
   resolveConflict: (conflict: ConflictRecord, mergedContent: string, base?: string) => Promise<void>;
   setSidebarOpen: (open: boolean) => void;
   toggleSidebar: () => void;
@@ -196,7 +188,9 @@ function openedContent(s: AppState, body: string) {
 const savedTheme = (localStorage.getItem('theme') as 'dark' | 'light' | null) ?? 'dark';
 const savedAccent = (localStorage.getItem('accent') as AccentPresetKey | null) ?? 'indigo';
 
-export const useStore = create<AppState>((set, get) => ({
+export const useStore = create<AppState>((set, get, api) => ({
+  ...createSyncSlice(set, get, api),
+
   vaultRoot: null,
   notes: [],
   relationshipTypes: [],
@@ -211,10 +205,6 @@ export const useStore = create<AppState>((set, get) => ({
   theme: savedTheme,
   accent: savedAccent,
   showFrontmatterPanel: false,
-  syncStatus: 'synced',
-  conflicts: [],
-  activeConflict: null,
-  showConflictsPanel: false,
 
   // Search / palette initial state
   searchOpen: false,
@@ -231,14 +221,16 @@ export const useStore = create<AppState>((set, get) => ({
   async openVault(path: string) {
     if (!(await get().flushPendingEdits())) return;
     navigation++;
+    // Conflicts and the sync status are already reported while the vault opens.
+    set(syncStateForVault(path));
     const records = await ipc.openVault(path);
-    const relTypes = await ipc.getRelationshipTypes();
     // Clear stale index immediately — runSearch returns [] until the new one is ready.
     searchIdx = null;
+    // No await before this: notes pulled from now on are added to these records.
     set({
       vaultRoot: path,
       notes: records,
-      relationshipTypes: relTypes,
+      relationshipTypes: [],
       ...CLOSED_NOTE,
       searchQuery: '',
       selectedTags: [],
@@ -248,6 +240,7 @@ export const useStore = create<AppState>((set, get) => ({
     buildIndexAsync(records).then((idx) => {
       if (gen === buildGeneration) searchIdx = idx;
     });
+    set({ relationshipTypes: await ipc.getRelationshipTypes() });
   },
 
   async selectNote(id: string) {
@@ -265,11 +258,12 @@ export const useStore = create<AppState>((set, get) => ({
     if (nav !== navigation) return;
     if (get().activeNoteId === id) {
       if (!get().isDirty) get().setActiveNoteContent(body);
+      set({ activeConflict: null });
       return;
     }
     // Text typed into the old note while the new one was being read.
     if (!(await get().flushPendingEdits()) || nav !== navigation) return;
-    set((s) => ({ activeNoteId: id, ...openedContent(s, body) }));
+    set((s) => ({ activeNoteId: id, activeConflict: null, ...openedContent(s, body) }));
   },
 
   async saveNote(content: string, noteId: string | null = get().activeNoteId) {
@@ -364,7 +358,14 @@ export const useStore = create<AppState>((set, get) => ({
 
   async exportVault() {
     if (!(await get().flushPendingEdits())) return null;
-    return ipc.exportZip();
+    try {
+      const target = await ipc.exportZip();
+      if (target) set({ notice: { text: `Vault exported to ${target}`, isError: false } });
+      return target;
+    } catch (err) {
+      set({ notice: { text: `Export failed: ${errorMessage(err)}`, isError: true } });
+      return null;
+    }
   },
 
   async createNote(title: string) {
@@ -379,7 +380,7 @@ export const useStore = create<AppState>((set, get) => ({
     get().upsertNoteRecord(record);
     // Second flush: the wikilink menu inserts its link right after calling createNote.
     if (nav !== navigation || !(await get().flushPendingEdits()) || nav !== navigation) return;
-    set((s) => ({ activeNoteId: record.id, ...openedContent(s, body) }));
+    set((s) => ({ activeNoteId: record.id, activeConflict: null, ...openedContent(s, body) }));
   },
 
   async renameNote(id: string, newTitle: string) {
@@ -456,48 +457,26 @@ export const useStore = create<AppState>((set, get) => ({
     });
   },
 
-  setSyncStatus(status: SyncStatus) {
-    set({ syncStatus: status });
-  },
-
-  addConflict(record: ConflictRecord) {
-    set((s) => {
-      // Dedupe by conflictFilePath
-      const exists = s.conflicts.some((c) => c.conflictFilePath === record.conflictFilePath);
-      const conflicts = exists ? s.conflicts : [...s.conflicts, record];
-      return { conflicts, syncStatus: 'error' };
-    });
-  },
-
-  removeConflict(conflictFilePath: string) {
-    set((s) => {
-      const conflicts = s.conflicts.filter((c) => c.conflictFilePath !== conflictFilePath);
-      return {
-        conflicts,
-        activeConflict:
-          s.activeConflict?.conflictFilePath === conflictFilePath ? null : s.activeConflict,
-        syncStatus: conflicts.length === 0 ? 'synced' : 'error',
-      };
-    });
-  },
-
-  setActiveConflict(conflict: ConflictRecord | null) {
-    set({ activeConflict: conflict });
-  },
-
-  toggleConflictsPanel() {
-    set((s) => ({ showConflictsPanel: !s.showConflictsPanel }));
-  },
-
   async resolveConflict(conflict: ConflictRecord, mergedContent: string, base?: string) {
-    const { activeNoteId, notes } = get();
-    set({ syncStatus: 'syncing' });
+    const { activeNoteId, notes, vaultRoot } = get();
     const resolve = () =>
       ipc.resolveConflict(conflict.notePath, conflict.conflictFilePath, mergedContent, base);
     // Queued behind running saves, which would otherwise overwrite the merged text.
     const target = notes.find((n) => n.path === conflict.notePath);
-    const updatedRecord = await (target ? enqueue(target.id, resolve) : resolve());
-    get().upsertNoteRecord(updatedRecord);
+    const { record, conflict: newer } = await (target ? enqueue(target.id, resolve) : resolve());
+    setMergeDraft(vaultRoot, conflict.conflictFilePath, null);
+    get().upsertNoteRecord(record);
+    if (newer) {
+      get().addConflict(newer);
+      set({
+        notice: {
+          text:
+            `Your merge of “${record.title}” is saved. A newer version arrived while you were ` +
+            'merging; it was kept as another conflict to review.',
+          isError: false,
+        },
+      });
+    }
     get().removeConflict(conflict.conflictFilePath);
     // If the resolved note is currently open, push the merged content into the editor
     const activeNote = notes.find((n) => n.id === activeNoteId);
@@ -636,12 +615,12 @@ export const useStore = create<AppState>((set, get) => ({
   // The graph replaces the editor, so save first.
   async toggleGraph() {
     if (get().isDirty && !(await get().flushPendingEdits())) return;
-    set((s) => ({ graphOpen: !s.graphOpen }));
+    set((s) => ({ graphOpen: !s.graphOpen, activeConflict: null }));
   },
 
   async setGraphOpen(open: boolean) {
     if (get().isDirty && !(await get().flushPendingEdits())) return;
-    set({ graphOpen: open });
+    set({ graphOpen: open, activeConflict: null });
   },
 
   // ─── Help overlay ──────────────────────────────────────────────────────────

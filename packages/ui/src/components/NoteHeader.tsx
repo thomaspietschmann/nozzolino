@@ -45,7 +45,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
   if (!note) return null;
 
   return (
-    <div className="flex items-center gap-2 px-12 pt-8 pb-2 border-b border-zinc-200 dark:border-zinc-800">
+    <div className="flex items-center gap-2 px-4 pt-4 md:px-12 md:pt-8 pb-2 border-b border-zinc-200 dark:border-zinc-800">
       {note.emoji && <span className="text-2xl">{note.emoji}</span>}
       {editing ? (
         <input

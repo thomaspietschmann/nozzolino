@@ -1,5 +1,12 @@
 import { IPC } from '@notes-app/common';
-import type { NoteRecord, ConflictRecord, SyncSettings, SyncStatus } from '@notes-app/common';
+import type {
+  NoteRecord,
+  ConflictRecord,
+  ConflictResolution,
+  HeldDeletes,
+  SyncReport,
+  SyncSettings,
+} from '@notes-app/common';
 
 export interface TestConnectionResult {
   ok: boolean;
@@ -151,8 +158,8 @@ export const ipc = {
     conflictFilePath: string,
     mergedContent: string,
     base?: string
-  ): Promise<NoteRecord> {
-    return window.electronAPI.invoke<NoteRecord>(
+  ): Promise<ConflictResolution> {
+    return window.electronAPI.invoke<ConflictResolution>(
       IPC.SYNC_RESOLVE_CONFLICT,
       notePath,
       conflictFilePath,
@@ -197,11 +204,17 @@ export const ipc = {
     return window.electronAPI.invoke<TestConnectionResult>(IPC.SYNC_TEST_CONNECTION, url, token);
   },
 
-  forceSync(): Promise<void> {
-    return window.electronAPI.invoke<void>(IPC.SYNC_FORCE_SYNC);
+  /** `remind`: ask again about deletions that are held back. */
+  forceSync(remind = true): Promise<void> {
+    return window.electronAPI.invoke<void>(IPC.SYNC_FORCE_SYNC, remind);
   },
 
-  onSyncStatusChanged(handler: (status: SyncStatus) => void): () => void {
+  /** Answers for exactly the files in `held`; see SyncReport.heldDeletes. */
+  resolveHeldDeletes(action: 'delete' | 'restore', held: HeldDeletes): Promise<void> {
+    return window.electronAPI.invoke<void>(IPC.SYNC_RESOLVE_HELD_DELETES, action, held);
+  },
+
+  onSyncStatusChanged(handler: (report: SyncReport) => void): () => void {
     return window.electronAPI.on(IPC.SYNC_STATUS_CHANGED, handler as (...args: unknown[]) => void);
   },
 

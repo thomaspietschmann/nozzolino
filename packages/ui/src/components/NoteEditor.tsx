@@ -295,7 +295,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
   return (
     <div
       ref={mountRef}
-      className="prose-editor relative flex-1 px-12 py-8 text-zinc-900 dark:text-zinc-100 overflow-y-auto"
+      className="prose-editor relative flex-1 px-4 py-4 md:px-12 md:py-8 text-zinc-900 dark:text-zinc-100 overflow-y-auto"
     />
   );
 }

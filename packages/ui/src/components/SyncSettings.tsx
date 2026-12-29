@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ipc } from '../ipc.js';
+import { useStore } from '../store.js';
 import type { SyncSettings as SyncSettingsType } from '@notes-app/common';
 
 type Mode = SyncSettingsType['syncMode'];
@@ -27,7 +28,7 @@ export function SyncSettings() {
   }, []);
 
   const persist = (next: SyncSettingsType) => {
-    void ipc.setSyncConfig(next).then(() => {
+    void useStore.getState().changeSyncSettings(next).then(() => {
       setSaved(true);
       setTimeout(() => setSaved(false), 1500);
     });
