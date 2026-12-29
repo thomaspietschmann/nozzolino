@@ -108,11 +108,15 @@ export function startSync(deps: StartSyncDeps): void {
   }, POLL_INTERVAL_MS);
 }
 
+/** Engine whose question is on screen; a second dialog on top would only confuse. */
+let asking: SyncEngine | null = null;
+
 /**
  * Tells the user that a sync pass wanted to delete most of the vault. Until this is
  * answered nothing is deleted and sync stays paused with a red status dot.
  */
 async function askAboutHeldDeletes(target: SyncEngine, held: HeldDeletes): Promise<void> {
+  if (asking === target) return;
   const parts = [
     held.local.length > 0 && `${held.local.length} file(s) in this vault, missing on the server`,
     held.remote.length > 0 && `${held.remote.length} file(s) on the server, missing in this vault`,
@@ -131,11 +135,17 @@ async function askAboutHeldDeletes(target: SyncEngine, held: HeldDeletes): Promi
     noLink: true,
   };
   const win = getMainWindow();
-  const { response } = await (win
-    ? dialog.showMessageBox(win, options)
-    : dialog.showMessageBox(options));
-  if (response === 1) await target.resolveHeldDeletes('restore');
-  if (response === 2) await target.resolveHeldDeletes('delete');
+  asking = target;
+  let response: number;
+  try {
+    ({ response } = await (win
+      ? dialog.showMessageBox(win, options)
+      : dialog.showMessageBox(options)));
+  } finally {
+    if (asking === target) asking = null;
+  }
+  if (response === 1) await target.resolveHeldDeletes('restore', held);
+  if (response === 2) await target.resolveHeldDeletes('delete', held);
 }
 
 /** Runs an immediate sync pass (force-sync button / SYNC_FORCE_SYNC). */

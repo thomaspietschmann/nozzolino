@@ -174,6 +174,24 @@ describe('desktop sync', () => {
     expect(await readdir(vaultDir)).toEqual(['a.md']);
   });
 
+  it('shows one dialog at a time', async () => {
+    await writeFile(join(vaultDir, 'a.md'), 'a');
+    await useServer(server.url);
+    await vault.openVault(vaultDir);
+    await forceSync();
+    server.files.clear();
+
+    let answer = (_: { response: number }): void => {};
+    showMessageBox.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await forceSync();
+    await forceSync();
+    expect(showMessageBox).toHaveBeenCalledTimes(1);
+    answer({ response: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await forceSync();
+    expect(showMessageBox).toHaveBeenCalledTimes(2);
+  });
+
   it('reports pulled notes as foreign edits and leaves no temp files', async () => {
     server.files.set('note.md', 'remote');
     server.files.set('pic.png', 'binary');

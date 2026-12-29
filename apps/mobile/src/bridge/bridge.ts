@@ -360,7 +360,7 @@ function askAboutHeldDeletes(engine: SyncEngine, held: HeldDeletes): void {
       'OK copies them back and resumes sync. Cancel keeps sync paused, so you can check ' +
       'the server and the vault folder first.',
   );
-  if (restore) void engine.resolveHeldDeletes('restore');
+  if (restore) void engine.resolveHeldDeletes('restore', held);
 }
 
 function startMobileSync(config: SyncSettings): void {
