@@ -23,7 +23,7 @@ function emit(channel: string, payload: unknown): void {
   for (const h of listeners.get(channel) ?? []) h(payload);
 }
 
-const mockInvoke = vi.fn<[string, ...unknown[]], Promise<unknown>>();
+const mockInvoke = vi.fn<(channel: string, ...args: unknown[]) => Promise<unknown>>();
 const mockOn = vi.fn((channel: string, handler: Handler) => {
   if (!listeners.has(channel)) listeners.set(channel, new Set());
   listeners.get(channel)!.add(handler);
@@ -62,7 +62,7 @@ function makeRecord(id: string, path: string): NoteRecord {
     created: new Date('2026-01-01'),
     modified: new Date('2026-01-01'),
     emoji: null,
-    outboundLinks: [],
+    outlinks: [],
   };
 }
 
@@ -105,7 +105,7 @@ describe('upsertNoteRecord', () => {
     getState().upsertNoteRecord(rec1);
     getState().upsertNoteRecord(rec2);
     expect(getState().notes).toHaveLength(1);
-    expect(getState().notes[0].path).toBe('NoteB.md');
+    expect(getState().notes[0]!.path).toBe('NoteB.md');
   });
 
   it('replaces by path — same path, different id (should not happen but is self-healing)', () => {
@@ -114,7 +114,7 @@ describe('upsertNoteRecord', () => {
     getState().upsertNoteRecord(rec1);
     getState().upsertNoteRecord(rec2);
     expect(getState().notes).toHaveLength(1);
-    expect(getState().notes[0].id).toBe('id-b');
+    expect(getState().notes[0]!.id).toBe('id-b');
   });
 
   it('self-heals existing duplicates: two entries with same id → collapsed to one', () => {
@@ -172,7 +172,7 @@ describe('createNote — mobile bridge synchronous event race', () => {
     await getState().createNote('New Note');
 
     expect(getState().notes).toHaveLength(1);
-    expect(getState().notes[0].id).toBe('id-new');
+    expect(getState().notes[0]!.id).toBe('id-new');
     expect(getState().activeNoteId).toBe('id-new');
 
     unsubscribe();

@@ -26,6 +26,9 @@ jobs:
       - name: Type check
         run: pnpm typecheck
 
+      - name: Type check (ui, including tests)
+        run: pnpm --filter @notes-app/ui typecheck
+
       - name: Type check (server)
         run: pnpm --filter @notes-app/server typecheck
 
