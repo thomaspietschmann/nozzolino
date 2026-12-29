@@ -3,9 +3,13 @@ export function sanitizeTitle(title: string): string {
   return title.replace(/[/\\:*?"<>|]/g, '-');
 }
 
-/** Folds a file name so that names colliding on case-insensitive file systems compare equal. */
+/**
+ * Folds a file name so that names colliding on case-insensitive file systems compare
+ * equal. Upper-casing first covers full case folding: APFS treats "Straße" and "Strasse"
+ * as the same name.
+ */
 export function foldFileName(name: string): string {
-  return name.normalize('NFC').toLowerCase();
+  return name.normalize('NFC').toUpperCase().toLowerCase().normalize('NFC');
 }
 
 /**

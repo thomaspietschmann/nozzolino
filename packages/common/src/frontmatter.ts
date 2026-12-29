@@ -72,12 +72,16 @@ export function serializeFrontmatter(frontmatter: Frontmatter, body: string): st
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
-/** Loads YAML that must be a mapping. Empty YAML is an empty mapping; anything else is null. */
+/**
+ * Loads YAML that must be a mapping. A blank block is an empty mapping; anything else is
+ * null — also a block of comments only, which is a Markdown heading between two rules.
+ */
 function loadMapping(yamlStr: string): Record<string, unknown> | null {
+  if (yamlStr.trim() === '') return {};
   try {
     // CORE_SCHEMA prevents js-yaml from auto-converting ISO timestamps to Date objects.
-    const raw: unknown = load(yamlStr, { schema: CORE_SCHEMA }) ?? {};
-    return typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+    const raw: unknown = load(yamlStr, { schema: CORE_SCHEMA });
+    return typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
   } catch {
     return null;
   }

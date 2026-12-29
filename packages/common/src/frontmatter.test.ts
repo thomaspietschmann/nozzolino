@@ -129,6 +129,10 @@ describe('parseFrontmatter — not a frontmatter block', () => {
     asBody('---\n- one\n- two\n---\nrest');
   });
 
+  it('treats a heading between two horizontal rules as body, not as a YAML comment', () => {
+    asBody('---\n\n# Heading\n\n---\n\nrest');
+  });
+
   it('accepts an empty block as empty frontmatter', () => {
     expect(parseFrontmatter('---\n\n---\nbody')).toMatchObject({
       frontmatter: { tags: [] },

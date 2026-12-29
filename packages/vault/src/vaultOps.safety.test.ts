@@ -62,6 +62,26 @@ describe.each([
     expect(await fs.readFile('a-b.md')).toBe('added behind our back');
   });
 
+  it('treats names as equal that only differ in full case folding (ß/ss)', async () => {
+    const fs = makeFS();
+    await fs.writeFile('Straße.md', note('id-1', 'precious'));
+    await fs.writeFile('Other.md', note('id-2', 'other'));
+    const ctx = await makeCtx(fs);
+    expect((await createNote(ctx, 'Strasse')).path).toBe('Strasse 2.md');
+    await expect(renameNote(ctx, 'Other.md', 'STRASSE')).rejects.toThrow(NoteExistsError);
+    expect(await fs.readFile('Straße.md')).toContain('precious');
+  });
+
+  it('renameNote points links to the sanitized title', async () => {
+    const fs = makeFS();
+    await fs.writeFile('Old.md', note('id-1', 'text'));
+    await fs.writeFile('Linker.md', note('id-2', 'see [[Old]]'));
+    const ctx = await makeCtx(fs);
+    const { renamed } = await renameNote(ctx, 'Old.md', 'a/b');
+    expect(renamed.title).toBe('a-b');
+    expect(await fs.readFile('Linker.md')).toContain('[[a-b]]');
+  });
+
   it('renameNote rejects when another note has the target name', async () => {
     const fs = makeFS();
     await fs.writeFile('Untitled.md', note('id-1', 'precious'));

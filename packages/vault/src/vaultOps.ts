@@ -119,7 +119,7 @@ export async function renameNote(
       return index.addOrRefresh(vaultFS, newRelPath, id);
     });
   });
-  const propagated = await propagateRename(ctx, oldTitle, newTitle);
+  const propagated = await propagateRename(ctx, oldTitle, renamed.title);
   return { renamed, propagated };
 }
 
