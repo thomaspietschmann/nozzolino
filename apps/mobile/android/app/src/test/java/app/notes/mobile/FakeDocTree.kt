@@ -73,6 +73,16 @@ class FakeDocTree : DocTree {
         return doc(newId)
     }
 
+    override fun move(id: String, fromParentId: String, toParentId: String): Doc {
+        onCall("move", id)
+        node(id)
+        val newId = freeId(toParentId, VaultFiles.baseName(id))
+        for (key in nodes.keys.filter { it == id || it.startsWith("$id/") }) {
+            nodes[newId + key.substring(id.length)] = nodes.remove(key)!!
+        }
+        return doc(newId)
+    }
+
     override fun delete(id: String) {
         onCall("delete", id)
         node(id)

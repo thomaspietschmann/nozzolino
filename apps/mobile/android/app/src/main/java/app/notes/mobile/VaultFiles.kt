@@ -7,6 +7,9 @@ import java.util.concurrent.ConcurrentHashMap
 /** One document as reported by the storage provider. [mtime] is epoch ms, 0 when unknown. */
 data class Doc(val id: String, val name: String, val isDir: Boolean, val mtime: Long = 0L)
 
+/** What a folder contains, found out without reading files. [complete] is false if time ran out. */
+data class FolderOverview(val noteCount: Int, val isEmpty: Boolean, val complete: Boolean)
+
 /** Thin, mockable view of a SAF document tree. Every method throws on failure. */
 interface DocTree {
     val rootId: String
@@ -18,6 +21,9 @@ interface DocTree {
     fun stat(id: String): Doc?
     fun create(parentId: String, mimeType: String, name: String): Doc
     fun rename(id: String, name: String): Doc
+
+    /** Moves a document between folders. Not supported by every provider. */
+    fun move(id: String, fromParentId: String, toParentId: String): Doc
     fun delete(id: String)
     fun read(id: String): ByteArray
     fun write(id: String, bytes: ByteArray)
@@ -109,6 +115,31 @@ class VaultFiles(private val tree: DocTree) {
             }
         }
         return out
+    }
+
+    /** Counts the notes, giving up after [timeLimitMs]. Throws if the folder is unreadable. */
+    fun inspect(timeLimitMs: Long = 3_000): FolderOverview {
+        val deadline = System.nanoTime() + timeLimitMs * 1_000_000
+        var noteCount = 0
+        var isEmpty = true
+        val pending = ArrayDeque(listOf(tree.rootId))
+        while (pending.isNotEmpty()) {
+            if (System.nanoTime() >= deadline) return FolderOverview(noteCount, isEmpty, false)
+            val id = pending.removeLast()
+            val docs = try {
+                tree.list(id)
+            } catch (e: Exception) {
+                if (id == tree.rootId) throw e
+                continue // not readable, so its notes would not be indexed either
+            }
+            for (doc in docs) {
+                if (doc.name.startsWith(".") || doc.name == "node_modules") continue
+                isEmpty = false
+                if (doc.isDir) pending.addLast(doc.id)
+                else if (doc.name.endsWith(".md") && ".sync-conflict-" !in doc.name) noteCount++
+            }
+        }
+        return FolderOverview(noteCount, isEmpty, true)
     }
 
     // ── Writing ──────────────────────────────────────────────────────────────
@@ -213,6 +244,90 @@ class VaultFiles(private val tree: DocTree) {
                 // Harmless leftover, removed by the next recovery.
             }
         }
+    }
+
+    /**
+     * Moves a file or folder with its contents to another folder, keeping its name. Never
+     * replaces anything: throws if the target folder has that name, in any case. Providers
+     * that cannot move get a verified copy before the original is deleted.
+     */
+    fun move(from: String, to: String) = synchronized(LOCK) {
+        val name = baseName(to)
+        if (baseName(from) != name) throw IOException("Cannot rename while moving: $from -> $to")
+        if (from == to) return@synchronized
+        if (to.startsWith("$from/")) throw IOException("Cannot move a folder into itself: $to")
+        val source = locate(from) ?: throw FileNotFoundException("ENOENT: $from")
+        val fromParent = parentOf(from).let { if (isRoot(it)) tree.rootId else locate(it)!!.id }
+        val toParent = ensureDir(parentOf(to))
+        if (tree.list(toParent).any { it.name.equals(name, ignoreCase = true) }) {
+            throw IOException("Target exists: $to")
+        }
+        forget(from)
+        forget(to)
+        val moved = try {
+            tree.move(source.id, fromParent, toParent)
+        } catch (e: Exception) {
+            if (locate(from) != null && locate(to) == null) {
+                copyThenDelete(source, toParent, name)
+            } else {
+                // The provider moved it, but could not describe the result.
+                locate(to)?.takeIf { locate(from) == null } ?: throw e
+            }
+        }
+        if (moved.name != name) {
+            // Another file took the name in the meantime.
+            tree.move(moved.id, toParent, fromParent)
+            throw IOException("Provider moved to '${moved.name}' instead of '$name'")
+        }
+        ids[to] = moved.id
+    }
+
+    private fun copyThenDelete(source: Doc, toParent: String, name: String): Doc {
+        val tempName = ".$name$DOWNLOAD_SUFFIX"
+        tree.list(toParent).firstOrNull { it.name == tempName }?.let { tree.delete(it.id) }
+        var copy: Doc? = null
+        try {
+            val temp = tree.create(toParent, if (source.isDir) MIME_DIR else MIME_FILE, tempName)
+            copy = temp
+            fill(source, temp)
+            if (!sameContent(source, temp)) throw IOException("Copy of '$name' is not identical")
+            copy = renameExact(temp, name)
+            tree.delete(source.id)
+            return copy
+        } catch (e: Exception) {
+            // Keep the original. If it is gone after all, the copy is the only version.
+            val originalIntact = try {
+                copy != null && sameContent(source, copy)
+            } catch (_: Exception) {
+                false
+            }
+            if (originalIntact || copy?.name == tempName) {
+                try {
+                    copy?.let { tree.delete(it.id) }
+                } catch (_: Exception) {
+                    // A leftover copy; the original is still there.
+                }
+            }
+            throw e
+        }
+    }
+
+    /** Copies the content of [source] into the empty document [target]. */
+    private fun fill(source: Doc, target: Doc) {
+        if (!source.isDir) return tree.write(target.id, tree.read(source.id))
+        for (child in tree.list(source.id)) {
+            val copy = tree.create(target.id, if (child.isDir) MIME_DIR else MIME_FILE, child.name)
+            fill(child, if (copy.name == child.name) copy else renameExact(copy, child.name))
+        }
+    }
+
+    private fun sameContent(a: Doc, b: Doc): Boolean {
+        if (a.isDir != b.isDir) return false
+        if (!a.isDir) return tree.read(a.id).contentEquals(tree.read(b.id))
+        val others = tree.list(b.id).associateBy { it.name }
+        val docs = tree.list(a.id)
+        return docs.size == others.size &&
+            docs.all { doc -> others[doc.name]?.let { sameContent(doc, it) } ?: false }
     }
 
     // ── Recovery ─────────────────────────────────────────────────────────────

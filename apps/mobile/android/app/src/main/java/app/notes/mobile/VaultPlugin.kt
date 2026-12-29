@@ -30,7 +30,7 @@ class VaultPlugin : Plugin() {
         private const val PREF_KEY = "vault_tree_uri"
     }
 
-    /** The open vault (set by pickFolder or setRoot). */
+    /** The open vault (set by setRoot). */
     private var files: VaultFiles? = null
     private var tree: SafDocTree? = null
 
@@ -44,7 +44,10 @@ class VaultPlugin : Plugin() {
 
     // ── Lifecycle ──────────────────────────────────────────────────────────────
 
-    /** Launch the SAF folder picker. Persists the chosen URI on success. */
+    /**
+     * Launch the SAF folder picker. Keeps access to the chosen folder, but the open vault
+     * stays active until [setRoot]: its notes must not be saved into another folder.
+     */
     @PluginMethod
     fun pickFolder(call: PluginCall) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
@@ -70,9 +73,17 @@ class VaultPlugin : Plugin() {
             uri,
             Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         )
-        persistUri(uri)
-        open(uri)
         call.resolve(JSObject().put("uri", uri.toString()))
+    }
+
+    /** Count the notes of a picked folder without opening it as the vault. */
+    @PluginMethod
+    fun inspectFolder(call: PluginCall) = withPath(call, "uri") { uri ->
+        val overview = VaultFiles(SafDocTree(context.contentResolver, Uri.parse(uri))).inspect()
+        JSObject()
+            .put("noteCount", overview.noteCount)
+            .put("isEmpty", overview.isEmpty)
+            .put("complete", overview.complete)
     }
 
     /** Return the saved vault URI (SharedPreferences), or null if none / permission revoked. */
@@ -91,14 +102,16 @@ class VaultPlugin : Plugin() {
     }
 
     /**
-     * Activate a vault URI (previously returned by getSavedFolder) without re-persisting,
-     * and repair what an interrupted save may have left behind.
+     * Activate a vault URI, remember it as the current vault and repair what an
+     * interrupted save may have left behind.
      */
     @PluginMethod
     fun setRoot(call: PluginCall) {
         val uriStr = call.getString("uri") ?: run { call.reject("uri required"); return }
         try {
-            val vault = open(Uri.parse(uriStr))
+            val uri = Uri.parse(uriStr)
+            val vault = open(uri)
+            persistUri(uri)
             val store = EtagStore(context)
             vault.recover(store.loadLegacy())
             store.clearLegacy()
@@ -129,6 +142,14 @@ class VaultPlugin : Plugin() {
     fun renameFile(call: PluginCall) = withPath(call, "from") { from ->
         val to = call.getString("to") ?: throw IllegalArgumentException("to required")
         vault().rename(from, to)
+        null
+    }
+
+    /** Move a file or folder to another folder (see [VaultFiles.move]). */
+    @PluginMethod
+    fun moveFile(call: PluginCall) = withPath(call, "from") { from ->
+        val to = call.getString("to") ?: throw IllegalArgumentException("to required")
+        vault().move(from, to)
         null
     }
 

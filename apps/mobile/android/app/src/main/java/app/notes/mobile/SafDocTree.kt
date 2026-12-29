@@ -70,6 +70,9 @@ class SafDocTree(private val resolver: ContentResolver, private val treeUri: Uri
     override fun rename(id: String, name: String): Doc =
         describe(DocumentsContract.renameDocument(resolver, uriOf(id), name))
 
+    override fun move(id: String, fromParentId: String, toParentId: String): Doc =
+        describe(DocumentsContract.moveDocument(resolver, uriOf(id), uriOf(fromParentId), uriOf(toParentId)))
+
     override fun delete(id: String) {
         if (!DocumentsContract.deleteDocument(resolver, uriOf(id))) throw IOException("Delete failed")
     }

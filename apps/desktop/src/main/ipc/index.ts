@@ -29,6 +29,13 @@ export function registerIpcHandlers() {
     return notes;
   });
 
+  ipcMain.handle(IPC.VAULT_INSPECT, async (_event, vaultPath: string) => {
+    const recent = await settings.getRecentVaults();
+    // Opened before, so the user has already agreed.
+    if (recent.some((v) => v.path === vaultPath)) return null;
+    return vault.inspectVault(vaultPath);
+  });
+
   ipcMain.handle(IPC.VAULT_GET_RECENT, async () => {
     return settings.getRecentVaults();
   });
@@ -45,8 +52,12 @@ export function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle(IPC.FILE_CREATE, async (_event, title: string) => {
-    return vault.createFile(title);
+  ipcMain.handle(IPC.FILE_CREATE, async (_event, title: string, dir?: string) => {
+    return vault.createFile(title, dir);
+  });
+
+  ipcMain.handle(IPC.FILE_MOVE, async (_event, relativePath: string, targetDir: string) => {
+    return vault.moveFile(relativePath, targetDir);
   });
 
   ipcMain.handle(IPC.FILE_RENAME, async (_event, relativePath: string, newTitle: string) => {
@@ -55,6 +66,15 @@ export function registerIpcHandlers() {
 
   ipcMain.handle(IPC.FILE_DELETE, async (_event, relativePath: string) => {
     await vault.deleteFile(relativePath);
+  });
+
+  // ─── Folders ─────────────────────────────────────────────────────────────
+  ipcMain.handle(IPC.FOLDER_CREATE, async (_event, parent: string, name: string) => {
+    return vault.createFolder(parent, name);
+  });
+
+  ipcMain.handle(IPC.FOLDER_LIST, async () => {
+    return vault.listFolders();
   });
 
   // ─── Frontmatter patch ───────────────────────────────────────────────────
