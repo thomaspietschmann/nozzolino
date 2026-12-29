@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useStore } from '../store.js';
 import { getAllTags } from '@notes-app/search';
+import { SEARCH_DEBOUNCE_MS } from '@notes-app/common';
 import { insertTableInActiveEditor } from '../activeEditor.js';
+import { TagResultRow, tagEntriesFor } from './TagResults.js';
 
 export function CommandPalette() {
   const {
@@ -22,6 +24,7 @@ export function CommandPalette() {
     exportVault,
     toggleFrontmatterPanel,
     toggleHelp,
+    toggleGraph,
   } = useStore();
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -30,7 +33,7 @@ export function CommandPalette() {
 
   // Debounce the search query
   useEffect(() => {
-    const t = setTimeout(() => setDebounced(searchQuery), 200);
+    const t = setTimeout(() => setDebounced(searchQuery), SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(t);
   }, [searchQuery]);
 
@@ -55,14 +58,25 @@ export function CommandPalette() {
 
   const allTags = getAllTags(notes);
 
-  // Build result list: search hits when query present, tag-filtered when not
-  const noteResults =
-    debounced.trim()
-      ? runSearch(debounced)
-      : getTagFilteredNotes()
-          .sort((a, b) => b.modified.getTime() - a.modified.getTime())
-          .slice(0, 12)
-          .map((n) => ({ noteId: n.id, title: n.title, snippet: { before: '', match: '', after: '' }, score: 0 }));
+  // Build result list: search and tag hits when a query is present, tag-filtered notes otherwise
+  const resultsFor = (query: string) => {
+    let noteResults;
+    if (query.trim()) {
+      noteResults = runSearch(query);
+    } else {
+      const filtered = getTagFilteredNotes().sort((a, b) => b.modified.getTime() - a.modified.getTime());
+      // Without a tag filter this is only a list of recent notes.
+      noteResults = (selectedTags.length > 0 ? filtered : filtered.slice(0, 12))
+        .map((n) => ({ noteId: n.id, title: n.title, snippet: { before: '', match: '', after: '' }, score: 0 }));
+    }
+    const tags = tagEntriesFor(getTagFilteredNotes(), query);
+    // Tag hits lead only when the query names a tag, so Enter still opens title hits otherwise.
+    const tagStart = tags.exact ? 0 : noteResults.length;
+    const noteStart = tags.exact ? tags.entries.length : 0;
+    return { noteResults, tagEntries: tags.entries, tagStart, noteStart };
+  };
+  const { noteResults, tagEntries, tagStart, noteStart } = resultsFor(debounced);
+  const resultCount = noteResults.length + tagEntries.length;
 
   // Vault-wide actions always shown below results
   const actions: { label: string; icon: string; run: () => void }[] = [
@@ -71,7 +85,7 @@ export function CommandPalette() {
       icon: '＋',
       run: () => {
         close();
-        const title = debounced.trim() || 'Untitled';
+        const title = searchQuery.trim() || 'Untitled';
         void createNote(title);
       },
     },
@@ -87,6 +101,14 @@ export function CommandPalette() {
           },
         ]
       : []),
+    {
+      label: graphOpen ? 'Close graph view' : 'Open graph view',
+      icon: '⬡',
+      run: () => {
+        close();
+        void toggleGraph();
+      },
+    },
     {
       label: 'Toggle metadata panel',
       icon: '≡',
@@ -113,14 +135,32 @@ export function CommandPalette() {
     },
   ];
 
-  const totalItems = noteResults.length + actions.length;
+  const totalItems = resultCount + actions.length;
 
-  const navigate = (id: string) => {
+  const navigate = (id: string, match?: string) => {
     close();
     // Scroll to the text that actually matched; a multi-word query may not occur verbatim.
-    const match = noteResults.find((r) => r.noteId === id)?.snippet.match;
-    setPendingScrollTerm(match || debounced.trim() || null);
+    setPendingScrollTerm(match || null);
     void selectNote(id);
+  };
+
+  const openHit = (hit: (typeof noteResults)[number], query = debounced) =>
+    navigate(hit.noteId, hit.snippet.match || query.trim());
+
+  const runTagEntry = (entry: (typeof tagEntries)[number]) => {
+    if (entry.note) return navigate(entry.note.id);
+    // A tag row narrows the list to all notes carrying the tag.
+    if (!selectedTags.includes(entry.tag)) toggleSelectedTag(entry.tag);
+    setSearchQuery('');
+    setDebounced('');
+  };
+
+  const runItem = (index: number, results: ReturnType<typeof resultsFor>, query: string) => {
+    const hit = results.noteResults[index - results.noteStart];
+    const tagEntry = results.tagEntries[index - results.tagStart];
+    if (hit) openHit(hit, query);
+    else if (tagEntry) runTagEntry(tagEntry);
+    else actions[index - results.noteResults.length - results.tagEntries.length]?.run();
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
@@ -132,12 +172,12 @@ export function CommandPalette() {
       setSelectedIndex((i) => (i - 1 + totalItems) % totalItems);
     } else if (e.key === 'Enter') {
       e.preventDefault();
-      if (selectedIndex < noteResults.length) {
-        const r = noteResults[selectedIndex];
-        if (r) navigate(r.noteId);
+      // Enter within the debounce delay acts on what was typed, not on the old list.
+      if (searchQuery !== debounced) {
+        setDebounced(searchQuery);
+        runItem(0, resultsFor(searchQuery), searchQuery);
       } else {
-        const action = actions[selectedIndex - noteResults.length];
-        action?.run();
+        runItem(selectedIndex, { noteResults, tagEntries, tagStart, noteStart }, debounced);
       }
     } else if (e.key === 'Escape') {
       close();
@@ -199,43 +239,62 @@ export function CommandPalette() {
 
         {/* Results */}
         <div className="overflow-y-auto max-h-80">
-          {noteResults.length === 0 && debounced.trim() && (
+          {resultCount === 0 && debounced.trim() && (
             <p className="px-4 py-6 text-center text-zinc-400 dark:text-zinc-500 text-sm">No notes found for "{debounced}"</p>
           )}
 
-          {noteResults.map((result, i) => {
-            const note = notes.find((n) => n.id === result.noteId);
-            return (
-              <button
-                key={result.noteId}
-                className={`w-full text-left px-4 py-2.5 flex flex-col gap-0.5 transition-colors ${
-                  i === selectedIndex ? 'bg-zinc-100 dark:bg-zinc-800' : 'hover:bg-zinc-100/50 dark:hover:bg-zinc-800/50'
-                }`}
-                onMouseDown={() => navigate(result.noteId)}
-                onMouseEnter={() => setSelectedIndex(i)}
-              >
-                <div className="flex items-center gap-2">
-                  {note?.emoji && <span className="shrink-0">{note.emoji}</span>}
-                  <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{result.title}</span>
-                  {note && note.tags.length > 0 && (
-                    <span className="text-xs text-zinc-400 dark:text-zinc-600 ml-auto shrink-0">{note.tags.join(', ')}</span>
-                  )}
-                </div>
-                {(result.snippet.before || result.snippet.match) && (
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate pl-0">
-                    {result.snippet.before}
-                    {result.snippet.match && <mark>{result.snippet.match}</mark>}
-                    {result.snippet.after}
-                  </p>
-                )}
-              </button>
-            );
-          })}
+          {/* Full-text hits and tag hits stay apart; an exact tag name puts the tags first. */}
+          <div className="flex flex-col">
+              {noteResults.map((result, i) => {
+                const note = notes.find((n) => n.id === result.noteId);
+                const idx = noteStart + i;
+                return (
+                  <button
+                    key={result.noteId}
+                    className={`w-full text-left px-4 py-2.5 flex flex-col gap-0.5 transition-colors ${
+                      idx === selectedIndex ? 'bg-zinc-100 dark:bg-zinc-800' : 'hover:bg-zinc-100/50 dark:hover:bg-zinc-800/50'
+                    }`}
+                    onMouseDown={() => openHit(result)}
+                    onMouseEnter={() => setSelectedIndex(idx)}
+                  >
+                    <div className="flex items-center gap-2">
+                      {note?.emoji && <span className="shrink-0">{note.emoji}</span>}
+                      <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">{result.title}</span>
+                      {note && note.tags.length > 0 && (
+                        <span className="text-xs text-zinc-400 dark:text-zinc-600 ml-auto shrink-0">{note.tags.join(', ')}</span>
+                      )}
+                    </div>
+                    {(result.snippet.before || result.snippet.match) && (
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate pl-0">
+                        {result.snippet.before}
+                        {result.snippet.match && <mark>{result.snippet.match}</mark>}
+                        {result.snippet.after}
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
+
+            {tagEntries.length > 0 && (
+              <div data-testid="tag-results" className={tagStart === 0 ? 'order-first' : ''}>
+                <p className="px-4 pt-2 pb-1 text-xs uppercase tracking-wider text-zinc-400 dark:text-zinc-500">Tags</p>
+                {tagEntries.map((entry, i) => (
+                  <TagResultRow
+                    key={entry.key}
+                    entry={entry}
+                    selected={tagStart + i === selectedIndex}
+                    onRun={() => runTagEntry(entry)}
+                    onHover={() => setSelectedIndex(tagStart + i)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
 
           {/* Divider + vault-wide actions */}
-          {noteResults.length > 0 && <div className="border-t border-zinc-200 dark:border-zinc-800 my-1" />}
+          {resultCount > 0 && <div className="border-t border-zinc-200 dark:border-zinc-800 my-1" />}
           {actions.map((action, i) => {
-            const idx = noteResults.length + i;
+            const idx = resultCount + i;
             return (
               <button
                 key={action.label}
