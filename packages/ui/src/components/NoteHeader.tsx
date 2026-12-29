@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useStore, errorMessage } from '../store.js';
 import { insertTableInActiveEditor } from '../activeEditor.js';
+import { AddRelationshipButton } from './AddRelationshipDialog.js';
 
 interface NoteHeaderProps {
   noteId: string;
@@ -45,7 +46,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
   if (!note) return null;
 
   return (
-    <div className="flex items-center gap-2 px-12 pt-8 pb-2 border-b border-zinc-200 dark:border-zinc-800">
+    <div className="flex items-center gap-2 px-4 md:px-8 pt-3 pb-1.5 border-b border-zinc-200 dark:border-zinc-800">
       {note.emoji && <span className="text-2xl">{note.emoji}</span>}
       {editing ? (
         <input
@@ -78,6 +79,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
       {isDirty && (
         <span className="text-xs text-zinc-400 dark:text-zinc-500 shrink-0">unsaved</span>
       )}
+      {!graphOpen && <AddRelationshipButton />}
       {!graphOpen && (
         <button
           title="Insert table"

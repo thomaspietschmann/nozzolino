@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useStore } from '../store.js';
 import { getAllTags } from '@notes-app/search';
 import { insertTableInActiveEditor } from '../activeEditor.js';
+import { openRelationshipDialog } from './AddRelationshipDialog.js';
 
 export function CommandPalette() {
   const {
@@ -77,6 +78,14 @@ export function CommandPalette() {
     },
     ...(activeNoteId && !graphOpen
       ? [
+          {
+            label: 'Add relationship…',
+            icon: '⇄',
+            run: () => {
+              close();
+              openRelationshipDialog();
+            },
+          },
           {
             label: 'Insert table',
             icon: '▦',

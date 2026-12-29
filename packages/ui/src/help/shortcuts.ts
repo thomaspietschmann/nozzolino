@@ -90,9 +90,12 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
   {
     title: 'Navigation & Wikilinks',
     rows: [
-      { keys: ['[['], description: 'Open wikilink autocomplete' },
+      { keys: ['[['], description: 'Link a note, with suggestions' },
+      { keys: ['||'], description: 'Add a relationship type, inside or right behind a link' },
+      { keys: ['⇄ button'], description: 'Add a relationship at the cursor (also in the palette)' },
+      { keys: [`${MOD}+↵`], description: 'Create the missing note of the link in front of the cursor' },
       { keys: ['↑ ↓'], description: 'Navigate results in palette / autocomplete' },
-      { keys: ['↵'], description: 'Confirm selection / open note' },
+      { keys: ['↵', 'Tab'], description: 'Confirm selection / open note' },
       { keys: ['Esc'], description: 'Close palette / autocomplete / overlay' },
     ],
   },

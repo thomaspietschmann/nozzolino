@@ -6,6 +6,7 @@ import { NoteHeader } from './NoteHeader.js';
 import { NoteEditor } from './NoteEditor.js';
 import { FrontmatterPanel } from './FrontmatterPanel.js';
 import { GraphView } from './GraphView.js';
+import { AddRelationshipDialog } from './AddRelationshipDialog.js';
 import { WikilinkPeek } from './WikilinkPeek.js';
 import { CommandPalette } from './CommandPalette.js';
 import { ConflictBanner } from './ConflictBanner.js';
@@ -120,6 +121,7 @@ export function AppShell() {
     <div className="flex h-screen bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 overflow-hidden">
       <WikilinkPeek />
       <CommandPalette />
+      <AddRelationshipDialog />
       <HelpOverlay />
       {activeConflict && <ConflictResolver />}
 
