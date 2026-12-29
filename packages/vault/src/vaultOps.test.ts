@@ -10,6 +10,7 @@ import {
   updateFrontmatter,
   deleteNote,
   saveImage,
+  readImage,
   type VaultOpsContext,
 } from './vaultOps.js';
 
@@ -158,10 +159,76 @@ describe('saveImage', () => {
     expect(bins.get(relPath)).toBe('abc123');
   });
 
-  it('respects subdirectory of the active note', async () => {
+  it('returns a link relative to the note and encoded for Markdown', async () => {
     const fs = new MemoryVaultFS();
     const ctx = await makeCtx(fs);
-    const relPath = await saveImage(ctx, 'data', 'jpg', 'projects/meeting.md');
-    expect(relPath.startsWith('projects/meeting/')).toBe(true);
+    const link = await saveImage(ctx, 'data', 'jpg', 'projects/My meeting.md');
+    expect(link).toMatch(/^My%20meeting\/[^/]+\.jpg$/);
+    const [stored] = [...fs.getBinaryFiles().keys()];
+    expect(stored).toBe(`projects/${decodeURIComponent(link)}`);
+    expect(await readImage(ctx, 'projects/My meeting.md', link)).toEqual({
+      base64: 'data',
+      mime: 'image/jpeg',
+    });
+  });
+});
+
+describe('readImage', () => {
+  it('falls back to the vault-relative links of earlier versions', async () => {
+    const fs = new MemoryVaultFS();
+    await fs.writeBinaryFile('sub/Note/1.png', 'data');
+    const ctx = await makeCtx(fs);
+    expect(await readImage(ctx, 'sub/Note.md', 'sub/Note/1.png')).toEqual({
+      base64: 'data',
+      mime: 'image/png',
+    });
+  });
+
+  it('reads nothing but images, and nothing outside the vault', async () => {
+    const fs = new MemoryVaultFS();
+    const read: string[] = [];
+    fs.readBinaryFile = async (path) => {
+      read.push(path);
+      return 'data';
+    };
+    const ctx = await makeCtx(fs);
+    for (const src of ['../x.png', '%2e%2e/x.png', '/etc/x.png', 'file:///x.png', 'secret.txt']) {
+      expect(await readImage(ctx, 'Note.md', src)).toBeNull();
+    }
+    expect(read).toEqual([]);
+  });
+});
+
+describe('renameNote with attachments', () => {
+  const note = (id: string, body: string) => `---\nid: ${id}\ntags: []\n---\n${body}`;
+
+  it('moves the attachment folder and rewrites links into it', async () => {
+    const fs = new MemoryVaultFS();
+    fs.seed('sub/Old name.md', note('a', '![](Old%20name/1.png) ![](<Old name/2.png>) [x](other.pdf)\n'));
+    fs.seed('Index.md', note('b', '![](sub/Old%20name/1.png)\n'));
+    await fs.writeBinaryFile('sub/Old name/1.png', 'one');
+    await fs.writeBinaryFile('sub/Old name/2.png', 'two');
+    const ctx = await makeCtx(fs);
+
+    const { renamed, propagated } = await renameNote(ctx, 'sub/Old name.md', 'New (1)');
+
+    expect([...fs.getBinaryFiles().keys()].sort()).toEqual(['sub/New (1)/1.png', 'sub/New (1)/2.png']);
+    expect(renamed.bodyText).toBe('![](New%20%281%29/1.png) ![](New%20%281%29/2.png) [x](other.pdf)\n');
+    expect(propagated.map((n) => n.bodyText)).toEqual(['![](sub/New%20%281%29/1.png)\n']);
+  });
+
+  it('leaves the folder alone when it contains notes or the new name is taken', async () => {
+    const fs = new MemoryVaultFS();
+    fs.seed('A.md', note('a', '![](A/1.png)\n'));
+    fs.seed('A/Child.md', note('c', 'x\n'));
+    fs.seed('B.md', note('b', '![](B/1.png)\n'));
+    await fs.writeBinaryFile('A/1.png', 'one');
+    await fs.writeBinaryFile('B/1.png', 'two');
+    await fs.writeBinaryFile('C/1.png', 'three');
+    const ctx = await makeCtx(fs);
+
+    expect((await renameNote(ctx, 'A.md', 'D')).renamed.bodyText).toBe('![](A/1.png)\n');
+    expect((await renameNote(ctx, 'B.md', 'C')).renamed.bodyText).toBe('![](B/1.png)\n');
+    expect(fs.getBinaryFiles().get('C/1.png')).toBe('three');
   });
 });
