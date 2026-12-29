@@ -13,11 +13,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@notes-app/common": "workspace:*",
-    "lunr": "^2.3.9"
+    "@notes-app/common": "workspace:*"
   },
   "devDependencies": {
-    "@types/lunr": "^2.3.7",
     "@types/node": "^22.0.0"
   }
 }

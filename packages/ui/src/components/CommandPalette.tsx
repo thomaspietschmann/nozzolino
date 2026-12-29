@@ -59,7 +59,7 @@ export function CommandPalette() {
       : getTagFilteredNotes()
           .sort((a, b) => b.modified.getTime() - a.modified.getTime())
           .slice(0, 12)
-          .map((n) => ({ noteId: n.id, title: n.title, snippet: '', score: 0 }));
+          .map((n) => ({ noteId: n.id, title: n.title, snippet: { before: '', match: '', after: '' }, score: 0 }));
 
   // Vault-wide actions always shown below results
   const actions: { label: string; icon: string; run: () => void }[] = [
@@ -102,7 +102,9 @@ export function CommandPalette() {
 
   const navigate = (id: string) => {
     close();
-    setPendingScrollTerm(debounced.trim() || null);
+    // Scroll to the text that actually matched; a multi-word query may not occur verbatim.
+    const match = noteResults.find((r) => r.noteId === id)?.snippet.match;
+    setPendingScrollTerm(match || debounced.trim() || null);
     void selectNote(id);
   };
 
@@ -204,14 +206,12 @@ export function CommandPalette() {
                     <span className="text-xs text-zinc-400 dark:text-zinc-600 ml-auto shrink-0">{note.tags.join(', ')}</span>
                   )}
                 </div>
-                {result.snippet && (
-                  <p
-                    className="text-xs text-zinc-500 dark:text-zinc-400 truncate pl-0"
-                    // snippet already has <mark> tags; we sanitize by only allowing <mark>
-                    dangerouslySetInnerHTML={{
-                      __html: result.snippet.replace(/<(?!\/?(mark)[ >])[^>]+>/g, ''),
-                    }}
-                  />
+                {(result.snippet.before || result.snippet.match) && (
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate pl-0">
+                    {result.snippet.before}
+                    {result.snippet.match && <mark>{result.snippet.match}</mark>}
+                    {result.snippet.after}
+                  </p>
                 )}
               </button>
             );

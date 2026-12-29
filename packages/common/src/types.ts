@@ -93,11 +93,18 @@ export interface SyncSettings {
 }
 
 /** A single result returned by the search package. */
+/** Plain-text excerpt split around the matched text (`match` is empty without a body hit). */
+export interface SearchSnippet {
+  before: string;
+  match: string;
+  after: string;
+}
+
 export interface SearchResult {
   noteId: string;
   title: string;
   /** ~150-character excerpt of body text around the first match. */
-  snippet: string;
-  /** Lunr relevance score. */
+  snippet: SearchSnippet;
+  /** Relevance rank, higher is better. */
   score: number;
 }

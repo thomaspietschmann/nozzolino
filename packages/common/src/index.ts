@@ -7,6 +7,7 @@ export type {
   VaultConfig,
   SyncSettings,
   SearchResult,
+  SearchSnippet,
 } from './types.js';
 
 export {
