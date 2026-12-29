@@ -49,6 +49,20 @@ describe('import into a vault with existing files', () => {
     expect(await vaultFS.exists('files/a 2.png')).toBe(true);
   });
 
+  it('treats names as equal that the file system does (ß and ss, case, Unicode form)', async () => {
+    const vaultFS = new MemoryVaultFS();
+    vaultFS.seed('Strasse.md', 'mine');
+    await vaultFS.writeBinaryFile('files/Maße.png', 'b2xk');
+    const { summary } = await prepareImport(
+      new MemoryImportSource({ 'a.md': '# Straße\n\n![](files/MASSE.png)\n', 'files/MASSE.png': 'x' }),
+      { vaultFS }
+    );
+    expect(summary.renamed).toEqual([
+      { from: 'Straße.md', to: 'Straße 2.md' },
+      { from: 'files/MASSE.png', to: 'files/MASSE 2.png' },
+    ]);
+  });
+
   it('skips an identical attachment and reports it', async () => {
     const vaultFS = new MemoryVaultFS();
     await vaultFS.writeBinaryFile('files/a.png', Buffer.from('new image').toString('base64'));

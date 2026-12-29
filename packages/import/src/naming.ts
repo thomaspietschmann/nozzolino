@@ -11,11 +11,6 @@ export function safeDecode(text: string): string {
   }
 }
 
-/** Comparison key: treat names differing only in case or Unicode form as the same file. */
-export function pathKey(path: string): string {
-  return path.normalize('NFC').toLowerCase();
-}
-
 /** Note filename (without `.md`) for a title; also the target of wikilinks to it. */
 export function sanitizeStem(title: string): string {
   const stem = title
@@ -23,13 +18,6 @@ export function sanitizeStem(title: string): string {
     .replace(/^\.+/, '')
     .trim();
   return stem || 'Untitled';
-}
-
-/** Return `stem + ext`, or the first `stem N + ext` that `isTaken` rejects no more. */
-export function freeName(stem: string, ext: string, isTaken: (name: string) => boolean): string {
-  let name = `${stem}${ext}`;
-  for (let n = 2; isTaken(name); n++) name = `${stem} ${n}${ext}`;
-  return name;
 }
 
 /** Collapse `.` and `..` segments. Returns null if the path leaves its root. */

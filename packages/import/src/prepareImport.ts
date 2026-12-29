@@ -1,4 +1,5 @@
-import { posixBasename, posixDirname, posixJoin } from '@notes-app/common';
+import { bytesToBase64, posixBasename, posixDirname, posixJoin } from '@notes-app/common';
+import { foldFileName } from '@notes-app/vault';
 import type { VaultFS } from '@notes-app/vault';
 import type { ImportSource } from './ImportSource.js';
 import type {
@@ -14,7 +15,6 @@ import {
   encodeLinkDestination,
   listVaultPaths,
   normalizeRelative,
-  pathKey,
   safeDecode,
 } from './naming.js';
 
@@ -42,12 +42,8 @@ export async function prepareImport(
   const planned = await planAttachments(source, objects, existing, vaultFS);
 
   // Wikilinks resolve by title across folders, so every existing note name is taken.
-  const takenStems = new Set(
-    existing
-      .filter((p) => p.toLowerCase().endsWith('.md'))
-      .map((p) => pathKey(posixBasename(p).slice(0, -3)))
-  );
-  const { notes, summary } = mapObjects(planned.objects, takenStems);
+  const takenNames = new Set(existing.map((p) => foldFileName(posixBasename(p))));
+  const { notes, summary } = mapObjects(planned.objects, takenNames);
 
   return {
     notes,
@@ -70,7 +66,7 @@ async function planAttachments(
   vaultFS: VaultFS | undefined
 ) {
   const sourceFiles = new Map(source.list().map((p) => [p.normalize('NFC'), p]));
-  const existingByKey = new Map(existing.map((p) => [pathKey(p), p]));
+  const existingByKey = new Map(existing.map((p) => [foldFileName(p), p]));
   const allocated = new Set<string>();
   const targets = new Map<string, string>(); // source file + wanted path → vault path
 
@@ -96,13 +92,13 @@ async function planAttachments(
 
     for (let n = 1; ; n++) {
       const candidate = posixJoin(dir === '.' ? '' : dir, `${stem}${n > 1 ? ` ${n}` : ''}${ext}`);
-      const present = existingByKey.get(pathKey(candidate));
+      const present = existingByKey.get(foldFileName(candidate));
       if (present !== undefined && (await isSameFile(present, base64))) {
         skipped.push(present);
         return present;
       }
-      if (present === undefined && !allocated.has(pathKey(candidate))) {
-        allocated.add(pathKey(candidate));
+      if (present === undefined && !allocated.has(foldFileName(candidate))) {
+        allocated.add(foldFileName(candidate));
         attachments.push({ vaultPath: candidate, base64 });
         if (candidate !== wanted) renamed.push({ from: wanted, to: candidate });
         return candidate;
@@ -130,7 +126,7 @@ async function planAttachments(
       const key = `${found}\0${wanted}`;
       let target = targets.get(key);
       if (target === undefined) {
-        const base64 = Buffer.from(await source.readBinary(found)).toString('base64');
+        const base64 = bytesToBase64(await source.readBinary(found));
         target = await allocate(wanted, base64);
         targets.set(key, target);
       }

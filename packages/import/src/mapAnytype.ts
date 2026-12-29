@@ -1,7 +1,8 @@
 import { serializeFrontmatter, posixBasename } from '@notes-app/common';
 import type { Frontmatter } from '@notes-app/common';
 import type { AnytypeObject, PreparedNote, ImportSummary } from './model.js';
-import { freeName, pathKey, safeDecode, sanitizeStem } from './naming.js';
+import { foldFileName, pickFreeTitle } from '@notes-app/vault';
+import { safeDecode, sanitizeStem } from './naming.js';
 
 /** Relation keys that contribute to the note's `tags` field. */
 const TAG_KEY_RE = /^tags?$/i;
@@ -23,22 +24,22 @@ function isTagRelation(key: string): boolean {
  * 4. Replace markdown links with wikilinks where resolvable.
  * 5. Build and serialize frontmatter.
  *
- * @param takenStems - `pathKey`s of note names that are already in use.
+ * @param takenNames - File names (`X.md`) already in use, passed through `foldFileName`.
  */
 export function mapObjects(
   objects: AnytypeObject[],
-  takenStems: ReadonlySet<string> = new Set()
+  takenNames: ReadonlySet<string> = new Set()
 ): {
   notes: PreparedNote[];
   summary: ImportSummary;
 } {
   // ── Step 1: allocate filenames ────────────────────────────────────────────
-  const taken = new Set(takenStems);
+  const taken = new Set(takenNames);
   const renamed: ImportSummary['renamed'] = [];
   const finalTitles = objects.map((o) => {
     const wanted = sanitizeStem(o.title);
-    const stem = freeName(wanted, '', (name) => taken.has(pathKey(name)));
-    taken.add(pathKey(stem));
+    const stem = pickFreeTitle(wanted, taken);
+    taken.add(foldFileName(`${stem}.md`));
     if (stem !== wanted) renamed.push({ from: `${wanted}.md`, to: `${stem}.md` });
     return stem;
   });
