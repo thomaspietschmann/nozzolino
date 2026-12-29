@@ -107,3 +107,9 @@ To run the app: `pnpm --filter @notes-app/desktop dev` — opens an Electron win
 Select a folder containing Markdown files (or an empty folder) to start editing.
 
 Notes are saved as plain `.md` files. No database, no lock-in.
+
+---
+
+## License
+
+[MIT](LICENSE) — use, change and share it freely.

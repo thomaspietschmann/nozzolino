@@ -1,6 +1,7 @@
 {
   "name": "@notes-app/mobile-e2e",
   "version": "0.0.0",
+  "license": "MIT",
   "private": true,
   "description": "Appium / WebdriverIO end-to-end tests for the Notes Android app",
   "scripts": {
