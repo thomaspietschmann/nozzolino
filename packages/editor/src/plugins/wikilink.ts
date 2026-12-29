@@ -1,9 +1,9 @@
-import { Node as PmNode, Schema } from 'prosemirror-model';
+import type { Node as PmNode } from 'prosemirror-model';
 import { Plugin, PluginKey } from 'prosemirror-state';
 import { Decoration, DecorationSet } from 'prosemirror-view';
 import type { EditorView } from 'prosemirror-view';
-import type { EditorState, Transaction } from 'prosemirror-state';
-import { WIKILINK_REGEX } from '@notes-app/common';
+import type { EditorState } from 'prosemirror-state';
+import { placePopup } from './popup.js';
 
 // ─── Schema extension ────────────────────────────────────────────────────────
 
@@ -49,367 +49,6 @@ export function wikilinkNodeSpec() {
   };
 }
 
-// ─── Autocomplete plugin ─────────────────────────────────────────────────────
-
-export interface WikilinkSuggestion {
-  title: string;
-  emoji: string | null;
-}
-
-export type GetSuggestions = (query: string) => WikilinkSuggestion[];
-export type GetTypeSuggestions = (query: string) => string[];
-
-/** Two distinct phases of the autocomplete flow. */
-type AutocompleteMode = 'title' | 'type';
-
-interface AutocompleteState {
-  active: boolean;
-  mode: AutocompleteMode;
-  /** For title mode: the partial title text; for type mode: the partial rel type. */
-  query: string;
-  /** Partial title accumulated before '||' (only set when mode === 'type'). */
-  titleSoFar: string;
-  triggerPos: number;
-  selectedIndex: number;
-}
-
-/** One character per leaf node, so that text offsets equal document offsets. */
-const LEAF = '\ufffc';
-
-const autocompleteKey = new PluginKey<AutocompleteState>('wikilinkAutocomplete');
-
-const INACTIVE_AC: AutocompleteState = {
-  active: false,
-  mode: 'title',
-  query: '',
-  titleSoFar: '',
-  triggerPos: -1,
-  selectedIndex: 0,
-};
-
-function getAutocompleteState(state: EditorState): AutocompleteState {
-  return autocompleteKey.getState(state) ?? INACTIVE_AC;
-}
-
-export function buildWikilinkPlugin(
-  getSuggestions: GetSuggestions,
-  schema: Schema,
-  onCreateNote?: (title: string) => void,
-  getTypeSuggestions?: GetTypeSuggestions
-): Plugin<AutocompleteState> {
-  return new Plugin<AutocompleteState>({
-    key: autocompleteKey,
-
-    state: {
-      init(): AutocompleteState {
-        return INACTIVE_AC;
-      },
-      apply(tr: Transaction, prev: AutocompleteState): AutocompleteState {
-        const meta = tr.getMeta(autocompleteKey) as AutocompleteState | undefined;
-        if (meta !== undefined) return meta;
-        // Re-derive state from text when selection moves (e.g. arrow keys).
-        if (prev.active && tr.selectionSet) {
-          const { $from } = tr.selection;
-          const text = $from.parent.textBetween(0, $from.parentOffset, '\n', LEAF);
-
-          // Check for type mode: [[Title||partialType
-          const typeMatch = /\[\[([^\]|]+)\|\|([^\]]*)$/.exec(text);
-          if (typeMatch) {
-            return {
-              ...prev,
-              mode: 'type',
-              query: typeMatch[2] ?? '',
-              titleSoFar: typeMatch[1] ?? '',
-              selectedIndex: 0,
-            };
-          }
-          // Check for title mode: [[partialTitle
-          const titleMatch = /\[\[([^\]|]*)$/.exec(text);
-          if (!titleMatch) return INACTIVE_AC;
-          return { ...prev, mode: 'title', query: titleMatch[1] ?? '', selectedIndex: 0 };
-        }
-        return prev;
-      },
-    },
-
-    props: {
-      handleTextInput(view: EditorView, _from: number, _to: number, text: string): boolean {
-        const state = view.state;
-        const { $from } = state.selection;
-        const textBefore = $from.parent.textBetween(0, $from.parentOffset, '\n', LEAF) + text;
-        const current = getAutocompleteState(state);
-
-        // Detect switch to type mode: active title autocomplete + user typed '|'
-        if (current.active && current.mode === 'title' && textBefore.match(/\[\[([^\]|]+)\|$/)) {
-          // Wait for the second '|' before switching (typed text so far ends with one '|')
-          return false;
-        }
-        if (current.active && current.mode === 'title' && textBefore.match(/\[\[([^\]|]+)\|\|$/)) {
-          const titleMatch = /\[\[([^\]|]+)\|\|$/.exec(textBefore);
-          const tr = state.tr.setMeta(autocompleteKey, {
-            ...current,
-            active: true,
-            mode: 'type',
-            query: '',
-            titleSoFar: titleMatch?.[1]?.trim() ?? current.query,
-            selectedIndex: 0,
-          });
-          view.dispatch(tr);
-          return false;
-        }
-
-        // While in type mode, keep updating the query
-        if (current.active && current.mode === 'type') {
-          const typeMatch = /\[\[([^\]|]+)\|\|([^\]]*)$/.exec(textBefore);
-          if (typeMatch) {
-            const tr = state.tr.setMeta(autocompleteKey, {
-              ...current,
-              query: typeMatch[2] ?? '',
-              selectedIndex: 0,
-            });
-            view.dispatch(tr);
-          } else {
-            view.dispatch(state.tr.setMeta(autocompleteKey, INACTIVE_AC));
-          }
-          return false;
-        }
-
-        // Detect opening [[
-        const triggerMatch = /\[\[([^\]|]*)$/.exec(textBefore);
-        if (triggerMatch) {
-          const query = triggerMatch[1] ?? '';
-          const tr = state.tr.setMeta(autocompleteKey, {
-            active: true,
-            mode: 'title',
-            query,
-            titleSoFar: '',
-            triggerPos: $from.pos - query.length,
-            selectedIndex: 0,
-          });
-          view.dispatch(tr);
-          return false; // let PM handle the actual text insert
-        }
-
-        // Deactivate on ]]
-        if (text === ']') {
-          const current = getAutocompleteState(state);
-          if (current.active) {
-            // Check if we just closed the wikilink
-            const before = $from.parent.textBetween(0, $from.parentOffset, '\n', LEAF);
-            if (before.endsWith(']')) {
-              // Both closing brackets typed — parse and replace with node.
-              // Return true to consume this ']' so ProseMirror does not append
-              // a stray bracket after the wikilink node.
-              const fullText = before + ']';
-              const match = WIKILINK_REGEX.exec(fullText.slice(fullText.lastIndexOf('[[')));
-              if (match) {
-                const title = match[1]?.trim() ?? '';
-                const rel = match[2]?.trim() ?? null;
-                if (title) {
-                  insertWikilinkNode(view, title, rel, schema, current.triggerPos);
-                  return true;
-                }
-              }
-            }
-          }
-        }
-        return false;
-      },
-
-      handleKeyDown(view: EditorView, event: KeyboardEvent): boolean {
-        const ac = getAutocompleteState(view.state);
-        if (!ac.active) return false;
-
-        const suggestions =
-          ac.mode === 'type'
-            ? (getTypeSuggestions?.(ac.query) ?? [])
-            : getSuggestions(ac.query).map((s) => s.title);
-        if (suggestions.length === 0) return false;
-
-        if (event.key === 'ArrowDown') {
-          view.dispatch(
-            view.state.tr.setMeta(autocompleteKey, {
-              ...ac,
-              selectedIndex: (ac.selectedIndex + 1) % suggestions.length,
-            })
-          );
-          return true;
-        }
-        if (event.key === 'ArrowUp') {
-          view.dispatch(
-            view.state.tr.setMeta(autocompleteKey, {
-              ...ac,
-              selectedIndex: (ac.selectedIndex - 1 + suggestions.length) % suggestions.length,
-            })
-          );
-          return true;
-        }
-        if (event.key === 'Enter' || event.key === 'Tab') {
-          const chosen = suggestions[ac.selectedIndex];
-          if (chosen) {
-            if (ac.mode === 'type') {
-              insertWikilinkNode(view, ac.titleSoFar, chosen, schema, ac.triggerPos);
-            } else {
-              const titleSuggestions = getSuggestions(ac.query);
-              const s = titleSuggestions[ac.selectedIndex];
-              if (s) insertWikilinkNode(view, s.title, null, schema, ac.triggerPos);
-            }
-          }
-          return true;
-        }
-        if (event.key === 'Escape') {
-          view.dispatch(view.state.tr.setMeta(autocompleteKey, INACTIVE_AC));
-          return true;
-        }
-        return false;
-      },
-
-      decorations(state: EditorState): DecorationSet {
-        const ac = autocompleteKey.getState(state);
-        if (!ac?.active) return DecorationSet.empty;
-
-        const { $from } = state.selection;
-        const from = Math.max(0, $from.pos - 2 - ac.query.length);
-        const to = $from.pos;
-        if (from >= to) return DecorationSet.empty;
-
-        return DecorationSet.create(state.doc, [
-          Decoration.inline(from, to, { class: 'wikilink-trigger' }),
-        ]);
-      },
-    },
-
-    view(editorView: EditorView) {
-      let dropdownEl: HTMLDivElement | null = null;
-
-      function renderDropdown() {
-        const ac = getAutocompleteState(editorView.state);
-        if (!ac.active) {
-          dropdownEl?.remove();
-          dropdownEl = null;
-          return;
-        }
-
-        const isTypeMode = ac.mode === 'type';
-        const typeSuggestions = isTypeMode ? (getTypeSuggestions?.(ac.query) ?? []) : [];
-        const titleSuggestions = isTypeMode ? [] : getSuggestions(ac.query);
-
-        const totalSuggestions = isTypeMode ? typeSuggestions.length : titleSuggestions.length;
-        if (totalSuggestions === 0 && ac.query.length === 0 && !(!isTypeMode && onCreateNote)) {
-          dropdownEl?.remove();
-          dropdownEl = null;
-          return;
-        }
-
-        if (!dropdownEl) {
-          dropdownEl = document.createElement('div');
-          dropdownEl.className = 'wikilink-dropdown';
-          document.body.appendChild(dropdownEl);
-        }
-
-        // Position below cursor
-        const { from } = editorView.state.selection;
-        const coords = editorView.coordsAtPos(from);
-        dropdownEl.style.position = 'fixed';
-        dropdownEl.style.left = `${coords.left}px`;
-        dropdownEl.style.top = `${coords.bottom + 4}px`;
-        dropdownEl.style.zIndex = '1000';
-
-        let items: HTMLElement[];
-
-        if (isTypeMode) {
-          items = typeSuggestions.map((t, i) => {
-            const el = document.createElement('button');
-            el.className = `wikilink-dropdown__item${i === ac.selectedIndex ? ' is-selected' : ''}`;
-            el.textContent = t;
-            el.addEventListener('mousedown', (e) => {
-              e.preventDefault();
-              insertWikilinkNode(editorView, ac.titleSoFar, t, editorView.state.schema, ac.triggerPos);
-            });
-            return el;
-          });
-        } else {
-          items = titleSuggestions.map((s, i) => {
-            const el = document.createElement('button');
-            el.className = `wikilink-dropdown__item${i === ac.selectedIndex ? ' is-selected' : ''}`;
-            el.textContent = (s.emoji ? s.emoji + ' ' : '') + s.title;
-            el.addEventListener('mousedown', (e) => {
-              e.preventDefault();
-              insertWikilinkNode(editorView, s.title, null, editorView.state.schema, ac.triggerPos);
-            });
-            return el;
-          });
-
-          // "Create note" option when query has content and no exact match
-          const exactMatch = titleSuggestions.some(
-            (s) => s.title.toLowerCase() === ac.query.toLowerCase()
-          );
-          if (ac.query && !exactMatch && onCreateNote) {
-            const el = document.createElement('button');
-            el.className = 'wikilink-dropdown__item wikilink-dropdown__item--create';
-            el.textContent = `Create "${ac.query}"`;
-            el.addEventListener('mousedown', (e) => {
-              e.preventDefault();
-              onCreateNote(ac.query);
-              insertWikilinkNode(editorView, ac.query, null, editorView.state.schema, ac.triggerPos);
-            });
-            items.push(el);
-          }
-        }
-
-        dropdownEl.replaceChildren(...items);
-      }
-
-      return {
-        update: renderDropdown,
-        destroy() {
-          dropdownEl?.remove();
-        },
-      };
-    },
-  });
-}
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function insertWikilinkNode(
-  view: EditorView,
-  title: string,
-  relationshipType: string | null,
-  schema: Schema,
-  _triggerPos: number
-): void {
-  const { state } = view;
-  const { $from } = state.selection;
-
-  // Recompute the delete range at insert time by scanning back to the last '[[' in
-  // the current text. This is more robust than trusting the stored triggerPos, which
-  // points after the '[[' brackets (off-by-two bug when typed via handleTextInput).
-  const textBefore = $from.parent.textBetween(0, $from.parentOffset, '\n', LEAF);
-  const bracketIdx = textBefore.lastIndexOf('[[');
-  const from =
-    bracketIdx === -1
-      ? $from.pos - $from.parentOffset // fallback: start of block
-      : $from.pos - ($from.parentOffset - bracketIdx);
-  const to = $from.pos;
-
-  const wikilinkType = schema.nodes['wikilink'];
-  if (!wikilinkType) return;
-
-  const node = wikilinkType.create({ title, relationshipType });
-  const tr = state.tr
-    .delete(from, to)
-    .insert(from, node)
-    .setMeta(autocompleteKey, {
-      active: false,
-      query: '',
-      triggerPos: -1,
-      selectedIndex: 0,
-    });
-
-  view.dispatch(tr);
-}
-
 // ─── Unresolved link decoration plugin ───────────────────────────────────────
 
 const REFRESH_META = 'wikilinkRefresh';
@@ -419,12 +58,26 @@ export function refreshWikilinks(view: EditorView): void {
   view.dispatch(view.state.tr.setMeta(REFRESH_META, true));
 }
 
+export type CreateNoteFn = (title: string, options?: { background: boolean }) => void;
+
+/**
+ * Marks links to missing notes. While the cursor is right behind such a link, i.e. when it
+ * was just typed, a small warning offers to create the note.
+ */
 export function buildWikilinkValidationPlugin(
   isResolved: (title: string) => boolean,
-  onCreateNote?: (title: string) => void,
+  onCreateNote?: CreateNoteFn,
   onNavigate?: (title: string) => void
 ): Plugin<DecorationSet> {
   const key = new PluginKey<DecorationSet>('wikilinkValidation');
+
+  const missingAtCursor = (state: EditorState) => {
+    const { empty, $from } = state.selection;
+    const node = empty ? $from.nodeBefore : null;
+    if (node?.type.name !== 'wikilink') return null;
+    const { title } = node.attrs as { title: string };
+    return isResolved(title) ? null : { title, pos: $from.pos - node.nodeSize };
+  };
 
   return new Plugin<DecorationSet>({
     key,
@@ -451,6 +104,54 @@ export function buildWikilinkValidationPlugin(
         action(title);
         return true;
       },
+      handleKeyDown(view, event) {
+        if (event.key !== 'Enter' || !(event.ctrlKey || event.metaKey)) return false;
+        const missing = missingAtCursor(view.state);
+        if (!missing || !onCreateNote) return false;
+        onCreateNote(missing.title, { background: true });
+        return true;
+      },
+    },
+    view(editorView) {
+      let popup: HTMLElement | null = null;
+      const hide = () => {
+        popup?.remove();
+        popup = null;
+      };
+      const update = () => {
+        hide();
+        const missing = onCreateNote && editorView.editable ? missingAtCursor(editorView.state) : null;
+        const link = missing && editorView.nodeDOM(missing.pos);
+        if (!missing || !(link instanceof HTMLElement)) return;
+        popup = document.createElement('div');
+        popup.className = 'wikilink-missing';
+        popup.setAttribute('role', 'status');
+        const text = document.createElement('span');
+        text.textContent = `No note called “${missing.title}”`;
+        const button = document.createElement('button');
+        button.textContent = 'Create note';
+        button.title = 'Ctrl/⌘ + Enter';
+        // Keep the cursor in the editor.
+        popup.addEventListener('mousedown', (event) => event.preventDefault());
+        button.addEventListener('click', () => {
+          hide();
+          onCreateNote?.(missing.title, { background: true });
+        });
+        popup.append(text, button);
+        document.body.append(popup);
+        placePopup(popup, link.getBoundingClientRect());
+      };
+      const reposition = () => popup && update();
+      editorView.dom.addEventListener('blur', hide);
+      window.addEventListener('scroll', reposition, true);
+      return {
+        update,
+        destroy() {
+          editorView.dom.removeEventListener('blur', hide);
+          window.removeEventListener('scroll', reposition, true);
+          hide();
+        },
+      };
     },
   });
 }
