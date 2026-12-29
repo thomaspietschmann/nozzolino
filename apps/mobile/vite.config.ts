@@ -2,6 +2,7 @@ import { createRequire } from 'module';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
+import { devCsp } from '../../scripts/viteDevCsp';
 
 const _require = createRequire(import.meta.url);
 
@@ -35,7 +36,7 @@ export default defineConfig({
       chokidar: resolve('./src/stubs/chokidar.ts'),
     },
   },
-  plugins: [react()],
+  plugins: [react(), devCsp()],
   css: {
     postcss: {
       plugins: [
