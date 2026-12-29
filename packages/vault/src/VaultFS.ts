@@ -3,6 +3,8 @@ export interface DirEntry {
   /** Vault-relative POSIX path. */
   path: string;
   isDirectory: boolean;
+  /** Modification time (epoch ms), if the listing already provides it. */
+  mtime?: number;
 }
 
 export interface VaultFS {
