@@ -202,6 +202,10 @@ async function synthesizeChanged(
 // Sync — server mode (M7), mirrors the desktop syncManager
 // ---------------------------------------------------------------------------
 
+/**
+ * Prefix; followed by the vault. Two vaults must not share a server by accident: each would
+ * receive the notes of the other one. The bare key was used by older versions.
+ */
 const SYNC_CONFIG_KEY = 'notes-app:syncConfig';
 /** Prefix; followed by the vault + server scope. The bare key was used by older versions. */
 const ETAG_CACHE_KEY = 'notes-app:etagCache';
@@ -212,9 +216,34 @@ let syncTimer: ReturnType<typeof setInterval> | null = null;
 /** The running sync pass, so the hand-off to native can wait for it. */
 let syncInFlight: { engine: SyncEngine; done: Promise<void> } | null = null;
 
+/** Assigns the former shared sync settings to the vault that was used last. */
+async function adoptSharedSyncConfig(openingKey: string): Promise<void> {
+  try {
+    const shared = localStorage.getItem(SYNC_CONFIG_KEY);
+    if (!shared) return;
+    let owner = Capacitor.isNativePlatform() ? readRecentVaults()[0]?.path : openingKey;
+    // Before the list of vaults existed, only the native side knew the folder.
+    owner ??= await savedFolder();
+    const key = `${SYNC_CONFIG_KEY}:${owner ?? openingKey}`;
+    if (!localStorage.getItem(key)) localStorage.setItem(key, shared);
+    localStorage.removeItem(SYNC_CONFIG_KEY);
+  } catch {
+    // No storage: there are no settings either.
+  }
+}
+
+async function savedFolder(): Promise<string | undefined> {
+  try {
+    return (await NativeVaultPlugin.getSavedFolder()).uri || undefined;
+  } catch {
+    return undefined; // none yet, or the permission was revoked
+  }
+}
+
+/** Sync settings of the open vault. */
 function readSyncConfig(): SyncSettings {
   try {
-    const raw = localStorage.getItem(SYNC_CONFIG_KEY);
+    const raw = localStorage.getItem(`${SYNC_CONFIG_KEY}:${currentVaultKey}`);
     if (raw) return JSON.parse(raw) as SyncSettings;
   } catch {
     /* ignore */
@@ -224,7 +253,7 @@ function readSyncConfig(): SyncSettings {
 
 function writeSyncConfig(config: SyncSettings): void {
   try {
-    localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(config));
+    localStorage.setItem(`${SYNC_CONFIG_KEY}:${currentVaultKey}`, JSON.stringify(config));
   } catch {
     /* ignore */
   }
@@ -501,6 +530,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
         // Native path: open the SAF vault
         const capFS = new CapacitorVaultFS();
         const uriArg = args[0] as string | undefined;
+        if (uriArg) await adoptSharedSyncConfig(uriArg);
 
         if (uriArg && uriArg !== 'default') {
           // Opening a specific URI (from getRecent click or auto-open)
@@ -526,6 +556,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
           await webFS.seed(DEMO_NOTES);
         }
         currentVaultKey = `web:${dbName}`;
+        await adoptSharedSyncConfig(currentVaultKey);
         vaultFS = webFS;
       }
 
@@ -723,6 +754,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
 
     case 'sync:setConfig': {
       const config = args[0] as SyncSettings;
+      if (!currentVaultKey) throw new Error('Vault not open');
       writeSyncConfig(config);
       startMobileSync(config);
       // Forward to native, which schedules or cancels the periodic background sync.

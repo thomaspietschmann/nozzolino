@@ -161,6 +161,7 @@ describe('sync hand-off between the JS engine and native background sync', () =>
 
   it('opens a vault and hands over to native although the server never answers', async () => {
     const invoke = await openApp();
+    localStorage.setItem('notes-app:syncConfig:content://other', JSON.stringify(SERVER_CONFIG));
     releaseList = () => undefined; // the listing hangs from here on
     await invoke('vault:open', 'content://vault');
     await settle();
@@ -227,6 +228,15 @@ describe('sync hand-off between the JS engine and native background sync', () =>
     await vi.advanceTimersByTimeAsync(1_000);
     await settle();
     expect(calls).toEqual(['GET /api/files', 'PUT /api/files/Note.md']);
+
+    calls = [];
+    await invoke('file:move', 'Note.md', 'work');
+    await vi.advanceTimersByTimeAsync(2_000);
+    await settle();
+    expect(calls).toContain('PUT /api/files/work/Note.md');
+    await invoke('file:move', 'work/Note.md', '');
+    await vi.advanceTimersByTimeAsync(2_000);
+    await settle();
 
     calls = [];
     await invoke('file:write', 'Note.md', 'typed more');

@@ -228,7 +228,7 @@ describe('renameNote', () => {
       activeNoteContent: '![](Old/1.png)\n',
       isDirty: false,
     });
-    mockInvoke.mockResolvedValueOnce({ renamed, propagated: [] });
+    mockInvoke.mockResolvedValueOnce({ renamed, propagated: [], attachmentsMoved: false, conflictsMoved: [] });
     await useStore.getState().renameNote('id-1', 'New');
     expect(useStore.getState().activeNoteContent).toBe('![](New/1.png)\n');
   });
@@ -243,7 +243,7 @@ describe('renameNote', () => {
     });
     mockInvoke.mockImplementationOnce(async () => {
       order.push('rename');
-      return { renamed: { ...note, path: 'New.md' }, propagated: [] };
+      return { renamed: { ...note, path: 'New.md' }, propagated: [], attachmentsMoved: false, conflictsMoved: [] };
     });
     await useStore.getState().renameNote('id-1', 'New');
     useStore.getState().registerEditorFlush(null);
@@ -275,6 +275,20 @@ describe('switching vaults', () => {
     await getState().openVault('/new');
     expect(during).toMatchObject({ vaultRoot: null, activeNoteId: null, conflicts: [], graphOpen: false });
     expect(getState().vaultRoot).toBe('/new');
+  });
+
+  it('opens one vault after the other', async () => {
+    const log: string[] = [];
+    mockInvoke.mockImplementation(async (channel, path) => {
+      if (channel !== 'vault:open') return null;
+      log.push(`start ${path}`);
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      log.push(`end ${path}`);
+      return [];
+    });
+    await Promise.all([getState().openVault('/one'), getState().openVault('/two')]);
+    expect(log).toEqual(['start /one', 'end /one', 'start /two', 'end /two']);
+    expect(getState().vaultRoot).toBe('/two');
   });
 
   it('returns to the old vault when the new one cannot be opened', async () => {

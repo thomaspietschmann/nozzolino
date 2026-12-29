@@ -102,6 +102,7 @@ describe('bridge — server sync', () => {
   it('does not delete server files when another, empty vault is opened', async () => {
     expect([...servers.get('https://one')!.keys()]).toEqual(['a.md', 'sub/b.md']);
     await api().invoke('vault:open', 'v2');
+    await useServer('https://one');
     await forceSync();
     expect([...servers.get('https://one')!.keys()]).toEqual(['a.md', 'sub/b.md']);
     expect([...vaults.get('v2')!.getTextFiles().keys()]).toEqual(['a.md', 'sub/b.md']);

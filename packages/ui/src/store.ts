@@ -15,7 +15,7 @@ import { ipc } from './ipc.js';
 import type { RenameResult } from './ipc.js';
 import { createSyncSlice, syncStateForVault } from './syncSlice.js';
 import type { SyncSlice } from './syncSlice.js';
-import { setMergeDraft } from './mergeDrafts.js';
+import { getMergeDraft, setMergeDraft } from './mergeDrafts.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -682,8 +682,12 @@ export const useStore = create<AppState>((set, get, api) => ({
 
 /** What a failed attempt to open another vault puts back. */
 function vaultState(s: AppState) {
-  const { vaultRoot, conflicts, syncStatus, syncRunning, syncDetail, heldDeletes, lastSyncedAt } = s;
-  return { vaultRoot, conflicts, syncStatus, syncRunning, syncDetail, heldDeletes, lastSyncedAt };
+  const { vaultRoot, conflicts, syncMode, syncStatus } = s;
+  const { syncRunning, syncDetail, heldDeletes, lastSyncedAt } = s;
+  return {
+    ...{ vaultRoot, conflicts, syncMode, syncStatus },
+    ...{ syncRunning, syncDetail, heldDeletes, lastSyncedAt },
+  };
 }
 
 async function openVaultNow(path: string): Promise<void> {
@@ -723,11 +727,32 @@ async function openVaultNow(path: string): Promise<void> {
     selectedTags: [],
     sidebarOpen: false,
   });
+  void get().loadSyncMode().catch(() => undefined);
   // Build off the main thread (Worker or sync fallback in Node/test).
   const gen = ++buildGeneration;
   buildIndexAsync(records).then((idx) => {
     if (gen === buildGeneration) searchIdx = idx;
   });
+}
+
+/** Points known conflicts, an open merge and its text to conflict copies that have moved. */
+function followConflictCopies(moved: RenameResult['conflictsMoved'], notePath: string): void {
+  if (moved.length === 0) return;
+  const { vaultRoot } = useStore.getState();
+  for (const { from, to } of moved) {
+    const draft = getMergeDraft(vaultRoot, from);
+    if (!draft) continue;
+    setMergeDraft(vaultRoot, to, draft);
+    setMergeDraft(vaultRoot, from, null);
+  }
+  const follow = (c: ConflictRecord): ConflictRecord => {
+    const target = moved.find(({ from }) => from === c.conflictFilePath);
+    return target ? { ...c, notePath, conflictFilePath: target.to } : c;
+  };
+  useStore.setState((s) => ({
+    conflicts: s.conflicts.map(follow),
+    activeConflict: s.activeConflict && follow(s.activeConflict),
+  }));
 }
 
 /** Renames or moves the file of a note and brings the open text and the list in line. */
@@ -740,9 +765,10 @@ async function relocateNote(
   await enqueue(id, async () => {
     const note = get().notes.find((n) => n.id === id);
     if (!note) return;
-    const { renamed, propagated, attachmentsMoved } = await run(note.path);
+    const { renamed, propagated, attachmentsMoved, conflictsMoved } = await run(note.path);
     const rename = { oldPath: note.path, newPath: renamed.path, attachmentsMoved };
     renames.push(rename);
+    followConflictCopies(conflictsMoved, renamed.path);
     set((s) => {
       // Build a map of path → updated record for the propagated notes.
       const propagatedByPath = new Map(propagated.map((r) => [r.path, r]));

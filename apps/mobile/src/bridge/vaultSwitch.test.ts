@@ -118,6 +118,19 @@ describe('bridge — vaults on Android', () => {
     expect(native.saved).toBe(ONE);
   });
 
+  it('keeps sync settings per vault; former shared ones belong to the vault used last', async () => {
+    const server = { syncMode: 'server', serverUrl: 'https://n.example', syncToken: '' };
+    storage.set('notes-app:syncConfig', JSON.stringify(server));
+    native.saved = ONE;
+    await invoke('vault:open', TWO);
+    expect(await invoke('sync:getConfig')).toEqual({ syncMode: 'syncthing' });
+    await invoke('sync:setConfig', { syncMode: 'none' });
+    await invoke('vault:open', ONE);
+    expect(await invoke('sync:getConfig')).toEqual(server);
+    await invoke('vault:open', TWO);
+    expect(await invoke('sync:getConfig')).toEqual({ syncMode: 'none' });
+  });
+
   it('creates folders and moves notes', async () => {
     await invoke('vault:open', ONE);
     expect(await invoke('folder:create', '', 'work')).toBe('work');

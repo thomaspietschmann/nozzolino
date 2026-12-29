@@ -69,6 +69,21 @@ describe('vaults in the main process', () => {
     await unlink(join(dir('one'), 'Note.txt'));
   });
 
+  it('keeps sync settings per vault; former shared ones belong to the vault used last', async () => {
+    const server = { syncMode: 'server', serverUrl: 'http://127.0.0.1:1', syncToken: '' };
+    await writeFile(
+      join(base, 'userData', 'settings.json'),
+      JSON.stringify({ recentVaults: [{ path: dir('one'), name: 'one', lastOpened: '' }], sync: server }),
+    );
+    await invoke(IPC.VAULT_OPEN, dir('two'));
+    expect(await invoke(IPC.SYNC_GET_CONFIG)).toEqual({ syncMode: 'syncthing' });
+    await invoke(IPC.SYNC_SET_CONFIG, { syncMode: 'none' });
+    await invoke(IPC.VAULT_OPEN, dir('one'));
+    expect(await invoke(IPC.SYNC_GET_CONFIG)).toEqual(server);
+    await invoke(IPC.VAULT_OPEN, dir('two'));
+    expect(await invoke(IPC.SYNC_GET_CONFIG)).toEqual({ syncMode: 'none' });
+  });
+
   it('creates folders, creates notes in them and moves notes', async () => {
     await invoke(IPC.VAULT_OPEN, dir('one'));
     expect(await invoke(IPC.FOLDER_CREATE, '', 'work')).toBe('work');

@@ -238,6 +238,9 @@ Open the sidebar **⚙ Settings** panel → **Sync** and pick a mode:
   it stops and asks first: you can restore the files or confirm the deletion.
 - **None** — no sync.
 
+The settings belong to the open vault, so two vaults never mix through one server. A folder opened as
+a vault for the first time does not sync with a server until you set one up for it.
+
 #### Background sync on Android (server mode)
 
 The app syncs when you leave it, then about every 5 minutes in the background, and again the moment

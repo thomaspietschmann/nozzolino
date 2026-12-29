@@ -66,6 +66,7 @@ const lastSyncedKey = (vault: string) => `lastSyncedAt:${vault}`;
 export function syncStateForVault(vault: string) {
   const stored = Number(localStorage.getItem(lastSyncedKey(vault)));
   return {
+    syncMode: null,
     syncStatus: 'syncing',
     syncRunning: false,
     syncDetail: null,
@@ -92,8 +93,10 @@ export const createSyncSlice: StateCreator<AppState, [], [], SyncSlice> = (set, 
   notice: null,
 
   async loadSyncMode() {
+    const { vaultRoot } = get();
+    if (!vaultRoot) return; // every vault has its own settings
     const settings = await ipc.getSyncConfig();
-    if (settings) set({ syncMode: settings.syncMode });
+    if (settings && get().vaultRoot === vaultRoot) set({ syncMode: settings.syncMode });
   },
 
   async changeSyncSettings(settings: SyncSettings) {

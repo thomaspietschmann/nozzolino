@@ -99,7 +99,7 @@ describe('desktop sync', () => {
     return win as unknown as FakeWindow & { destroyed: boolean };
   };
   const useServer = (url: string) =>
-    settings.setSyncConfig({ syncMode: 'server', serverUrl: url, syncToken: 't' });
+    settings.setSyncConfig(vaultDir, { syncMode: 'server', serverUrl: url, syncToken: 't' });
 
   beforeEach(async () => {
     base = await mkdtemp(join(tmpdir(), 'desktop-sync-'));
@@ -211,12 +211,15 @@ describe('desktop sync', () => {
     await vi.waitFor(() => expect(server.files.get('a.md')).toContain('typed'), 5000);
     await vi.waitFor(() => expect(lastStatus()?.status).toBe('synced'));
 
+    await vault.moveFile('a.md', 'work');
+    await vi.waitFor(() => expect([...server.files.keys()]).toEqual(['work/a.md']), 5000);
+
     await writeFile(join(vaultDir, 'vim.md'), 'from vim');
     await vi.waitFor(() => expect(server.files.get('vim.md')).toBe('from vim'), 8000);
   }, 15_000);
 
   it('tells an unreachable server from a missing network, and names a missing token', async () => {
-    await settings.setSyncConfig({
+    await settings.setSyncConfig(vaultDir, {
       syncMode: 'server', serverUrl: 'http://127.0.0.1:1', syncToken: 't',
     });
     await vault.openVault(vaultDir);

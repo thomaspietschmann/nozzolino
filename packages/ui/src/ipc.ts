@@ -33,6 +33,7 @@ export interface RenameResult {
   renamed: NoteRecord;
   propagated: NoteRecord[];
   attachmentsMoved: boolean;
+  conflictsMoved: { from: string; to: string }[];
 }
 
 export interface RecentVault {
@@ -224,8 +225,9 @@ export const ipc = {
   },
 
   // ─── Sync — server mode (M7) ──────────────────────────────────────────────
-  getSyncConfig(): Promise<SyncSettings> {
-    return window.electronAPI.invoke<SyncSettings>(IPC.SYNC_GET_CONFIG);
+  /** Settings of the open vault; null without one. */
+  getSyncConfig(): Promise<SyncSettings | null> {
+    return window.electronAPI.invoke<SyncSettings | null>(IPC.SYNC_GET_CONFIG);
   },
 
   setSyncConfig(config: SyncSettings): Promise<void> {

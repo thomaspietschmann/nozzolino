@@ -6,6 +6,12 @@ import { writeJsonAtomic } from './writeJson.js';
 
 interface Settings {
   recentVaults: Array<{ path: string; name: string; lastOpened: string }>;
+  /**
+   * Sync settings per vault path. Two vaults must not share a server by accident: each
+   * would receive the notes of the other one.
+   */
+  vaultSync?: Record<string, SyncSettings>;
+  /** Older versions had one setting for all vaults. */
   sync?: SyncSettings;
 }
 
@@ -17,10 +23,17 @@ function settingsPath(): string {
   return join(app.getPath('userData'), 'settings.json');
 }
 
+/** Assigns the former shared sync settings to the vault that was used last. */
+function adoptSharedSync({ sync, ...settings }: Settings): Settings {
+  const owner = settings.recentVaults[0]?.path;
+  if (!sync || !owner) return settings;
+  return { ...settings, vaultSync: { [owner]: sync, ...settings.vaultSync } };
+}
+
 async function load(): Promise<Settings> {
   try {
     const raw = await fs.readFile(settingsPath(), 'utf-8');
-    return JSON.parse(raw) as Settings;
+    return adoptSharedSync(JSON.parse(raw) as Settings);
   } catch {
     return { recentVaults: [] };
   }
@@ -45,13 +58,13 @@ export async function addRecentVault(vaultPath: string) {
   await save(s);
 }
 
-export async function getSyncConfig(): Promise<SyncSettings> {
+export async function getSyncConfig(vaultPath: string): Promise<SyncSettings> {
   const s = await load();
-  return s.sync ?? DEFAULT_SYNC;
+  return s.vaultSync?.[vaultPath] ?? DEFAULT_SYNC;
 }
 
-export async function setSyncConfig(config: SyncSettings): Promise<void> {
+export async function setSyncConfig(vaultPath: string, config: SyncSettings): Promise<void> {
   const s = await load();
-  s.sync = config;
+  s.vaultSync = { ...s.vaultSync, [vaultPath]: config };
   await save(s);
 }

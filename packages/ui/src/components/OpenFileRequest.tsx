@@ -9,9 +9,6 @@ type NoteRequest = Extract<Request, { kind: 'note' }>;
 export async function openRequestedNote({ vaultPath, relativePath }: NoteRequest): Promise<string | null> {
   const state = useStore.getState();
   if (state.vaultRoot !== vaultPath) {
-    if (state.activeConflict) {
-      return 'Finish or close the conflict resolution, then open the file again.';
-    }
     await state.openVault(vaultPath);
     if (useStore.getState().vaultRoot !== vaultPath) {
       return useStore.getState().vaultError ?? 'The vault could not be opened.';
@@ -28,7 +25,7 @@ export async function openRequestedNote({ vaultPath, relativePath }: NoteRequest
 
 /** Handles Markdown files the OS asks the app to open (desktop only). */
 export function OpenFileRequest() {
-  const [question, setQuestion] = useState<(NoteRequest & { syncUrl: string | null }) | null>(null);
+  const [question, setQuestion] = useState<NoteRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Requests are handled one after the other: two vault switches must not overlap. */
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -48,9 +45,7 @@ export function OpenFileRequest() {
         if (request.kind === 'rejected') {
           setNotice(`Cannot open ${request.file}. ${request.reason}`);
         } else if (request.needsConfirm) {
-          const sync = await ipc.getSyncConfig();
-          const syncUrl = sync.syncMode === 'server' ? (sync.serverUrl ?? null) : null;
-          setQuestion({ ...request, syncUrl });
+          setQuestion(request);
         } else {
           setNotice(await openRequestedNote(request));
         }
@@ -80,12 +75,6 @@ export function OpenFileRequest() {
               in this folder and its subfolders will be shown as notes.
             </p>
             <p className="font-mono text-xs break-all mb-2">{question.vaultPath}</p>
-            {question.syncUrl && (
-              <p className="mb-2 text-amber-600 dark:text-amber-400">
-                Server sync is on: the folder will be synced with {question.syncUrl}. Its files are
-                uploaded and the notes on the server are copied into it.
-              </p>
-            )}
             <div className="flex justify-end gap-2 mt-4">
               <button autoFocus className={secondary} onClick={() => setQuestion(null)}>
                 Cancel

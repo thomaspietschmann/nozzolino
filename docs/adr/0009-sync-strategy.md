@@ -112,6 +112,11 @@ Conflicts and failed saves turn the dot red in every mode.
   green there and says that Syncthing does the work.
 - **Server mode (M7)** gives precise sync state (the client knows exactly which files have
   been acknowledged by the server).
+- **Sync settings are stored per vault.** With shared settings, opening a second vault would
+  copy the notes of each vault into the other one through the server. Settings from versions
+  that shared them go to the vault used last.
+- **Moved files do not count as a mass deletion.** A new file with the same content, or a note
+  with the same name, accounts for one missing file.
 - **Atomic writes** mean the app briefly creates a `.tmp` file next to every note on save.
   Syncthing will ignore `.tmp` files if the user adds `**.tmp` to the Syncthing ignore list.
   This is a recommendation to document, not an automatic configuration.

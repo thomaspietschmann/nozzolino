@@ -193,7 +193,7 @@ export async function openVault(vaultPath: string) {
   }
 
   // Start server-mode sync if configured (no-op for syncthing/none).
-  const syncConfig = await getSyncConfig();
+  const syncConfig = await getSyncConfig(vaultPath);
   startSync({ config: syncConfig, ctx: getCtx(), vaultPath });
 
   return vaultIndex.getAllNotes();

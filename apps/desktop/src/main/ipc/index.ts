@@ -153,11 +153,14 @@ export function registerIpcHandlers() {
 
   // ─── Sync — server mode (M7) ──────────────────────────────────────────────
   ipcMain.handle(IPC.SYNC_GET_CONFIG, async () => {
-    return settings.getSyncConfig();
+    const root = vault.getVaultRoot();
+    return root ? settings.getSyncConfig(root) : null;
   });
 
   ipcMain.handle(IPC.SYNC_SET_CONFIG, async (_event, config: SyncSettings) => {
-    await settings.setSyncConfig(config);
+    const root = vault.getVaultRoot();
+    if (!root) throw new Error('No vault open');
+    await settings.setSyncConfig(root, config);
     vault.applySyncConfig(config);
   });
 

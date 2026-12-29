@@ -21,6 +21,7 @@ export function SyncSettings() {
 
   useEffect(() => {
     void ipc.getSyncConfig().then((c) => {
+      if (!c) return;
       setMode(c.syncMode);
       setUrl(c.serverUrl ?? '');
       setToken(c.syncToken ?? '');
