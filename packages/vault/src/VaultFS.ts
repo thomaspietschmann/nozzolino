@@ -8,6 +8,7 @@ export interface DirEntry {
 export interface VaultFS {
   readFile(path: string): Promise<string>;
   writeFile(path: string, content: string): Promise<void>;
+  /** Renames a file or a directory including its contents. */
   renameFile(from: string, to: string): Promise<void>;
   deleteFile(path: string): Promise<void>;
   listDirectory(path: string): Promise<DirEntry[]>;

@@ -6,6 +6,7 @@ import type { Outlink } from './types.js';
  * Matches:
  *   [[Note Title]]            → group 1: "Note Title",  group 2: undefined
  *   [[Note Title||client of]] → group 1: "Note Title",  group 2: "client of"
+ *   [[Note Title\|\|client of]] → as above; pipes are escaped inside table cells
  *
  * Does NOT match:
  *   [[Title|alias]]  — single pipe is not our separator (used in Markdown tables)
@@ -14,7 +15,7 @@ import type { Outlink } from './types.js';
  * with the 'g' flag via `new RegExp(WIKILINK_REGEX.source, 'g')` to avoid the
  * shared lastIndex problem when the regex is used in multiple places concurrently.
  */
-export const WIKILINK_REGEX = /\[\[([^\]|]+?)(?:\|\|([^\]]+?))?\]\]/;
+export const WIKILINK_REGEX = /\[\[([^\]|]+?)(?:\\?\|\\?\|([^\]]+?))?\]\]/;
 
 /**
  * Extracts all wiki-links from a string of note body content.
@@ -57,7 +58,7 @@ export function replaceWikiLinkTarget(
   newTitle: string
 ): string {
   const pattern = new RegExp(
-    `\\[\\[${escapeRegex(oldTitle)}(\\|\\|[^\\]]*)?\\]\\]`,
+    `\\[\\[${escapeRegex(oldTitle)}((?:\\\\?\\|){2}[^\\]]*)?\\]\\]`,
     'g'
   );
   return content.replace(pattern, (_match, rel: string | undefined) => {

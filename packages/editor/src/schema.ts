@@ -4,8 +4,18 @@ import { wikilinkNodeSpec } from './plugins/wikilink.js';
 
 const tableSchemaNodes = tableNodes({
   tableGroup: 'block',
-  cellContent: 'block+',
-  cellAttributes: {},
+  // GFM cells hold inline content only. Several paragraphs can still arrive by
+  // pasting; they are joined with <br> on save.
+  cellContent: 'paragraph+',
+  cellAttributes: {
+    align: {
+      default: null,
+      getFromDOM: (dom) => dom.style.textAlign || dom.getAttribute('align') || null,
+      setDOMAttr: (value, attrs) => {
+        if (value) attrs['style'] = `text-align: ${value as string}`;
+      },
+    },
+  },
 });
 
 export const schema = new Schema({
@@ -34,6 +44,7 @@ export const schema = new Schema({
     },
 
     horizontal_rule: {
+      attrs: { markup: { default: '---' } },
       group: 'block',
       parseDOM: [{ tag: 'hr' }],
       toDOM() {
@@ -56,8 +67,14 @@ export const schema = new Schema({
     },
 
     code_block: {
-      attrs: { language: { default: null } },
+      attrs: {
+        language: { default: null },
+        // Complete info string of the fence, e.g. `ts title="a.ts"`.
+        info: { default: '' },
+        fence: { default: '```' },
+      },
       content: 'text*',
+      marks: '',
       group: 'block',
       code: true,
       defining: true,
@@ -67,9 +84,8 @@ export const schema = new Schema({
           preserveWhitespace: 'full',
           getAttrs(dom) {
             const code = (dom as HTMLElement).querySelector('code');
-            const cls = code?.className ?? '';
-            const lang = cls.replace(/^language-/, '') || null;
-            return { language: lang };
+            const lang = /(?:^|\s)language-(\S+)/.exec(code?.className ?? '')?.[1] ?? null;
+            return { language: lang, info: lang ?? '' };
           },
         },
       ],
@@ -79,7 +95,38 @@ export const schema = new Schema({
       },
     },
 
+    // Markdown the editor has no visual form for (HTML blocks, link reference
+    // definitions, …). Shown as source and written back verbatim.
+    raw_block: {
+      content: 'text*',
+      marks: '',
+      group: 'block',
+      code: true,
+      defining: true,
+      parseDOM: [{ tag: 'pre[data-raw-markdown]', preserveWhitespace: 'full', priority: 60 }],
+      toDOM() {
+        return ['pre', { 'data-raw-markdown': '', class: 'raw-markdown' }, ['code', 0]];
+      },
+    },
+
+    footnote_def: {
+      attrs: { label: {} },
+      content: 'block+',
+      group: 'block',
+      defining: true,
+      parseDOM: [
+        {
+          tag: 'div[data-footnote-def]',
+          getAttrs: (dom) => ({ label: (dom as HTMLElement).getAttribute('data-footnote-def') }),
+        },
+      ],
+      toDOM(node) {
+        return ['div', { 'data-footnote-def': node.attrs['label'] as string, class: 'footnote-def' }, 0];
+      },
+    },
+
     bullet_list: {
+      attrs: { bullet: { default: '-' }, tight: { default: true } },
       group: 'block',
       content: 'list_item+',
       parseDOM: [{ tag: 'ul' }],
@@ -89,7 +136,7 @@ export const schema = new Schema({
     },
 
     ordered_list: {
-      attrs: { order: { default: 1 } },
+      attrs: { order: { default: 1 }, delimiter: { default: '.' }, tight: { default: true } },
       group: 'block',
       content: 'list_item+',
       parseDOM: [
@@ -107,11 +154,33 @@ export const schema = new Schema({
     },
 
     list_item: {
-      content: 'paragraph block*',
+      // null: plain item; true/false: task item
+      attrs: { checked: { default: null } },
+      content: 'block+',
       defining: true,
-      parseDOM: [{ tag: 'li' }],
-      toDOM() {
-        return ['li', 0];
+      parseDOM: [
+        {
+          tag: 'li',
+          getAttrs(dom) {
+            const box = (dom as HTMLElement).querySelector<HTMLInputElement>(
+              ':scope > input[type=checkbox], :scope > p:first-child > input[type=checkbox], :scope > label > input[type=checkbox]',
+            );
+            return { checked: box ? box.hasAttribute('checked') : null };
+          },
+          contentElement: (dom) =>
+            (dom as HTMLElement).querySelector<HTMLElement>(':scope > .task-item__content') ??
+            (dom as HTMLElement),
+        },
+      ],
+      toDOM(node) {
+        const checked = node.attrs['checked'] as boolean | null;
+        if (checked === null) return ['li', 0];
+        return [
+          'li',
+          { class: 'task-item' },
+          ['label', { contenteditable: 'false' }, ['input', { type: 'checkbox', ...(checked ? { checked: '' } : {}) }]],
+          ['div', { class: 'task-item__content' }, 0],
+        ];
       },
     },
 
@@ -148,6 +217,34 @@ export const schema = new Schema({
           title: string | null;
         };
         return ['img', { src, alt, title }];
+      },
+    },
+
+    // A newline inside a paragraph of the source file.
+    soft_break: {
+      inline: true,
+      group: 'inline',
+      selectable: false,
+      parseDOM: [{ tag: 'br[data-soft-break]', priority: 60 }],
+      toDOM() {
+        return ['br', { 'data-soft-break': '' }];
+      },
+    },
+
+    footnote_ref: {
+      attrs: { label: {} },
+      inline: true,
+      group: 'inline',
+      atom: true,
+      parseDOM: [
+        {
+          tag: 'sup[data-footnote-ref]',
+          getAttrs: (dom) => ({ label: (dom as HTMLElement).getAttribute('data-footnote-ref') }),
+        },
+      ],
+      toDOM(node) {
+        const label = node.attrs['label'] as string;
+        return ['sup', { 'data-footnote-ref': label, class: 'footnote-ref' }, `[${label}]`];
       },
     },
 
@@ -190,6 +287,7 @@ export const schema = new Schema({
     },
 
     em: {
+      attrs: { markup: { default: '*' } },
       parseDOM: [{ tag: 'i' }, { tag: 'em' }, { style: 'font-style=italic' }],
       toDOM() {
         return ['em', 0];
@@ -197,6 +295,7 @@ export const schema = new Schema({
     },
 
     strong: {
+      attrs: { markup: { default: '**' } },
       parseDOM: [
         { tag: 'strong' },
         {
@@ -213,17 +312,29 @@ export const schema = new Schema({
       },
     },
 
+    strikethrough: {
+      parseDOM: [{ tag: 's' }, { tag: 'del' }, { style: 'text-decoration=line-through' }],
+      toDOM() {
+        return ['s', 0];
+      },
+    },
+
+    // `code` and `raw_html` stay last: the serializer only leaves the text of the
+    // innermost mark unescaped.
     code: {
+      excludes: 'code raw_html',
       parseDOM: [{ tag: 'code' }],
       toDOM() {
         return ['code', 0];
       },
     },
 
-    strikethrough: {
-      parseDOM: [{ tag: 's' }, { tag: 'del' }, { style: 'text-decoration=line-through' }],
+    // Inline HTML, kept as source text.
+    raw_html: {
+      inclusive: false,
+      parseDOM: [{ tag: 'span[data-raw-html]' }],
       toDOM() {
-        return ['s', 0];
+        return ['span', { 'data-raw-html': '', class: 'raw-html' }, 0];
       },
     },
   },

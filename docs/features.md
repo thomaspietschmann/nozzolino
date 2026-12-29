@@ -95,12 +95,36 @@ Type these patterns at the **start of a line** (or inline) and they convert auto
 | `> ` | Blockquote |
 | `- ` or `* ` or `+ ` | Bullet list item |
 | `1. ` | Ordered list item |
+| `[ ] ` or `[x] ` (inside a list item) | Task with a checkbox |
 | ```` ``` ```` (+ optional language) | Code block |
 | `---` | Horizontal rule |
 | `**text**` or `__text__` | Bold |
 | `*text*` or `_text_` | Italic |
 | `` `text` `` | Inline code |
 | `~~text~~` | Strikethrough |
+| `[text](url)` | Link to a page or file |
+| `[^1]` and `[^1]: ` | Footnote reference / definition |
+
+### Tables
+
+Insert a table with the **▦** button in the note header, with **Insert table** in the command palette, or by typing the header row (`| Name | Age |`) and pressing `Enter`.
+
+While the cursor is in a table, a toolbar above it adds and removes rows and columns and sets the column alignment. Drag the handles at the left and top edge to reorder rows and columns; click a handle to select the whole row or column.
+
+| Shortcut | Effect |
+|---|---|
+| `Tab` / `Shift+Tab` | Next / previous cell (a new row is added after the last cell) |
+| `Enter` | Next row |
+| `Shift+Enter` | Line break inside the cell |
+| `Shift+Alt+Ctrl/⌘+arrow` | Move the current row or column |
+
+### Links to files and web pages
+
+Type `[text](url)`, paste a URL over selected text, or drop a file from your file manager onto the note. Dropped files are linked with a relative path, not copied; dropped images are embedded. `Ctrl/⌘+click` (or a tap on Android) opens the link in your browser or in the default app for the file. The app asks before it opens files outside of the vault.
+
+### What happens to Markdown written elsewhere
+
+Blocks you do not edit are saved exactly as they were. Syntax without a visual form, such as HTML blocks, is shown as source text and kept unchanged.
 
 ---
 
@@ -247,7 +271,7 @@ counted in the preview but not copied in this version. Import currently runs on 
 
 ## Image paste
 
-Paste an image (from clipboard) directly into the editor. The app saves it as a file in a sibling folder named after the note and inserts a Markdown `![](path/to/image.png)` link.
+Paste an image (from clipboard) directly into the editor. The app saves it as a file in a sibling folder named after the note and inserts a Markdown `![](note-name/image.png)` link relative to the note. Renaming the note renames the folder and updates the links.
 
 ---
 
@@ -314,6 +338,7 @@ Type these triggers at the start of a line (or inline) and the editor converts t
 | `> ` | Blockquote |
 | `- ` or `* ` or `+ ` | Bullet list item |
 | `1. ` | Ordered list item |
+| `[ ] ` or `[x] ` (inside a list item) | Task with a checkbox |
 | ```` ``` ```` | Code block (add language after, e.g. ```` ```js ````) |
 | `---` | Horizontal rule |
 | `**text**` or `__text__` | Bold |

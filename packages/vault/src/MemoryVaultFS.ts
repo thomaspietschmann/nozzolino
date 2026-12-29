@@ -22,12 +22,20 @@ export class MemoryVaultFS implements VaultFS {
   }
 
   async renameFile(from: string, to: string): Promise<void> {
-    const content = this.text.get(from);
-    if (content === undefined) throw new Error(`ENOENT: ${from}`);
-    this.text.set(to, content);
-    this.mtimes.set(to, this.mtimes.get(from) ?? new Date());
-    this.text.delete(from);
-    this.mtimes.delete(from);
+    let found = false;
+    // `from` is a file or, as directories are implicit, a path prefix.
+    for (const files of [this.text, this.binary]) {
+      for (const [path, content] of [...files]) {
+        if (path !== from && !path.startsWith(`${from}/`)) continue;
+        const target = to + path.slice(from.length);
+        files.delete(path);
+        files.set(target, content);
+        this.mtimes.set(target, this.mtimes.get(path) ?? new Date());
+        this.mtimes.delete(path);
+        found = true;
+      }
+    }
+    if (!found) throw new Error(`ENOENT: ${from}`);
   }
 
   async deleteFile(path: string): Promise<void> {

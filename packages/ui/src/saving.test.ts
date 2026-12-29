@@ -78,7 +78,8 @@ const handlers: Record<string, (...args: string[]) => unknown> = {
     }
     disk.set(`${title}.md`, disk.get(path!)!);
     disk.delete(path!);
-    return { renamed: record(`new-id-${title}`, `${title}.md`), propagated: [] };
+    const renamed = { ...record(`new-id-${title}`, `${title}.md`), bodyText: disk.get(`${title}.md`)! };
+    return { renamed, propagated: [] };
   },
   'file:delete': (path) => void disk.delete(path!),
   'vault:getBacklinks': () => [],

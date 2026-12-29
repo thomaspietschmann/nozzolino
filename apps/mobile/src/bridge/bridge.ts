@@ -9,6 +9,7 @@ import {
   updateFrontmatter,
   deleteNote,
   saveImage,
+  readImage,
   resolveConflict,
   createConflictFromExternal,
   scanExistingConflicts,
@@ -17,7 +18,7 @@ import {
   type VaultFS,
 } from '@notes-app/vault';
 import type { NoteRecord, SyncSettings, SyncStatus } from '@notes-app/common';
-import { sha1Hex, sha256Hex16 } from '@notes-app/common';
+import { base64ToBytes, resolveLinkTarget, sha1Hex, sha256Hex16 } from '@notes-app/common';
 import { SyncClient, SyncEngine, InMemoryEtagCache, etagCacheScope } from '@notes-app/sync';
 import type { HeldDeletes, SyncFS } from '@notes-app/sync';
 import { ZipImportSource, prepareImport, writeImport } from '@notes-app/import';
@@ -434,6 +435,17 @@ function startMobileSync(config: SyncSettings): void {
   }, MOBILE_POLL_INTERVAL_MS);
 }
 
+/** Opens a vault file in another app (native) or a new tab (browser dev build). */
+async function openVaultFile(path: string): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await NativeVaultPlugin.openFile({ path });
+    return;
+  }
+  const bytes = base64ToBytes(await getCtx().vaultFS.readBinaryFile(path));
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart]));
+  window.open(url, '_blank', 'noopener');
+}
+
 // ---------------------------------------------------------------------------
 // Dispatch table
 // ---------------------------------------------------------------------------
@@ -584,6 +596,20 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     case 'image:save': {
       const [base64, ext, activePath] = args as [string, string, string];
       return saveImage(getCtx(), base64, ext, activePath);
+    }
+
+    case 'image:read': {
+      const [notePath, src] = args as [string, string];
+      return readImage(getCtx(), notePath, src);
+    }
+
+    case 'link:open': {
+      const [notePath, href] = args as [string, string];
+      const target = resolveLinkTarget(notePath, href);
+      // Capacitor hands URLs outside of the app origin to the system.
+      if (target.kind === 'external') window.open(target.url, '_blank', 'noopener');
+      else if (target.kind === 'vault') await openVaultFile(target.path);
+      return undefined;
     }
 
     // -----------------------------------------------------------------------

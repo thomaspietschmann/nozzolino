@@ -1,9 +1,11 @@
-import { relative, basename } from 'path';
+import { relative, basename, dirname, extname, isAbsolute, join, sep } from 'path';
+import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { readFile as readFileNode } from 'node:fs/promises';
-import { dialog } from 'electron';
-import { IPC } from '@notes-app/common';
+import { dialog, shell } from 'electron';
+import type { MessageBoxOptions } from 'electron';
+import { IPC, encodeLinkPath, resolveLinkTarget } from '@notes-app/common';
 import type { NoteRecord, ConflictRecord } from '@notes-app/common';
 import {
   buildVaultIndex,
@@ -16,11 +18,12 @@ import {
   updateFrontmatter as updateFrontmatterOp,
   deleteNote,
   saveImage as saveImageOp,
+  readImage as readImageOp,
   resolveConflict as resolveConflictOp,
   createConflictFromExternal as createConflictFromExternalOp,
   propagateRename,
 } from '@notes-app/vault';
-import type { VaultIndex, VaultWatcher, VaultOpsContext } from '@notes-app/vault';
+import type { VaultImage, VaultIndex, VaultWatcher, VaultOpsContext } from '@notes-app/vault';
 import { isConflictFile, primaryPathForConflict } from '@notes-app/sync';
 import archiver from 'archiver';
 import { startSync, stopSync } from './syncManager.js';
@@ -215,6 +218,58 @@ export async function saveImage(
   activeRelativePath: string,
 ): Promise<string> {
   return saveImageOp(getCtx(), base64, ext, activeRelativePath);
+}
+
+export async function readImage(notePath: string, src: string): Promise<VaultImage | null> {
+  return readImageOp(getCtx(), notePath, src);
+}
+
+/** File types that run code when opened; a link in a synced note must not start them silently. */
+const EXECUTABLE_EXTENSIONS = new Set([
+  '.action', '.app', '.appimage', '.applescript', '.appref-ms', '.bat', '.chm', '.cmd', '.com',
+  '.command', '.cpl', '.desktop', '.dmg', '.exe', '.fileloc', '.hta', '.inetloc', '.jar', '.jnlp',
+  '.js', '.jse', '.lnk', '.msc', '.msi', '.pif', '.pkg', '.prefpane', '.ps1', '.py', '.pyw', '.reg',
+  '.run', '.scf', '.scpt', '.scptd', '.scr', '.sh', '.terminal', '.tool', '.url', '.vb', '.vbe',
+  '.vbs', '.webloc', '.workflow', '.wsf', '.wsh',
+]);
+
+/** Opens the destination of a link in a note with the default app of the OS. */
+export async function openLink(notePath: string, href: string): Promise<void> {
+  if (!currentVaultRoot) throw new Error('No vault open');
+  const target = resolveLinkTarget(notePath, href);
+  if (target.kind === 'blocked') return;
+  if (target.kind === 'external') {
+    await shell.openExternal(target.url);
+    return;
+  }
+
+  const file = isAbsolute(target.path) ? target.path : join(currentVaultRoot, target.path);
+  if (target.kind === 'outside' || EXECUTABLE_EXTENSIONS.has(extname(file.replace(/[. ]+$/, '')).toLowerCase())) {
+    const options: MessageBoxOptions = {
+      type: 'question',
+      message: 'Open this file?',
+      detail: file,
+      buttons: ['Open', 'Cancel'],
+      defaultId: 1,
+      cancelId: 1,
+    };
+    const win = getMainWindow();
+    const { response } = await (win
+      ? dialog.showMessageBox(win, options)
+      : dialog.showMessageBox(options));
+    if (response !== 0) return;
+  }
+  const error = await shell.openPath(file);
+  if (error) dialog.showErrorBox('Could not open file', `${file}\n\n${error}`);
+}
+
+/** Link destination for a file on disk, relative to the note where possible. */
+export function linkForFile(notePath: string, absolutePath: string): string {
+  if (!currentVaultRoot) throw new Error('No vault open');
+  const path = relative(dirname(join(currentVaultRoot, notePath)), absolutePath);
+  // Another drive on Windows: there is no relative path.
+  if (isAbsolute(path)) return pathToFileURL(absolutePath).href;
+  return encodeLinkPath(sep === '\\' ? path.replaceAll(sep, '/') : path);
 }
 
 export async function closeVault(): Promise<void> {

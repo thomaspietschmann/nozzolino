@@ -217,3 +217,36 @@ describe('createNote — mobile bridge synchronous event race', () => {
     unsubscribe();
   });
 });
+
+describe('renameNote', () => {
+  it('loads the body with the attachment links that the rename rewrote', async () => {
+    const note = makeRecord('id-1', 'Old.md');
+    const renamed = { ...note, path: 'New.md', title: 'New', bodyText: '![](New/1.png)\n' };
+    useStore.setState({
+      notes: [note],
+      activeNoteId: 'id-1',
+      activeNoteContent: '![](Old/1.png)\n',
+      isDirty: false,
+    });
+    mockInvoke.mockResolvedValueOnce({ renamed, propagated: [] });
+    await useStore.getState().renameNote('id-1', 'New');
+    expect(useStore.getState().activeNoteContent).toBe('![](New/1.png)\n');
+  });
+
+  it('writes unsaved edits before the file is renamed', async () => {
+    const note = makeRecord('id-1', 'Old.md');
+    const order: string[] = [];
+    useStore.setState({ notes: [note], activeNoteId: 'id-1', activeNoteContent: 'a', isDirty: true });
+    useStore.getState().registerEditorFlush(async () => {
+      order.push('flush');
+      useStore.setState({ isDirty: false });
+    });
+    mockInvoke.mockImplementationOnce(async () => {
+      order.push('rename');
+      return { renamed: { ...note, path: 'New.md' }, propagated: [] };
+    });
+    await useStore.getState().renameNote('id-1', 'New');
+    useStore.getState().registerEditorFlush(null);
+    expect(order).toEqual(['flush', 'rename']);
+  });
+});

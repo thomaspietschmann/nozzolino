@@ -70,12 +70,20 @@ export class WebVaultFS implements VaultFS {
 
   async renameFile(from: string, to: string): Promise<void> {
     const db = this.getDB();
-    const row = await db.get('text', from);
-    if (!row) throw new Error(`ENOENT: ${from}`);
-    const tx = db.transaction('text', 'readwrite');
-    await tx.store.put({ ...row, path: to });
-    await tx.store.delete(from);
+    const tx = db.transaction(['text', 'binary'], 'readwrite');
+    let found = false;
+    // `from` is a file or, as directories are implicit, a path prefix.
+    for (const name of ['text', 'binary'] as const) {
+      const store = tx.objectStore(name);
+      for (const row of await store.getAll()) {
+        if (row.path !== from && !row.path.startsWith(`${from}/`)) continue;
+        await store.put({ ...row, path: to + row.path.slice(from.length) });
+        await store.delete(row.path);
+        found = true;
+      }
+    }
     await tx.done;
+    if (!found) throw new Error(`ENOENT: ${from}`);
   }
 
   async deleteFile(path: string): Promise<void> {

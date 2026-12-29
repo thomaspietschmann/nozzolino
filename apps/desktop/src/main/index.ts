@@ -59,7 +59,7 @@ function createWindow() {
 
   // Open external links in default browser, not inside Electron
   win.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
 

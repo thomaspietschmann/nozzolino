@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useStore } from '../store.js';
 import { getAllTags } from '@notes-app/search';
+import { insertTableInActiveEditor } from '../activeEditor.js';
 
 export function CommandPalette() {
   const {
@@ -8,6 +9,8 @@ export function CommandPalette() {
     searchQuery,
     selectedTags,
     notes,
+    activeNoteId,
+    graphOpen,
     setSearchOpen,
     setSearchQuery,
     toggleSelectedTag,
@@ -72,6 +75,18 @@ export function CommandPalette() {
         void createNote(title);
       },
     },
+    ...(activeNoteId && !graphOpen
+      ? [
+          {
+            label: 'Insert table',
+            icon: '▦',
+            run: () => {
+              close();
+              insertTableInActiveEditor();
+            },
+          },
+        ]
+      : []),
     {
       label: 'Toggle metadata panel',
       icon: '≡',

@@ -5,6 +5,9 @@ import {
   posixJoin,
   posixBasename,
   posixDirname,
+  encodeLinkPath,
+  resolveLinkTarget,
+  rewriteLinkDestinations,
 } from '@notes-app/common';
 import type { Frontmatter, NoteRecord, ConflictRecord } from '@notes-app/common';
 import { isConflictFile, primaryPathForConflict, freeConflictPath } from '@notes-app/sync';
@@ -102,7 +105,7 @@ export async function renameNote(
   if (newRelPath === relativePath) {
     return { renamed: await index.addOrRefresh(vaultFS, relativePath), propagated: [] };
   }
-  const renamed = await nameLock(vaultFS, ALL_NAMES, async () => {
+  const { renamed, relinked } = await nameLock(vaultFS, ALL_NAMES, async () => {
     // Any other entry that folds to the same name collides; the note's own entry
     // does not, so case-only renames stay possible.
     const ownName = posixBasename(relativePath);
@@ -112,15 +115,109 @@ export async function renameNote(
     );
     if (collides) throw new NoteExistsError(newTitle);
 
-    return noteLock(vaultFS, relativePath, async () => {
+    await noteLock(vaultFS, relativePath, async () => {
       const id = index.getNoteByPath(relativePath)?.id;
       await vaultFS.renameFile(relativePath, newRelPath);
       index.removeByPath(relativePath);
-      return index.addOrRefresh(vaultFS, newRelPath, id);
+      await index.addOrRefresh(vaultFS, newRelPath, id);
     });
+    const changed = await moveAttachments(ctx, relativePath, newRelPath);
+    return {
+      renamed: index.getNoteByPath(newRelPath)!,
+      relinked: changed.filter((n) => n.path !== newRelPath),
+    };
   });
   const propagated = await propagateRename(ctx, oldTitle, renamed.title);
-  return { renamed, propagated };
+  const seen = new Set(propagated.map((n) => n.path));
+  return { renamed, propagated: [...propagated, ...relinked.filter((n) => !seen.has(n.path))] };
+}
+
+/** Folder next to a note that holds its attachments (ADR-0005). */
+function attachmentDir(notePath: string): string {
+  return notePath.replace(/\.md$/, '');
+}
+
+async function isEmptyDir(vaultFS: VaultFS, dir: string): Promise<boolean> {
+  try {
+    return (await vaultFS.listDirectory(dir)).length === 0;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Renames the attachment folder along with its note and rewrites the links
+ * into it. The folder stays where it is, with all links still valid, when it
+ * also contains notes or when the new name is taken.
+ * Returns the records of the notes whose links were rewritten.
+ */
+async function moveAttachments(
+  ctx: VaultOpsContext,
+  oldNotePath: string,
+  newNotePath: string,
+): Promise<NoteRecord[]> {
+  const { vaultFS, index } = ctx;
+  const oldDir = attachmentDir(oldNotePath);
+  const newDir = attachmentDir(newNotePath);
+  if (await isEmptyDir(vaultFS, oldDir)) return [];
+  if (!(await isEmptyDir(vaultFS, newDir))) return [];
+  const notes = index.getAllNotes();
+  if (notes.some((n) => n.path.startsWith(`${oldDir}/`))) return [];
+  try {
+    await vaultFS.renameFile(oldDir, newDir);
+  } catch (err) {
+    console.warn(`Could not rename attachment folder ${oldDir}:`, err);
+    return [];
+  }
+
+  const relink = async (notePath: string): Promise<NoteRecord | null> => {
+    const content = await vaultFS.readFile(notePath);
+    const movedLink = (path: string) =>
+      encodeLinkPath(relativeTo(notePath, newDir + path.slice(oldDir.length)));
+    const replaced = rewriteLinkDestinations(content, (href) => {
+      // Like readImage: earlier versions wrote vault-relative links.
+      for (const base of [notePath, '']) {
+        const target = resolveLinkTarget(base, href);
+        if (target.kind !== 'vault' || !target.path.startsWith(`${oldDir}/`)) continue;
+        return movedLink(target.path) + (/[?#].*$/s.exec(href)?.[0] ?? '');
+      }
+      return null;
+    })
+      // They also left spaces unencoded, which does not read as a link.
+      .split(`](${oldDir}/`)
+      .map((part, i) => {
+        const file = i > 0 && /\s/.test(oldDir) ? /^[^\s()]+(?=\))/.exec(part)?.[0] : undefined;
+        if (file) return `](${movedLink(`${oldDir}/${file}`)}${part.slice(file.length)}`;
+        return i > 0 ? `](${oldDir}/${part}` : part;
+      })
+      .join('');
+    if (replaced === content) return null;
+    await writeAttributed(ctx, notePath, replaced);
+    return index.addOrRefresh(vaultFS, notePath);
+  };
+
+  const relinked: NoteRecord[] = [];
+  for (const note of notes) {
+    try {
+      const record = await noteLock(vaultFS, note.path, () => relink(note.path));
+      if (record) relinked.push(record);
+    } catch {
+      // File may have been deleted concurrently — skip
+    }
+  }
+  return relinked;
+}
+
+/** Path of a vault file as seen from the folder of a note. */
+function relativeTo(notePath: string, target: string): string {
+  const dir = posixDirname(notePath);
+  const from = dir === '.' ? [] : dir.split('/');
+  const to = target.split('/');
+  while (from.length > 0 && to.length > 1 && from[0] === to[0]) {
+    from.shift();
+    to.shift();
+  }
+  return '../'.repeat(from.length) + to.join('/');
 }
 
 export async function propagateRename(
@@ -181,6 +278,10 @@ export async function deleteNote(ctx: VaultOpsContext, relativePath: string): Pr
   });
 }
 
+/**
+ * Stores an image in the attachment folder of a note. Returns the destination
+ * to write into the note: relative to it and encoded for Markdown.
+ */
 export async function saveImage(
   ctx: VaultOpsContext,
   base64: string,
@@ -188,14 +289,52 @@ export async function saveImage(
   activeRelativePath: string,
 ): Promise<string> {
   const { vaultFS, generateId } = ctx;
-  const noteStem = posixBasename(activeRelativePath, '.md');
-  const noteDir = posixDirname(activeRelativePath);
-  const siblingDir = noteDir === '.' ? noteStem : posixJoin(noteDir, noteStem);
+  const siblingDir = attachmentDir(activeRelativePath);
   await vaultFS.mkdir(siblingDir);
-  const fileName = `${generateId()}.${ext}`;
-  const relPath = posixJoin(siblingDir, fileName);
+  const relPath = posixJoin(siblingDir, `${generateId()}.${ext}`);
   await vaultFS.writeBinaryFile(relPath, base64);
-  return relPath;
+  return encodeLinkPath(relativeTo(activeRelativePath, relPath));
+}
+
+const IMAGE_MIME_TYPES: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  gif: 'image/gif',
+  webp: 'image/webp',
+  avif: 'image/avif',
+  bmp: 'image/bmp',
+  ico: 'image/x-icon',
+  svg: 'image/svg+xml',
+};
+
+export interface VaultImage {
+  base64: string;
+  mime: string;
+}
+
+/**
+ * Reads the image a note refers to. Never leaves the vault. Besides
+ * note-relative links it understands the vault-relative ones that earlier
+ * versions wrote. Returns null when there is no such image.
+ */
+export async function readImage(
+  ctx: VaultOpsContext,
+  notePath: string,
+  src: string,
+): Promise<VaultImage | null> {
+  for (const base of [notePath, '']) {
+    const target = resolveLinkTarget(base, src);
+    if (target.kind !== 'vault') continue;
+    const mime = IMAGE_MIME_TYPES[target.path.split('.').pop()!.toLowerCase()];
+    if (!mime) return null;
+    try {
+      return { base64: await ctx.vaultFS.readBinaryFile(target.path), mime };
+    } catch {
+      // Not there — try the next base.
+    }
+  }
+  return null;
 }
 
 export async function resolveConflict(

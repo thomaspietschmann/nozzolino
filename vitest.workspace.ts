@@ -48,6 +48,18 @@ export default defineWorkspace([
     resolve: {
       alias: {
         '@notes-app/common': resolve('packages/common/src/index.ts'),
+      },
+    },
+    test: {
+      name: 'editor',
+      include: ['packages/editor/src/**/*.test.ts'],
+      environment: 'jsdom',
+    },
+  },
+  {
+    resolve: {
+      alias: {
+        '@notes-app/common': resolve('packages/common/src/index.ts'),
         '@notes-app/vault': resolve('packages/vault/src/index.ts'),
       },
     },

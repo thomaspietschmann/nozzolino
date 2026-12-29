@@ -56,18 +56,11 @@ function highlightDoc(doc: import('prosemirror-model').Node): DecorationSet {
       return;
     }
 
-    // Convert highlight.js HTML spans to ProseMirror inline decorations
-    const tokens = parseHljsHtml(highlighted);
-    let offset = 0;
-    const contentStart = pos + 1; // +1 for the code_block node itself
-
-    for (const token of tokens) {
-      const from = contentStart + offset;
+    let from = pos + 1; // +1 for the opening of the code_block node itself
+    for (const token of parseHljsHtml(highlighted)) {
       const to = from + token.text.length;
-      if (token.cls) {
-        decorations.push(Decoration.inline(from, to, { class: `hljs-${token.cls}` }));
-      }
-      offset += token.text.length;
+      if (token.cls) decorations.push(Decoration.inline(from, to, { class: token.cls }));
+      from = to;
     }
   });
 
@@ -76,28 +69,27 @@ function highlightDoc(doc: import('prosemirror-model').Node): DecorationSet {
 
 interface HljsToken {
   text: string;
+  /** Class of the innermost scope, exactly as highlight.js writes it. */
   cls: string | null;
 }
 
+/** Splits highlight.js output, whose spans may be nested, into flat text runs. */
 function parseHljsHtml(html: string): HljsToken[] {
   const tokens: HljsToken[] = [];
-  const spanRe = /<span class="([^"]+)">([^<]*)<\/span>|([^<]+)/g;
-  let match: RegExpExecArray | null;
-  while ((match = spanRe.exec(html)) !== null) {
-    if (match[3] !== undefined) {
-      tokens.push({ text: unescapeHtml(match[3]), cls: null });
-    } else if (match[1] !== undefined && match[2] !== undefined) {
-      tokens.push({ text: unescapeHtml(match[2]), cls: match[1] });
-    }
+  const scopes: string[] = [];
+  for (const [, cls, close, text] of html.matchAll(/<span class="([^"]*)">|(<\/span>)|([^<]+)/g)) {
+    if (cls !== undefined) scopes.push(cls);
+    else if (close) scopes.pop();
+    else if (text) tokens.push({ text: unescapeHtml(text), cls: scopes[scopes.length - 1] ?? null });
   }
   return tokens;
 }
 
 function unescapeHtml(s: string): string {
   return s
-    .replace(/&amp;/g, '&')
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'");
+    .replace(/&#x27;|&#39;/g, "'")
+    .replace(/&amp;/g, '&');
 }

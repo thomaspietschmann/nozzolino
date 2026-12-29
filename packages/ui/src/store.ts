@@ -366,10 +366,11 @@ export const useStore = create<AppState>((set, get) => ({
         };
       });
 
-      // The note links to itself: show the rewritten links, or the next save would revert them.
-      if (propagated.some((r) => r.path === renamed.path) && get().activeNoteId === renamed.id) {
-        const { body } = parseFrontmatter(await ipc.readFile(renamed.path));
-        if (get().activeNoteId === renamed.id && !get().isDirty) get().setActiveNoteContent(body);
+      // The rename rewrote links to the note's attachments and to itself: show them,
+      // or the next save would revert them.
+      if (get().activeNoteId === renamed.id && !get().isDirty) {
+        const latest = propagated.find((r) => r.path === renamed.path) ?? renamed;
+        get().setActiveNoteContent(latest.bodyText);
       }
     });
   },
