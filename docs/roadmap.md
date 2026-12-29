@@ -163,10 +163,10 @@ and close to desktop feature parity.
 **Scope:**
 - Capacitor shell in `apps/android/`: `cap init`, `@capacitor/android`, `capacitor.config.ts` pointing at `packages/ui/dist`
 - `VaultPlugin` (Kotlin): `readFile`, `writeFile`, `listFiles`, `renameFile`, `deleteFile`, `statFile` — implements the `VaultFS` interface in the Capacitor sandbox
-- `SyncForegroundService` (Kotlin): persistent foreground service; status bar notification (4-state icon variants); mtime-poll loop; posts broadcast intent on sync completion; starts on app open, survives until user stops it in settings; declares `FOREGROUND_SERVICE_TYPE_DATA_SYNC` in manifest (Android 14+)
-- `SyncPlugin` (Kotlin): exposes `forceSync()` and `getSyncStatus()` to the web layer
+- Background sync (Kotlin, server mode only): when the app goes to the background, `SyncForegroundService` runs one pass (type `dataSync`, notification visible only during the pass) and stops itself; after that `SyncWorker` (WorkManager) syncs about every 15 minutes while online. There is no permanent foreground service, because Android 15+ limits `dataSync` services to 6 hours per day. The system may delay runs in Doze. Conflicts are left to the app, which resolves them when it is opened. Not yet validated on a real device
+- `SyncPlugin` (Kotlin): forwards the sync config, shares the ETag store and hands the vault over between the JS engine (app visible) and background sync (app hidden)
 - Web Worker index build: `VaultIndex.build()` runs in a Capacitor Web Worker; progress events populate the sidebar incrementally; target: <3s cold-start for ~500 notes on mid-range device
-- mtime polling watcher: 30s interval when foregrounded; triggered by broadcast intent when backgrounded
+- mtime polling watcher: 30s interval when foregrounded; paused in the background, one catch-up poll on return
 - Gestures:
   - Edge swipe (within 20px of left edge) → sidebar via `@capacitor/gesture`
   - Long-press `[[link]]` (500ms touch hold) → quick-peek overlay
@@ -205,7 +205,7 @@ user can run on their home server or VPS.
 - HTTPS via reverse proxy (Caddy/nginx); server listens on HTTP/8080
 - `Dockerfile`: multi-stage build; `VAULT_DIR=/data`, `SYNC_TOKEN`, `PORT=8080`; `VOLUME ["/data"]`
 - Desktop sync client (`SyncEngine`): poll `/api/files` on 60s interval; push local-newer files; pull server-newer files; on `409` write conflict file and trigger M5 conflict flow
-- Mobile sync client: same protocol via `SyncPlugin`/`SyncForegroundService`; 120s interval background
+- Mobile sync client: same protocol; JS `SyncEngine` every 120s while the app is open, native background sync about every 15 minutes (see M6)
 - Settings screen: radio (Syncthing / Server / None), server URL + token inputs, test-connection button
 - ETag cache persisted to `app.getPath('userData')` JSON; survives restarts
 - Integration tests for all routes: supertest; happy path, 409, 401, 404

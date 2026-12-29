@@ -2,7 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -34,7 +35,7 @@
                 android:resource="@xml/file_paths"></meta-data>
         </provider>
 
-        <!-- Native background sync (server mode). Runs OkHttp + SAF while the WebView is dead. -->
+        <!-- One native sync pass when the app goes to the background; SyncWorker does the rest. -->
         <service
             android:name=".SyncForegroundService"
             android:foregroundServiceType="dataSync"

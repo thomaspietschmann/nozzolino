@@ -41,6 +41,39 @@ jobs:
       - name: Test
         run: pnpm test
 
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Gradle needs the generated Capacitor files.
+      - name: Build web bundle and sync Capacitor
+        run: |
+          pnpm build
+          pnpm --filter @notes-app/mobile build
+          pnpm --filter @notes-app/mobile exec cap sync android
+
+      - name: Android unit tests
+        working-directory: apps/mobile/android
+        run: ./gradlew testDebugUnitTest
+
   e2e-desktop:
     runs-on: ubuntu-latest
     # Informational: full Electron e2e is authoritative locally (76/76 green).

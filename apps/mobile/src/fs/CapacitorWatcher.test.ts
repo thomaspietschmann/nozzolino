@@ -167,3 +167,64 @@ describe('CapacitorWatcher — conflict diff (M6.5)', () => {
     watcher.close();
   });
 });
+
+describe('CapacitorWatcher — note diff', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Lists mtimes like CapacitorVaultFS does on Android. */
+  class ListingWithMtimes extends MemoryVaultFS {
+    mtime = 1;
+    override async listDirectory(path: string) {
+      return (await super.listDirectory(path)).map((e) => ({ ...e, mtime: this.mtime }));
+    }
+  }
+
+  it('does not stat notes when the listing provides mtimes', async () => {
+    const fs = new ListingWithMtimes();
+    fs.seed('Note.md', NOTE_CONTENT);
+    const index = await buildVaultIndex(fs);
+    const stat = vi.spyOn(fs, 'stat');
+    const emit = vi.fn();
+
+    const watcher = watchVaultByPoll(fs, index, emit, new Map());
+    await flushAsync(10);
+    vi.advanceTimersByTime(30_000);
+    await flushAsync(10);
+    expect(emit).not.toHaveBeenCalled();
+    expect(stat).not.toHaveBeenCalled();
+
+    fs.mtime = 2;
+    vi.advanceTimersByTime(30_000);
+    await flushAsync(20);
+    expect(emit).toHaveBeenCalledWith(
+      'vault:fileChanged',
+      expect.objectContaining({ event: 'change', relativePath: 'Note.md' }),
+    );
+
+    watcher.close();
+  });
+
+  it('does not report notes as deleted when a folder cannot be listed', async () => {
+    const fs = new MemoryVaultFS();
+    fs.seed('Note.md', NOTE_CONTENT);
+    const index = await buildVaultIndex(fs);
+    const emit = vi.fn();
+
+    const watcher = watchVaultByPoll(fs, index, emit, new Map());
+    await flushAsync(10);
+    vi.spyOn(fs, 'listDirectory').mockRejectedValue(new Error('permission revoked'));
+    vi.advanceTimersByTime(30_000);
+    await flushAsync(10);
+
+    expect(emit).not.toHaveBeenCalled();
+    expect(index.getNoteByPath('Note.md')).toBeDefined();
+
+    watcher.close();
+  });
+});

@@ -1,7 +1,7 @@
 import { App } from '@capacitor/app';
 import type { PluginListenerHandle } from '@capacitor/core';
-import type { VaultFS, VaultIndex, ConflictScanEntry } from '@notes-app/vault';
-import { scanVault } from '@notes-app/vault';
+import type { DirEntry, VaultFS, VaultIndex, ConflictScanEntry } from '@notes-app/vault';
+import { scanVaultEntries } from '@notes-app/vault';
 import type { NoteRecord, ConflictRecord } from '@notes-app/common';
 import { sha1Hex } from '@notes-app/common';
 
@@ -39,8 +39,10 @@ const POLL_INTERVAL_MS = 30_000;
  * Start an mtime-poll watcher for the open vault.
  *
  * Every POLL_INTERVAL_MS the watcher:
- * 1. Calls scanVault() to get the current list of .md files.
- * 2. stat()s each file and diffs against a path→mtime snapshot.
+ * 1. Calls scanVaultEntries() to get the current .md files. If a folder cannot be
+ *    listed the poll is skipped, because its notes would look deleted.
+ * 2. Diffs their mtimes against a path→mtime snapshot. stat() is only called for
+ *    entries whose listing has no mtime (each call is a bridge round-trip).
  * 3. For new/changed files: reads content, checks SHA-1 against
  *    `selfWriteHashes` (populated via VaultOpsContext.onDidWrite in the
  *    bridge). Own writes are silently skipped; external changes (e.g.
@@ -77,14 +79,16 @@ export function watchVaultByPoll(
   let polling = false;
   let appStateHandle: PluginListenerHandle | null = null;
 
+  const mtimeOf = async (entry: DirEntry): Promise<number> =>
+    entry.mtime ?? (await vaultFS.stat(entry.path)).mtime.getTime();
+
   // ── Seed snapshots from the current vault state ─────────────────────────
   void (async () => {
-    const paths = await scanVault(vaultFS);
+    const entries = await scanVaultEntries(vaultFS).catch(() => []);
     await Promise.all(
-      paths.map(async (relPath) => {
+      entries.map(async (entry) => {
         try {
-          const { mtime } = await vaultFS.stat(relPath);
-          snapshot.set(relPath, mtime.getTime());
+          snapshot.set(entry.path, await mtimeOf(entry));
         } catch {
           // Unreadable on seed — will be picked up on the first poll.
         }
@@ -109,15 +113,20 @@ export function watchVaultByPoll(
     if (polling) return; // skip if the previous tick hasn't finished
     polling = true;
     try {
-      const currentPaths = await scanVault(vaultFS);
-      const currentSet = new Set(currentPaths);
+      let entries: DirEntry[];
+      try {
+        entries = await scanVaultEntries(vaultFS);
+      } catch {
+        return; // try again next poll
+      }
+      const currentSet = new Set(entries.map((entry) => entry.path));
 
       // Check for new or changed files.
       await Promise.all(
-        currentPaths.map(async (relPath) => {
+        entries.map(async (entry) => {
+          const relPath = entry.path;
           try {
-            const { mtime } = await vaultFS.stat(relPath);
-            const mtimeMs = mtime.getTime();
+            const mtimeMs = await mtimeOf(entry);
             const prev = snapshot.get(relPath);
             if (prev === mtimeMs) return; // unchanged
 
