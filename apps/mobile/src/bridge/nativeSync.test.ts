@@ -10,6 +10,7 @@ let etagStore: Record<string, Record<string, string>>;
 let appStateListener: ((state: { isActive: boolean }) => void) | undefined;
 let releaseStop: (() => void) | undefined;
 let releaseList: (() => void) | undefined;
+let releaseEtags: (() => void) | undefined;
 
 const scopeKey = (o: { vaultUri: string; serverUrl: string }) => `${o.vaultUri}|${o.serverUrl}`;
 
@@ -28,6 +29,7 @@ const plugins: Record<string, Record<string, (o: never) => Promise<unknown>>> = 
       etags: etagStore[scopeKey(o)] ?? {},
     }),
     setEtags: async (o: { vaultUri: string; serverUrl: string; etags: Record<string, string> }) => {
+      if (releaseEtags) await new Promise<void>((resolve) => (releaseEtags = resolve));
       etagStore[scopeKey(o)] = o.etags;
     },
     requestNotificationPermission: async () => {
@@ -101,6 +103,7 @@ describe('sync hand-off between the JS engine and native background sync', () =>
     etagStore = {};
     releaseStop = undefined;
     releaseList = undefined;
+    releaseEtags = undefined;
 
     const storage = new Map<string, string>();
     vi.stubGlobal('window', {});
@@ -140,17 +143,37 @@ describe('sync hand-off between the JS engine and native background sync', () =>
 
   it('finishes the running JS pass before switching to another vault', async () => {
     const invoke = await openApp();
-    releaseList = () => undefined;
+    // Requests are cancelled by the switch, but local work of the pass has to finish.
+    releaseEtags = () => undefined;
     await invoke('vault:open', 'content://vault');
     await settle();
     calls = [];
     const opened = invoke('vault:open', 'content://other');
     await settle();
     expect(calls).not.toContain('setRoot');
-    releaseList();
-    releaseList = undefined;
+    releaseEtags();
+    releaseEtags = undefined;
     await opened;
     expect(calls).toContain('setRoot');
+  });
+
+  it('opens a vault and hands over to native although the server never answers', async () => {
+    const invoke = await openApp();
+    releaseList = () => undefined; // the listing hangs from here on
+    await invoke('vault:open', 'content://vault');
+    await settle();
+    calls = [];
+    const opened = invoke('vault:open', 'content://other');
+    await settle();
+    expect(calls).toContain('setRoot'); // the old pass was cancelled
+    await opened;
+    await settle();
+    appStateListener!({ isActive: false });
+    await settle();
+    expect(calls).not.toContain('start');
+    await vi.advanceTimersByTimeAsync(80_000);
+    await settle();
+    expect(calls).toContain('start');
   });
 
   it('stops a leftover native pass even if server sync is off', async () => {

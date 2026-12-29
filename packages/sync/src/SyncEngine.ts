@@ -60,7 +60,8 @@ interface Version<T> {
 /** Access to both sides of a file; text and attachments differ only in this. */
 interface FileIO<T> {
   readLocal(path: string): Promise<Version<T>>;
-  writeLocal(path: string, content: T): Promise<void>;
+  /** Rejects if the local file is no longer `expected` (null: absent). */
+  writeLocal(path: string, content: T, expected?: T | null): Promise<void>;
   /** `listedEtag` is used to verify the download if a proxy dropped the ETag header. */
   fetch(path: string, listedEtag?: string): Promise<Version<T>>;
   /** Resolves with the server's version when the upload was rejected as a conflict. */
@@ -156,10 +157,11 @@ export class SyncEngine {
 
   /**
    * Stops this engine for good. A running pass makes no further file or server
-   * access, so the vault may be switched right away.
+   * access and its requests are cancelled, so the vault may be switched right away.
    */
   stop(): void {
     this.stopped = true;
+    this.deps.client.abort?.();
   }
 
   /**
@@ -441,7 +443,7 @@ export class SyncEngine {
     const local = await io.readLocal(path);
     if (known !== undefined && local.etag === known) {
       if (!planned.local.has(path)) return; // not checked by the guard; next pass
-      await this.fs.deleteFile(path);
+      await this.fs.deleteFile(path, typeof local.content === 'string' ? local.content : undefined);
       cache.delete(path);
       result.deletedLocal.push(path);
       await this.deps.onLocalDelete?.(path);
@@ -517,7 +519,7 @@ export class SyncEngine {
       cache.set(path, server.etag);
       return;
     }
-    await io.writeLocal(path, server.content);
+    await io.writeLocal(path, server.content, local ? local.content : null);
     cache.set(path, server.etag);
     result.pulled.push(path);
     if (!this.stopped) {
@@ -539,7 +541,7 @@ export class SyncEngine {
       const content = await this.fs.readFile(path);
       return { content, etag: await this.deps.hash(content) };
     },
-    writeLocal: (path, content) => this.fs.writeFile(path, content),
+    writeLocal: (path, content, expected) => this.fs.writeFile(path, content, expected),
     fetch: async (path, listedEtag = '') => {
       const { content, etag } = await this.client.getFile(path);
       return this.verified(path, content, await this.deps.hash(content), etag || listedEtag);

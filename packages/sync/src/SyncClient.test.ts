@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { SyncClient, SyncError } from './SyncClient.js';
 
 function jsonResponse(body: unknown, init?: ResponseInit): Response {
@@ -111,5 +111,54 @@ describe('SyncClient', () => {
       async () => new Response('\uFEFFtext', { headers: { ETag: 'W/"abc"' } }),
     );
     expect(await client.getFile('a.md')).toEqual({ content: '\uFEFFtext', etag: 'abc' });
+  });
+});
+
+describe('SyncClient timeouts', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  const never = new Promise<never>(() => {});
+  /** 'pending' or the error message after `ms`. */
+  const stateAfter = async (request: Promise<unknown>, ms: number): Promise<string> => {
+    let state = 'pending';
+    request.then(
+      () => (state = 'done'),
+      (err: unknown) => (state = (err as Error).message),
+    );
+    await vi.advanceTimersByTimeAsync(ms);
+    return state;
+  };
+
+  it('gives up on a server that never answers, without an HTTP status', async () => {
+    let signal: AbortSignal | null | undefined;
+    const client = new SyncClient('http://h', 'tok', (_url, init) => {
+      signal = init?.signal;
+      return never;
+    });
+    const list = client.listFiles();
+    expect(await stateAfter(list, 60_000)).toBe('Request timed out');
+    expect(signal?.aborted).toBe(true);
+    await expect(list).rejects.toMatchObject({ name: 'SyncError', status: undefined });
+  });
+
+  it('gives up on a response body that stalls', async () => {
+    const stalled = new Response(new ReadableStream(), { headers: { 'Content-Length': '10' } });
+    const client = new SyncClient('http://h', 'tok', async () => stalled);
+    expect(await stateAfter(client.getFile('a.md'), 61_000)).toBe('Request timed out');
+  });
+
+  it('gives large attachments more time', async () => {
+    const client = new SyncClient('http://h', 'tok', () => never);
+    const upload = client.putBinary('big.bin', new Uint8Array(20_000_000));
+    expect(await stateAfter(upload, 400_000)).toBe('pending');
+    expect(await stateAfter(upload, 60_000)).toBe('Request timed out');
+  });
+
+  it('abort() cancels running requests at once', async () => {
+    const client = new SyncClient('http://h', 'tok', () => never);
+    const list = client.listFiles();
+    client.abort();
+    expect(await stateAfter(list, 0)).toBe('Request cancelled');
   });
 });

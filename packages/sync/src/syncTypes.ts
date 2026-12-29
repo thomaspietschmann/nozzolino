@@ -14,8 +14,13 @@ export interface ServerFileEntry {
  */
 export interface SyncFS {
   readFile(path: string): Promise<string>;
-  writeFile(path: string, content: string): Promise<void>;
-  deleteFile(path: string): Promise<void>;
+  /**
+   * `expected` is the note text the engine compared against (null: no file). Implementations
+   * that share the vault with an editor must reject if the file differs from it by now.
+   */
+  writeFile(path: string, content: string, expected?: string | null): Promise<void>;
+  /** See writeFile for `expected`. */
+  deleteFile(path: string, expected?: string): Promise<void>;
   listDirectory(path: string): Promise<{ path: string; isDirectory: boolean }[]>;
   exists(path: string): Promise<boolean>;
   /** Read a binary attachment, returning its bytes as base64. */
@@ -103,6 +108,8 @@ export interface SyncTransport {
   /** Rejects with a SyncError of status 409 when the server copy no longer matches `ifMatch`. */
   deleteFile(path: string, ifMatch?: string): Promise<void>;
   health(): Promise<{ ok: boolean; version: string }>;
+  /** Cancels all running requests; they reject. */
+  abort?(): void;
   /** Fetch a binary attachment's raw bytes + ETag. */
   getBinary(path: string): Promise<{ bytes: Uint8Array; etag: string }>;
   /**

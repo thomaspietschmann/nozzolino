@@ -11,6 +11,18 @@ export class SyncError extends Error {
   }
 }
 
+/** Time for requests without a large body, and for the first response byte of the others. */
+const REQUEST_TIMEOUT_MS = 60_000;
+/** Also decides how long a pass takes to notice that the connection is gone. */
+const HEALTH_TIMEOUT_MS = 15_000;
+/** Attachments get extra time as if the connection were this slow (bytes per second). */
+const MIN_TRANSFER_RATE = 50_000;
+/** For a response body whose size is not announced. */
+const UNKNOWN_SIZE_TIMEOUT_MS = 10 * 60_000;
+
+const transferTimeout = (bytes: number): number =>
+  REQUEST_TIMEOUT_MS + (bytes / MIN_TRANSFER_RATE) * 1000;
+
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 /**
@@ -20,6 +32,9 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 export class SyncClient implements SyncTransport {
   private readonly base: string;
   private readonly fetchImpl: FetchLike;
+  private readonly running = new Set<AbortController>();
+  /** Cancels the body download that belongs to a response. */
+  private readonly controllers = new WeakMap<Response, AbortController>();
 
   constructor(
     baseUrl: string,
@@ -31,22 +46,66 @@ export class SyncClient implements SyncTransport {
       fetchImpl ?? ((input, init) => fetch(input, init));
   }
 
-  /** Runs a request step, turning network failures into a SyncError without status. */
-  private async net<T>(step: Promise<T>): Promise<T> {
+  /** Cancels all running requests, e.g. because the vault is about to be switched. */
+  abort(): void {
+    for (const controller of this.running) controller.abort(new Error('Request cancelled'));
+  }
+
+  /**
+   * Runs a request step, turning network failures into a SyncError without status. Fails
+   * after `timeoutMs` even if the platform ignores the abort signal: a request that hangs
+   * must not block whoever waits for the sync pass.
+   */
+  private async net<T>(
+    step: Promise<T>,
+    controller: AbortController,
+    timeoutMs: number,
+  ): Promise<T> {
+    const { signal } = controller;
+    let onAbort = (): void => {};
+    const aborted = new Promise<never>((_, reject) => {
+      onAbort = () => reject(signal.reason);
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort);
+    });
+    const timer = setTimeout(() => controller.abort(new Error('Request timed out')), timeoutMs);
+    this.running.add(controller);
     try {
-      return await step;
+      return await Promise.race([step, aborted]);
     } catch (err) {
       throw new SyncError(err instanceof Error ? err.message : String(err));
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      this.running.delete(controller);
     }
   }
 
-  private request(url: string, init?: RequestInit): Promise<Response> {
-    return this.net(this.fetchImpl(url, init));
+  private async request(
+    url: string,
+    init?: RequestInit,
+    timeoutMs = REQUEST_TIMEOUT_MS,
+  ): Promise<Response> {
+    const controller = new AbortController();
+    const res = await this.net(
+      this.fetchImpl(url, { ...init, signal: controller.signal }),
+      controller,
+      timeoutMs,
+    );
+    this.controllers.set(res, controller);
+    return res;
+  }
+
+  /** Reads a response body, with a time limit that depends on its size. */
+  private body<T>(res: Response, read: () => Promise<T>): Promise<T> {
+    const length = res.headers.get('Content-Length');
+    const timeout = length === null ? UNKNOWN_SIZE_TIMEOUT_MS : transferTimeout(Number(length) || 0);
+    return this.net(read(), this.controllers.get(res) ?? new AbortController(), timeout);
   }
 
   /** Reads a body as UTF-8, keeping a BOM so the text still hashes to its ETag. */
   private async readText(res: Response): Promise<string> {
-    const bytes = await this.net(res.arrayBuffer());
+    const bytes = await this.body(res, () => res.arrayBuffer());
     return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
   }
 
@@ -72,9 +131,9 @@ export class SyncClient implements SyncTransport {
   }
 
   async health(): Promise<{ ok: boolean; version: string }> {
-    const res = await this.request(`${this.base}/api/health`);
+    const res = await this.request(`${this.base}/api/health`, undefined, HEALTH_TIMEOUT_MS);
     if (!res.ok) throw new SyncError(`health failed: ${res.status}`, res.status);
-    return (await res.json()) as { ok: boolean; version: string };
+    return (await this.body(res, () => res.json())) as { ok: boolean; version: string };
   }
 
   async listFiles(): Promise<ServerFileEntry[]> {
@@ -82,7 +141,7 @@ export class SyncClient implements SyncTransport {
       headers: this.authHeaders(),
     });
     if (!res.ok) throw new SyncError(`listFiles failed: ${res.status}`, res.status);
-    const list: unknown = await this.net(res.json());
+    const list: unknown = await this.body(res, () => res.json());
     // Anything but a well-formed list must not be mistaken for missing files.
     const valid =
       Array.isArray(list) &&
@@ -111,11 +170,11 @@ export class SyncClient implements SyncTransport {
       'Content-Type': 'application/octet-stream',
       ...this.preconditions(ifMatch),
     });
-    const res = await this.request(`${this.base}/api/files/${this.encodePath(path)}`, {
-      method: 'PUT',
-      headers,
-      body: content,
-    });
+    const res = await this.request(
+      `${this.base}/api/files/${this.encodePath(path)}`,
+      { method: 'PUT', headers, body: content },
+      transferTimeout(new TextEncoder().encode(content).length),
+    );
     if (res.status === 409) {
       return {
         ok: false,
@@ -125,7 +184,7 @@ export class SyncClient implements SyncTransport {
       };
     }
     if (!res.ok) throw new SyncError(`putFile ${path} failed: ${res.status}`, res.status);
-    const body = (await this.net(res.json())) as { etag: string };
+    const body = (await this.body(res, () => res.json())) as { etag: string };
     return { ok: true, etag: body.etag };
   }
 
@@ -134,7 +193,7 @@ export class SyncClient implements SyncTransport {
       headers: this.authHeaders(),
     });
     if (!res.ok) throw new SyncError(`getBinary ${path} failed: ${res.status}`, res.status);
-    return { bytes: new Uint8Array(await this.net(res.arrayBuffer())), etag: this.etagOf(res) };
+    return { bytes: new Uint8Array(await this.body(res, () => res.arrayBuffer())), etag: this.etagOf(res) };
   }
 
   async putBinary(
@@ -146,16 +205,16 @@ export class SyncClient implements SyncTransport {
       'Content-Type': 'application/octet-stream',
       ...this.preconditions(ifMatch),
     });
-    const res = await this.request(`${this.base}/api/files/${this.encodePath(path)}`, {
-      method: 'PUT',
-      headers,
-      body: bytes as Uint8Array<ArrayBuffer>,
-    });
+    const res = await this.request(
+      `${this.base}/api/files/${this.encodePath(path)}`,
+      { method: 'PUT', headers, body: bytes as Uint8Array<ArrayBuffer> },
+      transferTimeout(bytes.length),
+    );
     if (res.status === 409) {
       return { ok: false, conflict: true, etag: this.etagOf(res) };
     }
     if (!res.ok) throw new SyncError(`putBinary ${path} failed: ${res.status}`, res.status);
-    const body = (await this.net(res.json())) as { etag: string };
+    const body = (await this.body(res, () => res.json())) as { etag: string };
     return { ok: true, etag: body.etag };
   }
 
