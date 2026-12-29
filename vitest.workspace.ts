@@ -3,6 +3,14 @@ import { resolve } from 'path';
 
 export default defineWorkspace([
   {
+    // Repository configuration: workflows, packaging, security policy.
+    test: {
+      name: 'repo',
+      include: ['test/**/*.test.ts'],
+      environment: 'node',
+    },
+  },
+  {
     test: {
       name: 'common',
       include: ['packages/common/src/**/*.test.ts'],
