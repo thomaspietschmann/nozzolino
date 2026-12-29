@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useStore } from '../store.js';
 import { getAllTags } from '@notes-app/search';
-import { ipc } from '../ipc.js';
 
 export function CommandPalette() {
   const {
@@ -17,6 +16,7 @@ export function CommandPalette() {
     getTagFilteredNotes,
     selectNote,
     createNote,
+    exportVault,
     toggleFrontmatterPanel,
     toggleHelp,
   } = useStore();
@@ -85,7 +85,7 @@ export function CommandPalette() {
       icon: '↓',
       run: () => {
         close();
-        void ipc.exportZip();
+        void exportVault();
       },
     },
     {

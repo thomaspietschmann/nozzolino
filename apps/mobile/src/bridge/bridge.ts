@@ -553,6 +553,11 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
       return 'default';
     }
 
+    case 'app:flushDone': {
+      // Only the desktop waits for the answer; the OS does not let us delay pausing.
+      return undefined;
+    }
+
     case 'export:zip': {
       // Deferred (M6.2+): jszip in-WebView
       return null;
@@ -641,6 +646,11 @@ export function installBridge(): void {
     listeners.get(channel)!.add(handler);
     return () => listeners.get(channel)?.delete(handler);
   };
+
+  // Save pending edits before Android may freeze or kill the WebView.
+  if (Capacitor.isNativePlatform()) {
+    void App.addListener('pause', () => emit('app:flushRequest', undefined));
+  }
 
   // On native, e2eVaultPath is null — VaultOpenScreen handles the first-open/re-open flow.
   // On web (browser dev build), 'default' triggers the IndexedDB auto-open in App.tsx.

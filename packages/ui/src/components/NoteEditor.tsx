@@ -14,6 +14,12 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // AppShell keys this component per opened note, so an instance only ever holds
+  // one note; the ref merely follows a changed id of that same note.
+  const noteIdRef = useRef(noteId);
+  noteIdRef.current = noteId;
+  // The save currently running, so overlapping flushes do not write the same text twice.
+  const runningSave = useRef<{ doc: unknown; done: Promise<void> } | null>(null);
   // Stable ref holding the current editor options for use in the external-update
   // effect (V2 fix: ensures all plugins are reused, not just content).
   const optsRef = useRef<CreateEditorStateOptions>({});
@@ -28,14 +34,40 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     registerEditorFlush,
     pendingScrollTerm,
     setPendingScrollTerm,
+    contentRevision,
+    reportSaveError,
   } = useStore();
+  const appliedRevision = useRef(contentRevision);
 
-  const handleSave = useCallback(
-    (markdown: string) => {
-      void saveNote(markdown);
-    },
-    [saveNote]
-  );
+  const cancelTimer = useCallback(() => {
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    saveTimer.current = null;
+  }, []);
+
+  /** Saves the live document to this editor's own note, whichever note is active. */
+  const flush = useCallback((): Promise<void> => {
+    cancelTimer();
+    const view = viewRef.current;
+    if (!view) return Promise.resolve();
+    const { doc } = view.state;
+    if (runningSave.current?.doc === doc) return runningSave.current.done;
+
+    let markdown: string;
+    try {
+      markdown = toMarkdown(doc);
+    } catch (err) {
+      reportSaveError(err);
+      return Promise.resolve();
+    }
+    const save = {
+      doc,
+      done: saveNote(markdown, noteIdRef.current).then(() => {
+        if (runningSave.current === save) runningSave.current = null;
+      }),
+    };
+    runningSave.current = save;
+    return save.done;
+  }, [cancelTimer, saveNote, reportSaveError]);
 
   const saveImage: SaveImageFn = useCallback(
     async (blob: Blob, ext: string) => {
@@ -97,26 +129,16 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
   );
   optsRef.current = opts;
 
-  // Register an imperative flush handle so store.setTags can ensure the disk
-  // body is up to date before patching frontmatter (V1 fix).
+  // Register an imperative flush handle so the store can save the live document
+  // before it switches notes, opens the graph, patches frontmatter, etc.
   useEffect(() => {
-    const flush = async () => {
-      const view = viewRef.current;
-      if (!view) return;
-      if (saveTimer.current) {
-        clearTimeout(saveTimer.current);
-        saveTimer.current = null;
-      }
-      const markdown = toMarkdown(view.state.doc);
-      await saveNote(markdown);
-    };
     registerEditorFlush(flush);
     return () => {
       registerEditorFlush(null);
     };
-  }, [saveNote, registerEditorFlush]);
+  }, [flush, registerEditorFlush]);
 
-  // Create or destroy the view when the note changes
+  // Create the view on mount, destroy it on unmount
   useEffect(() => {
     if (!mountRef.current) return;
 
@@ -132,11 +154,8 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
 
         if (tr.docChanged) {
           setDirty(true);
-          if (saveTimer.current) clearTimeout(saveTimer.current);
-          saveTimer.current = setTimeout(() => {
-            const markdown = toMarkdown(newState.doc);
-            handleSave(markdown);
-          }, AUTOSAVE_DEBOUNCE_MS);
+          cancelTimer();
+          saveTimer.current = setTimeout(() => void flush(), AUTOSAVE_DEBOUNCE_MS);
         }
       },
     });
@@ -166,23 +185,33 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     }
 
     return () => {
-      if (saveTimer.current) clearTimeout(saveTimer.current);
+      cancelTimer();
+      // The store flushes before it closes a note. This catches any other unmount;
+      // a deleted or discarded note is no longer dirty and must not be written back.
+      const { isDirty, activeNoteId } = useStore.getState();
+      if (isDirty && activeNoteId === noteIdRef.current) void flush();
       view.destroy();
       viewRef.current = null;
     };
-    // noteId triggers full re-mount; other deps (handleSave, opts, pendingScrollTerm)
-    // are intentionally omitted — they are read via refs at call time.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- remount keyed on noteId only
-  }, [noteId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only; AppShell keys the component per note
+  }, []);
 
-  // Update content if it changes from outside (e.g. watcher reload).
+  // Update content if it changes from outside (e.g. watcher reload), signalled by
+  // contentRevision. `content` alone also changes after the editor's own saves,
+  // which must not reset the editor to the older saved text.
   // V2 fix: rebuild with the full plugin set so autocomplete/image/validation
   // are preserved, and try to keep the cursor position.
   useEffect(() => {
+    if (appliedRevision.current === contentRevision) return;
+    appliedRevision.current = contentRevision;
     const view = viewRef.current;
     if (!view) return;
-    const current = toMarkdown(view.state.doc);
-    if (current === content) return;
+    cancelTimer();
+    try {
+      if (toMarkdown(view.state.doc) === content) return;
+    } catch {
+      // The current document cannot be serialized — replace it.
+    }
 
     const prevAnchor = view.state.selection.anchor;
     const newState = createEditorState({ content, ...optsRef.current });
@@ -194,7 +223,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     } catch {
       view.updateState(newState);
     }
-  }, [content]);
+  }, [content, contentRevision, cancelTimer]);
 
   return (
     <div

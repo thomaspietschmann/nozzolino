@@ -9,6 +9,7 @@ import { GraphView } from './GraphView.js';
 import { WikilinkPeek } from './WikilinkPeek.js';
 import { CommandPalette } from './CommandPalette.js';
 import { ConflictBanner } from './ConflictBanner.js';
+import { SaveErrorBanner } from './SaveErrorBanner.js';
 import { ConflictResolver } from './ConflictResolver.js';
 import { ConflictsPanel } from './ConflictsPanel.js';
 import { HelpOverlay } from './HelpOverlay.js';
@@ -26,7 +27,7 @@ export function AppShell() {
     showConflictsPanel,
     conflicts,
     notes,
-    isDirty,
+    editorSession,
     upsertNoteRecord,
     removeNoteRecord,
     addConflict,
@@ -63,28 +64,36 @@ export function AppShell() {
 
       // ADR-0010 auto-refresh for the currently open note.
       // Skip when selfWrite=true: this event echoes our own autosave, not a foreign edit.
-      const activeNote = notes.find((n) => n.id === activeNoteId);
-      if (event.event === 'change' && !event.selfWrite && activeNote && activeNote.path === event.relativePath) {
-        if (isDirty) {
-          // Case 2: local unsaved edits — save external version as conflict file
-          try {
-            const record = await ipc.createConflictFromExternal(
-              event.relativePath,
-              new Date().toISOString(),
-            );
-            addConflict(record);
-          } catch {
-            // ignore — the watcher 'add' event for the conflict file will arrive shortly
-          }
-        } else {
+      const isOpen = () => {
+        const s = useStore.getState();
+        return s.notes.some((n) => n.id === s.activeNoteId && n.path === event.relativePath);
+      };
+      if (event.event === 'change' && !event.selfWrite && isOpen()) {
+        if (!useStore.getState().isDirty) {
           // Case 1: no unsaved edits — silently reload editor content
           try {
             const raw = await ipc.readFile(event.relativePath);
+            if (!isOpen()) return;
             const { body } = parseFrontmatter(raw);
-            setActiveNoteContent(body);
+            // The user may have started typing during the read; then it is case 2.
+            if (!useStore.getState().isDirty) {
+              setActiveNoteContent(body);
+              return;
+            }
           } catch {
             // file may be transiently unavailable
+            return;
           }
+        }
+        // Case 2: local unsaved edits — save external version as conflict file
+        try {
+          const record = await ipc.createConflictFromExternal(
+            event.relativePath,
+            new Date().toISOString(),
+          );
+          addConflict(record);
+        } catch {
+          // ignore — the watcher 'add' event for the conflict file will arrive shortly
         }
       }
     });
@@ -107,7 +116,7 @@ export function AppShell() {
       offConflictDetected();
       offConflictRemoved();
     };
-  }, [upsertNoteRecord, removeNoteRecord, addConflict, removeConflict, setActiveNoteContent, notes, activeNoteId, isDirty]);
+  }, [upsertNoteRecord, removeNoteRecord, addConflict, removeConflict, setActiveNoteContent]);
 
   // Online/offline → sync dot
   useEffect(() => {
@@ -182,6 +191,7 @@ export function AppShell() {
             ☰
           </button>
         </div>
+        <SaveErrorBanner />
         {activeNoteId && activeNoteContent !== null ? (
           <>
             <NoteHeader noteId={activeNoteId} />
@@ -191,7 +201,7 @@ export function AppShell() {
             ) : (
               <div className="flex flex-1 overflow-hidden">
                 <div className="flex-1 overflow-y-auto">
-                  <NoteEditor content={activeNoteContent} noteId={activeNoteId} />
+                  <NoteEditor key={editorSession} content={activeNoteContent} noteId={activeNoteId} />
                 </div>
                 {showFrontmatterPanel && <FrontmatterPanel noteId={activeNoteId} />}
                 {showConflictsPanel && <ConflictsPanel />}

@@ -5,7 +5,7 @@ import { lineDiff } from '@notes-app/sync';
 import type { DiffSegment } from '@notes-app/sync';
 
 export function ConflictResolver() {
-  const { activeConflict, notes, resolveConflict, setActiveConflict } = useStore();
+  const { activeConflict, notes, resolveConflict, setActiveConflict, flushPendingEdits } = useStore();
 
   const [currentContent, setCurrentContent] = useState<string>('');
   const [conflictContent, setConflictContent] = useState<string>('');
@@ -16,10 +16,14 @@ export function ConflictResolver() {
   useEffect(() => {
     if (!activeConflict) return;
     setLoading(true);
-    Promise.all([
-      ipc.readFile(activeConflict.notePath),
-      ipc.readFile(activeConflict.conflictFilePath),
-    ])
+    // Save pending edits first so that they are part of the "current" version.
+    flushPendingEdits()
+      .then(() =>
+        Promise.all([
+          ipc.readFile(activeConflict.notePath),
+          ipc.readFile(activeConflict.conflictFilePath),
+        ])
+      )
       .then(([current, conflict]) => {
         setCurrentContent(current);
         setConflictContent(conflict);
@@ -31,7 +35,7 @@ export function ConflictResolver() {
         setMergeText('');
       })
       .finally(() => setLoading(false));
-  }, [activeConflict]);
+  }, [activeConflict, flushPendingEdits]);
 
   // Close on Escape
   useEffect(() => {

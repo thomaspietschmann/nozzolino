@@ -1,7 +1,6 @@
 import React, { useState } from 'react';
 import { useStore } from '../store.js';
 import type { SyncStatus } from '@notes-app/common';
-import { ipc } from '../ipc.js';
 import { FileTree } from './FileTree.js';
 import { MonthBrowser } from './MonthBrowser.js';
 import { SyncSettings } from './SyncSettings.js';
@@ -13,7 +12,7 @@ import { ACCENT_PRESETS } from '@notes-app/common';
 const isMacOS = typeof window !== 'undefined' && window.electronAPI?.platform === 'darwin';
 
 export function Sidebar() {
-  const { notes, vaultRoot, createNote, theme, accent, setTheme, setAccent, syncStatus, toggleConflictsPanel, toggleHelp, sidebarOpen, setSidebarOpen } =
+  const { notes, vaultRoot, createNote, theme, accent, setTheme, setAccent, syncStatus, toggleConflictsPanel, toggleHelp, exportVault, sidebarOpen, setSidebarOpen } =
     useStore();
   const [newNoteTitle, setNewNoteTitle] = useState('');
   const [showNewNote, setShowNewNote] = useState(false);
@@ -163,7 +162,7 @@ export function Sidebar() {
 
           <div className="space-y-1.5">
             <button
-              onClick={() => void ipc.exportZip()}
+              onClick={() => void exportVault()}
               className="w-full text-xs py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
             >
               ↓ Export vault to ZIP…
