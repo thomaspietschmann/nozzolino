@@ -55,6 +55,10 @@ docker run -d -e SYNC_TOKEN=your-secret -p 8080:8080 \
   -v /path/to/vault:/data notes-sync-server
 ```
 
+The server only starts with a `SYNC_TOKEN` you chose yourself. The Android app needs an
+`https://` address, so put a reverse proxy (Caddy, nginx) with HTTPS in front of the server.
+A plain `http://` address works on the desktop only.
+
 ### End-to-end tests
 
 ```bash
