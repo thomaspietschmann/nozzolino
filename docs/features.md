@@ -192,6 +192,9 @@ Open the sidebar **⚙ Settings** panel → **Sync** and pick a mode:
 - **Syncthing** — the app only watches files and resolves conflicts; transport is handled externally.
 - **Server** — enter the server **URL** and **token**, then **Test** the connection. The app polls the
   server (~60s on desktop, ~120s on mobile foreground), pushing local changes and pulling remote ones.
+  On Android it also syncs when you leave the app and then about every 15 minutes in the background;
+  Android may delay this while the phone is idle. If most of the vault seems to be missing on one
+  side, background sync deletes nothing and shows a notification instead.
   When both sides changed the same note, it falls back to the same conflict-resolution flow as Syncthing.
 - **None** — no sync.
 
