@@ -1,15 +1,21 @@
 import { ipcMain, dialog } from 'electron';
-import type { BrowserWindow } from 'electron';
+import type { OpenDialogOptions } from 'electron';
 import { IPC } from '@notes-app/common';
 import type { SyncSettings } from '@notes-app/common';
 import * as vault from '../vaultManager.js';
 import * as settings from '../store.js';
 import * as syncManager from '../syncManager.js';
+import { getMainWindow } from '../mainWindow.js';
 
-export function registerIpcHandlers(win: BrowserWindow) {
+function showOpenDialog(options: OpenDialogOptions) {
+  const win = getMainWindow();
+  return win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options);
+}
+
+export function registerIpcHandlers() {
   // ─── Dialog ──────────────────────────────────────────────────────────────
   ipcMain.handle(IPC.DIALOG_OPEN_FOLDER, async () => {
-    const result = await dialog.showOpenDialog(win, {
+    const result = await showOpenDialog({
       properties: ['openDirectory'],
       title: 'Open vault folder',
     });
@@ -18,7 +24,7 @@ export function registerIpcHandlers(win: BrowserWindow) {
 
   // ─── Vault ───────────────────────────────────────────────────────────────
   ipcMain.handle(IPC.VAULT_OPEN, async (_event, vaultPath: string) => {
-    const notes = await vault.openVault(vaultPath, win);
+    const notes = await vault.openVault(vaultPath);
     await settings.addRecentVault(vaultPath);
     return notes;
   });
@@ -97,7 +103,7 @@ export function registerIpcHandlers(win: BrowserWindow) {
 
   ipcMain.handle(IPC.SYNC_SET_CONFIG, async (_event, config: SyncSettings) => {
     await settings.setSyncConfig(config);
-    vault.applySyncConfig(config, win);
+    vault.applySyncConfig(config);
   });
 
   ipcMain.handle(IPC.SYNC_TEST_CONNECTION, async (_event, url: string, token: string) => {
@@ -110,7 +116,7 @@ export function registerIpcHandlers(win: BrowserWindow) {
 
   // ─── Export ──────────────────────────────────────────────────────────────
   ipcMain.handle(IPC.EXPORT_ZIP, async () => {
-    return vault.exportZip(win);
+    return vault.exportZip();
   });
 
   // ─── Import — Anytype (M8) ────────────────────────────────────────────────
@@ -118,7 +124,7 @@ export function registerIpcHandlers(win: BrowserWindow) {
     // E2E injection: skip the native dialog when a fixture path is provided.
     const injected = process.env['E2E_IMPORT_ZIP'];
     if (injected) return injected;
-    const result = await dialog.showOpenDialog(win, {
+    const result = await showOpenDialog({
       title: 'Import from Anytype',
       properties: ['openFile'],
       filters: [{ name: 'Anytype export', extensions: ['zip'] }],
@@ -131,6 +137,6 @@ export function registerIpcHandlers(win: BrowserWindow) {
   });
 
   ipcMain.handle(IPC.IMPORT_ANYTYPE_RUN, async (_event, filePath: string) => {
-    return vault.importAnytypeRun(filePath, win);
+    return vault.importAnytypeRun(filePath);
   });
 }

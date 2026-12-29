@@ -1,7 +1,8 @@
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import { app } from 'electron';
-import { InMemoryEtagCache } from '@notes-app/sync';
+import { InMemoryEtagCache, etagCacheScope } from '@notes-app/sync';
+import { writeJsonAtomic } from './writeJson.js';
 
 type AllCaches = Record<string, Record<string, string>>;
 
@@ -18,24 +19,38 @@ async function readAll(): Promise<AllCaches> {
   }
 }
 
+/** Serialises read-modify-write cycles on the file shared by all scopes. */
+let writeQueue: Promise<unknown> = Promise.resolve();
+
 /**
- * Disk-backed ETag cache keyed by vault path, so switching vaults is safe and
- * the last-acknowledged server state survives restarts (M7).
+ * Disk-backed ETag cache keyed by vault path and server URL, so switching either
+ * is safe and the last-acknowledged server state survives restarts (M7).
  */
 export class FileEtagCache extends InMemoryEtagCache {
-  constructor(private readonly vaultKey: string) {
+  private readonly scope: string;
+
+  constructor(
+    private readonly vaultPath: string,
+    serverUrl: string,
+  ) {
     super();
+    this.scope = etagCacheScope(vaultPath, serverUrl);
   }
 
   override async load(): Promise<void> {
     const all = await readAll();
-    this.fromJSON(all[this.vaultKey] ?? {});
+    this.fromJSON(all[this.scope] ?? {});
   }
 
-  override async persist(): Promise<void> {
-    const all = await readAll();
-    all[this.vaultKey] = this.toJSON();
-    await fs.mkdir(app.getPath('userData'), { recursive: true });
-    await fs.writeFile(cachePath(), JSON.stringify(all), 'utf-8');
+  override persist(): Promise<void> {
+    const write = writeQueue.then(async () => {
+      const all = await readAll();
+      // Entries of older versions were keyed by vault only and cannot be trusted.
+      delete all[this.vaultPath];
+      all[this.scope] = this.toJSON();
+      await writeJsonAtomic(cachePath(), all);
+    });
+    writeQueue = write.catch(() => undefined);
+    return write;
   }
 }
