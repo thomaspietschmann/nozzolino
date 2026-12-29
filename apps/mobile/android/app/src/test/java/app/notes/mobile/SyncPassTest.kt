@@ -36,7 +36,7 @@ class SyncPassTest {
 
         override fun put(path: String, bytes: ByteArray, ifMatch: String?): Boolean {
             record("PUT $path")
-            if (ifMatch != null && files[path]?.etag() != ifMatch) return false
+            if (files[path]?.etag() != ifMatch) return false
             files[path] = bytes.toString(Charsets.UTF_8)
             return true
         }
@@ -189,6 +189,33 @@ class SyncPassTest {
         assertEquals("C", tree.text("C.md"))
         assertEquals("1", tree.text("Z.md"))
         assertEquals("2", server.files["Z.md"])
+    }
+
+    @Test
+    fun aFileTooLargeForMemoryDoesNotStopTheOthers() {
+        tree.put("A.mp4", "huge")
+        tree.put("B.md", "new")
+        tree.onCall = { op, id -> if (op == "read" && id == "A.mp4") throw OutOfMemoryError() }
+        assertEquals(PassResult.Done(emptyList(), listOf("A.mp4")), run())
+        assertEquals("new", server.files["B.md"])
+    }
+
+    @Test
+    fun noteCreatedOnTheServerMeanwhileIsNotOverwritten() {
+        tree.put("A.md", "mine")
+        server.onCall = { if (it == "PUT A.md") server.files["A.md"] = "theirs" }
+        assertEquals(PassResult.Done(listOf("A.md"), emptyList()), run())
+        assertEquals("theirs", server.files["A.md"])
+        assertNull(known["A.md"])
+    }
+
+    @Test
+    fun entriesGoneOnBothSidesDoNotHideAMassDelete() {
+        for (i in 1..7) synced("$i.md", "$i")
+        for (i in 1..4) tree.remove("$i.md")
+        for (i in 8..20) known["$i.md"] = "old"
+        assertEquals(PassResult.Held(4), run())
+        assertEquals(7, server.files.size)
     }
 
     @Test

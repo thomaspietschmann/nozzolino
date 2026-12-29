@@ -35,7 +35,7 @@ class SyncPass(
             if (!mayContinue()) return PassResult.Cancelled
             val etag = try {
                 files.read(path)?.let(::etagOf)
-            } catch (e: Exception) {
+            } catch (e: Throwable) { // also OutOfMemoryError for a huge attachment
                 log("cannot read $path: ${e.message}")
                 null
             }
@@ -51,7 +51,9 @@ class SyncPass(
         val deletes = plan.values.count {
             it == SyncAction.DELETE_LOCAL || it == SyncAction.DELETE_REMOTE
         }
-        if (isMassDelete(deletes, known.size, localPaths.size, remote.size)) {
+        val present = remote.keys + localPaths
+        val knownCount = known.keys.count { it in present }
+        if (isMassDelete(deletes, knownCount, localPaths.size, remote.size)) {
             return PassResult.Held(deletes)
         }
 
@@ -61,7 +63,7 @@ class SyncPass(
             try {
                 val settled = apply(path, action, local[path], remote[path])
                 if (!settled) conflicts.add(path)
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 log("$action $path failed: ${e.message}")
                 failed.add(path)
             }

@@ -61,8 +61,8 @@ class SyncRulesTest {
         assertEquals(false, isMassDelete(deletes = 0, knownCount = 9, localCount = 0, serverCount = 0))
         assertEquals(true, isMassDelete(deletes = 1, knownCount = 1, localCount = 0, serverCount = 1))
         assertEquals(true, isMassDelete(deletes = 3, knownCount = 3, localCount = 3, serverCount = 0))
-        assertEquals(false, isMassDelete(deletes = 5, knownCount = 6, localCount = 1, serverCount = 6))
-        assertEquals(true, isMassDelete(deletes = 6, knownCount = 10, localCount = 4, serverCount = 10))
+        assertEquals(false, isMassDelete(deletes = 3, knownCount = 4, localCount = 1, serverCount = 4))
+        assertEquals(true, isMassDelete(deletes = 4, knownCount = 7, localCount = 3, serverCount = 7))
         assertEquals(false, isMassDelete(deletes = 6, knownCount = 100, localCount = 94, serverCount = 100))
     }
 

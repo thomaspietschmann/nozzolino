@@ -48,10 +48,16 @@ fun decide(local: String?, known: String?, server: String?): SyncAction = when {
     else -> SyncAction.CONFLICT
 }
 
-/** More deletions than this in one pass are suspicious if they also hit most of the vault. */
-private const val MAX_UNQUESTIONED_DELETES = 5
+/**
+ * More deletions than this in one pass are suspicious if they also hit most of the vault.
+ * Same limit as MASS_DELETE_MIN in packages/sync.
+ */
+private const val MAX_UNQUESTIONED_DELETES = 3
 
-/** True if the planned deletions look like a missing vault rather than like user actions. */
+/**
+ * True if the planned deletions look like a missing vault rather than like user actions.
+ * [knownCount] counts the synced files that still exist on at least one side.
+ */
 fun isMassDelete(deletes: Int, knownCount: Int, localCount: Int, serverCount: Int): Boolean {
     if (deletes == 0) return false
     if (localCount == 0 || serverCount == 0) return true
