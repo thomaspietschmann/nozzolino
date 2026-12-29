@@ -111,3 +111,36 @@ Body text here.`;
     expect(roundtripped.emoji).toBe('🚀');
   });
 });
+
+describe('parseFrontmatter — not a frontmatter block', () => {
+  const asBody = (content: string) => {
+    expect(parseFrontmatter(content)).toEqual({ frontmatter: { tags: [] }, body: content });
+  };
+
+  it('treats invalid YAML as body instead of throwing', () => {
+    asBody('---\ntitle: a: b\n---\nbody');
+  });
+
+  it('treats text between two horizontal rules as body', () => {
+    asBody('---\n\nSome intro text\n\n---\n\nrest');
+  });
+
+  it('treats a list between two horizontal rules as body', () => {
+    asBody('---\n- one\n- two\n---\nrest');
+  });
+
+  it('accepts an empty block as empty frontmatter', () => {
+    expect(parseFrontmatter('---\n\n---\nbody')).toMatchObject({
+      frontmatter: { tags: [] },
+      body: 'body',
+    });
+  });
+
+  it('only accepts a line that is exactly --- as closing delimiter', () => {
+    const { frontmatter, body } = parseFrontmatter('---\nid: x\nnote: |\n  a\n--- \r\nbody');
+    expect(frontmatter.id).toBe('x');
+    expect(body).toBe('body');
+    asBody('---\nid: x\n----\nbody');
+    asBody('---\nid: x\n---text\nbody');
+  });
+});
