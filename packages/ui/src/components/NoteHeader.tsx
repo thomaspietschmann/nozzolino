@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useStore, errorMessage } from '../store.js';
-import { insertTableInActiveEditor } from '../activeEditor.js';
+import { focusActiveEditor, insertTableInActiveEditor } from '../activeEditor.js';
+import { EmojiPicker } from './EmojiPicker.js';
 
 interface NoteHeaderProps {
   noteId: string;
@@ -8,8 +9,11 @@ interface NoteHeaderProps {
 
 export function NoteHeader({ noteId }: NoteHeaderProps) {
   const note = useStore((s) => s.notes.find((n) => n.id === noteId));
-  const { renameNote, isDirty, graphOpen, toggleGraph } = useStore();
-  const [editing, setEditing] = useState(false);
+  const { renameNote, isDirty, graphOpen, toggleGraph, titleFocusNoteId, clearTitleFocus } = useStore();
+  const [clicked, setEditing] = useState(false);
+  // A new note starts with its title.
+  const editing = clicked || titleFocusNoteId === noteId;
+  const cancelled = useRef(false);
   const [title, setTitle] = useState(note?.title ?? '');
   const [renameError, setRenameError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -23,13 +27,23 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
   }, [noteId]);
 
   useEffect(() => {
-    if (editing) inputRef.current?.select();
-  }, [editing]);
+    if (!editing) return;
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, [editing, noteId]);
+
+  /** Leaves the title, which commits it, and continues in the text. */
+  const leaveTitle = () => {
+    inputRef.current?.blur();
+    focusActiveEditor();
+  };
 
   const commit = async () => {
     setEditing(false);
+    clearTitleFocus();
     setRenameError(null);
-    const trimmed = title.trim();
+    const trimmed = cancelled.current ? '' : title.trim();
+    cancelled.current = false;
     if (!trimmed || trimmed === note?.title) {
       setTitle(note?.title ?? '');
       return;
@@ -46,7 +60,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
 
   return (
     <div className="flex items-center gap-2 px-12 pt-8 pb-2 border-b border-zinc-200 dark:border-zinc-800">
-      {note.emoji && <span className="text-2xl">{note.emoji}</span>}
+      <EmojiPicker noteId={noteId} className="text-2xl" />
       {editing ? (
         <input
           ref={inputRef}
@@ -54,13 +68,13 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
           onChange={(e) => setTitle(e.target.value)}
           onBlur={() => void commit()}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') void commit();
-            if (e.key === 'Escape') {
-              setTitle(note.title);
-              setEditing(false);
-            }
+            if (e.key !== 'Enter' && e.key !== 'Escape') return;
+            e.preventDefault();
+            cancelled.current = e.key === 'Escape';
+            leaveTitle();
           }}
-          className="flex-1 text-2xl font-bold bg-transparent text-zinc-900 dark:text-zinc-100 outline-none border-b border-accent"
+          aria-label="Note title"
+          className="flex-1 min-w-0 text-2xl font-bold bg-transparent text-zinc-900 dark:text-zinc-100 outline-none border-b border-accent"
         />
       ) : (
         <h1

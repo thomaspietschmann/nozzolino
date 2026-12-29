@@ -1,5 +1,5 @@
 import { IPC } from '@notes-app/common';
-import type { NoteRecord, ConflictRecord, SyncSettings, SyncStatus } from '@notes-app/common';
+import type { FolderOverview, NoteRecord, ConflictRecord, SyncSettings, SyncStatus } from '@notes-app/common';
 
 export interface TestConnectionResult {
   ok: boolean;
@@ -55,6 +55,11 @@ export const ipc = {
     return window.electronAPI.invoke<NoteRecord[]>(IPC.VAULT_OPEN, vaultPath);
   },
 
+  /** What is in a folder the user picked; null if it has been opened as a vault before. */
+  inspectVault(vaultPath: string): Promise<FolderOverview | null> {
+    return window.electronAPI.invoke<FolderOverview | null>(IPC.VAULT_INSPECT, vaultPath);
+  },
+
   getRecentVaults(): Promise<RecentVault[]> {
     return window.electronAPI.invoke<RecentVault[]>(IPC.VAULT_GET_RECENT);
   },
@@ -81,8 +86,24 @@ export const ipc = {
     );
   },
 
-  createFile(title: string): Promise<NoteRecord> {
-    return window.electronAPI.invoke<NoteRecord>(IPC.FILE_CREATE, title);
+  /** Creates an empty note in the folder `dir`, by default the vault root. */
+  createFile(title: string, dir?: string): Promise<NoteRecord> {
+    return window.electronAPI.invoke<NoteRecord>(IPC.FILE_CREATE, title, dir);
+  },
+
+  /** Moves a note to the folder `targetDir`, '' for the vault root. */
+  moveFile(relativePath: string, targetDir: string): Promise<RenameResult> {
+    return window.electronAPI.invoke<RenameResult>(IPC.FILE_MOVE, relativePath, targetDir);
+  },
+
+  /** Creates a folder and returns its path. */
+  createFolder(parent: string, name: string): Promise<string> {
+    return window.electronAPI.invoke<string>(IPC.FOLDER_CREATE, parent, name);
+  },
+
+  /** Folders without files. All others follow from the note paths. */
+  listEmptyFolders(): Promise<string[]> {
+    return window.electronAPI.invoke<string[]>(IPC.FOLDER_LIST);
   },
 
   renameFile(relativePath: string, newTitle: string): Promise<RenameResult> {

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import type { NoteRecord } from '@notes-app/common';
 import { useStore } from '../store.js';
+import { ContextMenu, noteMenuItems } from './ContextMenu.js';
+import type { MenuState } from './ContextMenu.js';
 
 interface MonthBrowserProps {
   notes: NoteRecord[];
@@ -42,7 +44,8 @@ function formatMonthLabel(yyyyMM: string): string {
 }
 
 export function MonthBrowser({ notes }: MonthBrowserProps) {
-  const { activeNoteId, selectNote, setSidebarOpen } = useStore();
+  const { activeNoteId, selectNote } = useStore();
+  const [menu, setMenu] = useState<MenuState | null>(null);
   const groups = groupByMonth(notes);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
 
@@ -86,10 +89,10 @@ export function MonthBrowser({ notes }: MonthBrowserProps) {
                       : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white'
                   }`}
                   style={{ width: 'calc(100% - 8px)' }}
-                  onClick={() => {
-                    void selectNote(note.id);
-                    // Auto-close drawer on mobile after selecting a note
-                    if (window.innerWidth < 768) setSidebarOpen(false);
+                  onClick={() => void selectNote(note.id)}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    setMenu({ x: e.clientX, y: e.clientY, items: noteMenuItems(note.id) });
                   }}
                 >
                   {note.emoji && <span className="shrink-0">{note.emoji}</span>}
@@ -104,6 +107,7 @@ export function MonthBrowser({ notes }: MonthBrowserProps) {
           </div>
         );
       })}
+      <ContextMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
   );
 }

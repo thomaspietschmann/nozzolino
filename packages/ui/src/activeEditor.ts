@@ -8,6 +8,11 @@ export function setActiveEditor(view: EditorView | null): void {
   activeEditor = view;
 }
 
+/** Puts the cursor into the open note. */
+export function focusActiveEditor(): void {
+  activeEditor?.focus();
+}
+
 /** Inserts an empty 3 x 3 table at the cursor of the open note. */
 export function insertTableInActiveEditor(): void {
   if (!activeEditor) return;

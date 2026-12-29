@@ -4,7 +4,7 @@
 
 /* ─── Design tokens ─────────────────────────────────────────────────── */
 :root {
-  --accent: 99 102 241; /* Indigo default; overridden by store */
+  --accent: 217 70 239; /* Magenta default; overridden by store */
 }
 
 /* ─── ProseMirror editor ─────────────────────────────────────────────── */

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useStore } from '../store.js';
 import { getAllTags } from '@notes-app/search';
 import { insertTableInActiveEditor } from '../activeEditor.js';
+import { useVaultUi } from '../vaultUi.js';
 
 export function CommandPalette() {
   const {
@@ -23,6 +24,8 @@ export function CommandPalette() {
     toggleFrontmatterPanel,
     toggleHelp,
   } = useStore();
+
+  const openDialog = useVaultUi((s) => s.openDialog);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -71,8 +74,7 @@ export function CommandPalette() {
       icon: '＋',
       run: () => {
         close();
-        const title = debounced.trim() || 'Untitled';
-        void createNote(title);
+        void createNote(debounced.trim() || undefined);
       },
     },
     ...(activeNoteId && !graphOpen
@@ -87,6 +89,34 @@ export function CommandPalette() {
           },
         ]
       : []),
+    ...(activeNoteId
+      ? [
+          {
+            label: 'Move note to folder…',
+            icon: '→',
+            run: () => {
+              close();
+              openDialog({ kind: 'moveNote', noteId: activeNoteId });
+            },
+          },
+        ]
+      : []),
+    {
+      label: 'New folder…',
+      icon: '▤',
+      run: () => {
+        close();
+        openDialog({ kind: 'newFolder', parent: '' });
+      },
+    },
+    {
+      label: 'Switch vault…',
+      icon: '⇄',
+      run: () => {
+        close();
+        openDialog({ kind: 'switchVault' });
+      },
+    },
     {
       label: 'Toggle metadata panel',
       icon: '≡',

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { NoteRecord, AccentPresetKey, SyncStatus, ConflictRecord, NoteRename } from '@notes-app/common';
 import {
   ACCENT_PRESETS,
+  DEFAULT_ACCENT,
   SEARCH_DEBOUNCE_MS,
   parseFrontmatter,
   relinkAfterRename,
@@ -11,12 +12,17 @@ import type { SearchIndex } from '@notes-app/search';
 import { buildIndexAsync } from './search/buildIndexAsync.js';
 import type { SearchResult } from '@notes-app/common';
 import { ipc } from './ipc.js';
+import type { RenameResult } from './ipc.js';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 export interface AppState {
   // Vault
   vaultRoot: string | null;
+  /** While a vault is being opened. Nothing of the previous one is shown or saved then. */
+  vaultOpening: boolean;
+  /** Why the last attempt to open a vault failed. */
+  vaultError: string | null;
   notes: NoteRecord[];
   /** Distinct relationship types used across the vault — for autocomplete. */
   relationshipTypes: string[];
@@ -35,6 +41,8 @@ export interface AppState {
    * reload, conflict resolved) — never by the editor's own saves.
    */
   contentRevision: number;
+  /** The new note whose title should be typed now. */
+  titleFocusNoteId: string | null;
   /** Changes when a different note is opened; keys the NoteEditor instance. */
   editorSession: number;
 
@@ -67,6 +75,7 @@ export interface AppState {
   showConflictsPanel: boolean;
 
   // Actions — vault / notes
+  /** Never rejects: a failure is in vaultError, and the previous vault stays open. */
   openVault: (path: string) => Promise<void>;
   selectNote: (id: string) => Promise<void>;
   /**
@@ -81,8 +90,16 @@ export interface AppState {
   /** Drops unsaved changes of the active note and reloads it from disk. */
   discardPendingEdits: () => Promise<void>;
   exportVault: () => Promise<string | null>;
-  createNote: (title: string) => Promise<void>;
+  /**
+   * Creates and opens a note in the folder `dir` (default: the vault root). Without a title
+   * it is called "Untitled" and the title is ready to be typed.
+   */
+  createNote: (title?: string, dir?: string) => Promise<void>;
   renameNote: (id: string, newTitle: string) => Promise<void>;
+  /** Moves a note to another folder, '' for the vault root. Rejects if it cannot be moved. */
+  moveNote: (id: string, targetDir: string) => Promise<void>;
+  /** The title of the new note was typed or left. */
+  clearTitleFocus: () => void;
   deleteNote: (id: string) => Promise<void>;
   setDirty: (dirty: boolean) => void;
   setActiveNoteContent: (content: string) => void;
@@ -98,6 +115,8 @@ export interface AppState {
   setTheme: (theme: 'dark' | 'light') => void;
   setAccent: (accent: AccentPresetKey) => void;
   setTags: (noteId: string, tags: string[]) => Promise<void>;
+  /** Sets the emoji of a note; null removes it. */
+  setEmoji: (noteId: string, emoji: string | null) => Promise<void>;
   toggleFrontmatterPanel: () => void;
   upsertNoteRecord: (record: NoteRecord) => void;
   removeNoteRecord: (relativePath: string) => void;
@@ -188,16 +207,21 @@ function openedContent(s: AppState, body: string) {
     saveError: null,
     contentRevision: s.contentRevision + 1,
     editorSession: s.editorSession + 1,
+    titleFocusNoteId: null,
+    // Hidden while writing.
+    sidebarOpen: false,
   };
 }
 
 // ─── Store ────────────────────────────────────────────────────────────────────
 
 const savedTheme = (localStorage.getItem('theme') as 'dark' | 'light' | null) ?? 'dark';
-const savedAccent = (localStorage.getItem('accent') as AccentPresetKey | null) ?? 'indigo';
+const savedAccent = (localStorage.getItem('accent') as AccentPresetKey | null) ?? DEFAULT_ACCENT;
 
 export const useStore = create<AppState>((set, get) => ({
   vaultRoot: null,
+  vaultOpening: false,
+  vaultError: null,
   notes: [],
   relationshipTypes: [],
   activeNoteId: null,
@@ -207,7 +231,8 @@ export const useStore = create<AppState>((set, get) => ({
   saveError: null,
   contentRevision: 0,
   editorSession: 0,
-  sidebarOpen: typeof window !== 'undefined' && window.innerWidth >= 768,
+  titleFocusNoteId: null,
+  sidebarOpen: false,
   theme: savedTheme,
   accent: savedAccent,
   showFrontmatterPanel: false,
@@ -229,19 +254,38 @@ export const useStore = create<AppState>((set, get) => ({
   helpOpen: false,
 
   async openVault(path: string) {
-    if (!(await get().flushPendingEdits())) return;
+    if (!(await get().flushPendingEdits())) {
+      set({ vaultError: 'Unsaved changes could not be saved, so the vault was not switched.' });
+      return;
+    }
     navigation++;
-    const records = await ipc.openVault(path);
-    const relTypes = await ipc.getRelationshipTypes();
+    const { vaultRoot: previous, conflicts } = get();
+    // Close the note first: text typed while the new vault is opened would be saved into it.
+    set({ ...CLOSED_NOTE, vaultRoot: null, vaultOpening: true, vaultError: null, graphOpen: false, conflicts: [], activeConflict: null });
+    // Existing conflicts are reported while the vault is opened, before the app shell listens.
+    const offConflicts = ipc.onConflictDetected((record) => get().addConflict(record));
+    let records: NoteRecord[];
+    let relTypes: string[];
+    try {
+      records = await ipc.openVault(path);
+      relTypes = await ipc.getRelationshipTypes();
+    } catch (err) {
+      set({ vaultRoot: previous, conflicts, vaultOpening: false, vaultError: errorMessage(err) });
+      return;
+    } finally {
+      offConflicts();
+    }
     // Clear stale index immediately — runSearch returns [] until the new one is ready.
     searchIdx = null;
     set({
       vaultRoot: path,
+      vaultOpening: false,
       notes: records,
       relationshipTypes: relTypes,
       ...CLOSED_NOTE,
       searchQuery: '',
       selectedTags: [],
+      sidebarOpen: false,
     });
     // Build off the main thread (Worker or sync fallback in Node/test).
     const gen = ++buildGeneration;
@@ -265,6 +309,7 @@ export const useStore = create<AppState>((set, get) => ({
     if (nav !== navigation) return;
     if (get().activeNoteId === id) {
       if (!get().isDirty) get().setActiveNoteContent(body);
+      set({ sidebarOpen: false });
       return;
     }
     // Text typed into the old note while the new one was being read.
@@ -299,10 +344,11 @@ export const useStore = create<AppState>((set, get) => ({
       );
       const note = notes.find((n) => n.id === noteId) ?? notes.find((n) => n.path === path);
       if (!note) return false;
-      const text = newRenames.reduce(
-        (current, rename) => relinkAfterRename(current, note.path, rename),
-        content
-      );
+      let textPath = target.path;
+      const text = newRenames.reduce((current, rename) => {
+        if (textPath === rename.oldPath) textPath = rename.newPath;
+        return relinkAfterRename(current, textPath, rename);
+      }, content);
       let conflict: ConflictRecord | null;
       try {
         // Not the base at the time of the call: the queue may have reconciled the file since.
@@ -367,10 +413,10 @@ export const useStore = create<AppState>((set, get) => ({
     return ipc.exportZip();
   },
 
-  async createNote(title: string) {
+  async createNote(title?: string, dir?: string) {
     const nav = ++navigation;
     if (!(await get().flushPendingEdits())) return;
-    const record = await ipc.createFile(title);
+    const record = await ipc.createFile(title ?? 'Untitled', dir);
     // Read body only — same contract as selectNote.
     const raw = await ipc.readFile(record.path);
     const { body } = parseFrontmatter(raw);
@@ -379,48 +425,31 @@ export const useStore = create<AppState>((set, get) => ({
     get().upsertNoteRecord(record);
     // Second flush: the wikilink menu inserts its link right after calling createNote.
     if (nav !== navigation || !(await get().flushPendingEdits()) || nav !== navigation) return;
-    set((s) => ({ activeNoteId: record.id, ...openedContent(s, body) }));
+    set((s) => ({
+      activeNoteId: record.id,
+      ...openedContent(s, body),
+      titleFocusNoteId: title === undefined ? record.id : null,
+      // The graph would cover the new note.
+      graphOpen: false,
+    }));
+  },
+
+  clearTitleFocus() {
+    if (get().titleFocusNoteId !== null) set({ titleFocusNoteId: null });
   },
 
   async renameNote(id: string, newTitle: string) {
     if (!(await get().flushPendingEdits())) {
       throw new Error('Unsaved changes could not be saved; the note was not renamed.');
     }
+    await relocateNote(id, (path) => ipc.renameFile(path, newTitle));
+  },
 
-    // Queued like a save, so that saves triggered meanwhile go to the new path.
-    await enqueue(id, async () => {
-      const note = get().notes.find((n) => n.id === id);
-      if (!note) return;
-      const { renamed, propagated, attachmentsMoved } = await ipc.renameFile(note.path, newTitle);
-      const rename = { oldPath: note.path, newPath: renamed.path, attachmentsMoved };
-      renames.push(rename);
-      set((s) => {
-        // Build a map of path → updated record for the propagated notes.
-        const propagatedByPath = new Map(propagated.map((r) => [r.path, r]));
-        return {
-          activeNoteId: s.activeNoteId === id ? renamed.id : s.activeNoteId,
-          notes: s.notes.map((n) => {
-            if (n.id === id || n.path === renamed.path) {
-              return propagatedByPath.get(renamed.path) ?? renamed;
-            }
-            return propagatedByPath.get(n.path) ?? n;
-          }),
-        };
-      });
-
-      // The rename rewrote links on disk, to the note's attachments and to its title. Show
-      // them, or the next save would revert them.
-      const open = get().notes.find((n) => n.id === get().activeNoteId);
-      const latest = [...propagated, renamed].find((r) => r.path === open?.path);
-      if (!open || !latest) return;
-      if (!get().isDirty) {
-        get().setActiveNoteContent(latest.bodyText);
-      } else {
-        // Text was typed during the rename: keep it and change only the links.
-        editorRewrite?.((content) => relinkAfterRename(content, open.path, rename));
-        set({ diskBody: latest.bodyText });
-      }
-    });
+  async moveNote(id: string, targetDir: string) {
+    if (!(await get().flushPendingEdits())) {
+      throw new Error('Unsaved changes could not be saved; the note was not moved.');
+    }
+    await relocateNote(id, (path) => ipc.moveFile(path, targetDir));
   },
 
   async deleteNote(id: string) {
@@ -526,21 +555,9 @@ export const useStore = create<AppState>((set, get) => ({
     set({ accent });
   },
 
-  async setTags(noteId: string, tags: string[]) {
-    const { notes } = get();
-    const note = notes.find((n) => n.id === noteId);
-    if (!note) return;
+  setTags: (noteId: string, tags: string[]) => patchFrontmatter(noteId, { tags }),
 
-    // V1 fix: flush the editor's pending autosave first so the disk body is up
-    // to date before updateFrontmatter reads it back.
-    await get().flushPendingEdits();
-
-    await enqueue(noteId, async () => {
-      const path = get().notes.find((n) => n.id === noteId)?.path ?? note.path;
-      const updated = await ipc.updateFrontmatter(path, { tags });
-      get().upsertNoteRecord(updated);
-    });
-  },
+  setEmoji: (noteId: string, emoji: string | null) => patchFrontmatter(noteId, { emoji }),
 
   toggleFrontmatterPanel() {
     set((s) => ({ showFrontmatterPanel: !s.showFrontmatterPanel }));
@@ -710,6 +727,67 @@ export const useStore = create<AppState>((set, get) => ({
     editorRewrite = fn;
   },
 }));
+
+/** Renames or moves the file of a note and brings the open text and the list in line. */
+async function relocateNote(
+  id: string,
+  run: (path: string) => Promise<RenameResult>,
+): Promise<void> {
+  const { getState: get, setState: set } = useStore;
+  // Queued like a save, so that saves triggered meanwhile go to the new path.
+  await enqueue(id, async () => {
+    const note = get().notes.find((n) => n.id === id);
+    if (!note) return;
+    const { renamed, propagated, attachmentsMoved } = await run(note.path);
+    const rename = { oldPath: note.path, newPath: renamed.path, attachmentsMoved };
+    renames.push(rename);
+    set((s) => {
+      // Build a map of path → updated record for the propagated notes.
+      const propagatedByPath = new Map(propagated.map((r) => [r.path, r]));
+      return {
+        activeNoteId: s.activeNoteId === id ? renamed.id : s.activeNoteId,
+        notes: s.notes.map((n) => {
+          if (n.id === id || n.path === renamed.path) {
+            return propagatedByPath.get(renamed.path) ?? renamed;
+          }
+          return propagatedByPath.get(n.path) ?? n;
+        }),
+      };
+    });
+
+    // The rename rewrote links on disk, to the note's attachments and to its title. Show
+    // them, or the next save would revert them.
+    const open = get().notes.find((n) => n.id === get().activeNoteId);
+    const latest = [...propagated, renamed].find((r) => r.path === open?.path);
+    if (!open || !latest) return;
+    if (!get().isDirty) {
+      get().setActiveNoteContent(latest.bodyText);
+    } else {
+      // Text was typed during the rename: keep it and change only the links.
+      editorRewrite?.((content) => relinkAfterRename(content, open.path, rename));
+      set({ diskBody: latest.bodyText });
+    }
+  });
+}
+
+async function patchFrontmatter(
+  noteId: string,
+  patch: { tags: string[] } | { emoji: string | null },
+): Promise<void> {
+  const { getState: get } = useStore;
+  const note = get().notes.find((n) => n.id === noteId);
+  if (!note) return;
+
+  // V1 fix: flush the editor's pending autosave first so the disk body is up
+  // to date before updateFrontmatter reads it back.
+  await get().flushPendingEdits();
+
+  await enqueue(noteId, async () => {
+    const path = get().notes.find((n) => n.id === noteId)?.path ?? note.path;
+    const updated = await ipc.updateFrontmatter(path, patch);
+    get().upsertNoteRecord(updated);
+  });
+}
 
 // ─── Search index rebuild — subscribe to notes changes ─────────────────────────
 

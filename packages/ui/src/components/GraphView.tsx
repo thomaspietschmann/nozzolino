@@ -52,7 +52,7 @@ export function GraphView() {
   // Derive the accent colour directly from the store preset
   const accentRgb = useMemo((): string => {
     const preset = ACCENT_PRESETS.find((p) => p.key === accent);
-    if (!preset) return 'rgb(99, 102, 241)';
+    if (!preset) return 'rgb(217, 70, 239)';
     const hex = preset.value;
     const r = parseInt(hex.slice(1, 3), 16);
     const g = parseInt(hex.slice(3, 5), 16);

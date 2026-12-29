@@ -237,7 +237,8 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
 
     viewRef.current = view;
     setActiveEditor(view);
-    view.focus();
+    // A new note starts in its title field.
+    if (useStore.getState().titleFocusNoteId !== noteIdRef.current) view.focus();
 
     // Position cursor at the start of the body content (the block after the
     // title heading) so typing begins below the title rather than inside it.

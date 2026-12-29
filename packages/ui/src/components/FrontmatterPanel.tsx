@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
+import { TAG_SOFT_CAP } from '@notes-app/common';
 import type { NoteRecord } from '@notes-app/common';
 import { useStore } from '../store.js';
 import { ipc } from '../ipc.js';
+import { EmojiPicker } from './EmojiPicker.js';
 
 interface FrontmatterPanelProps {
   noteId: string;
@@ -54,12 +56,10 @@ export function FrontmatterPanel({ noteId }: FrontmatterPanelProps) {
         </div>
 
         {/* Emoji */}
-        {note.emoji && (
-          <div>
-            <dt className="text-zinc-400 dark:text-zinc-500 text-xs mb-1">Emoji</dt>
-            <dd className="text-xl">{note.emoji}</dd>
-          </div>
-        )}
+        <div>
+          <dt className="text-zinc-400 dark:text-zinc-500 text-xs mb-1">Emoji</dt>
+          <dd><EmojiPicker noteId={noteId} className="text-xl" /></dd>
+        </div>
 
         {/* Tags */}
         <div>
@@ -88,6 +88,11 @@ export function FrontmatterPanel({ noteId }: FrontmatterPanelProps) {
               className="px-2 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-xs outline-none w-24 placeholder-zinc-500 dark:placeholder-zinc-600"
             />
           </dd>
+          {note.tags.length > TAG_SOFT_CAP && (
+            <p data-testid="tag-hint" className="mt-1 text-xs text-zinc-400 dark:text-zinc-500">
+              {note.tags.length} tags. Up to {TAG_SOFT_CAP} are easier to keep track of.
+            </p>
+          )}
         </div>
 
         {/* Outlinks */}
