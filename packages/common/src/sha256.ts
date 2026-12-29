@@ -14,7 +14,7 @@ export async function sha256Hex16(content: string): Promise<string> {
  * of an image/PDF. Web Crypto works in Node 22, the browser, and the WebView.
  */
 export async function sha256Hex16Bytes(bytes: Uint8Array): Promise<string> {
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
   const hex = Array.from(new Uint8Array(digest))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');

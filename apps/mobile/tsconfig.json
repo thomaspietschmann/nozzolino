@@ -12,6 +12,7 @@
       "@notes-app/ui": ["../../packages/ui/src/index.ts"],
       "@notes-app/search": ["../../packages/search/src/index.ts"],
       "@notes-app/graph": ["../../packages/graph/src/index.ts"],
+      "@notes-app/import": ["../../packages/import/src/index.ts"],
       "@notes-app/sync": ["../../packages/sync/src/index.ts"],
       "@notes-app/vault": ["../../packages/vault/src/index.ts"],
       "@/*": ["../../packages/ui/src/*"]
