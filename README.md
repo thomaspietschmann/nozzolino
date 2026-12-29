@@ -12,6 +12,18 @@ Runs on **Linux desktop** (Electron) and **Android** (Capacitor). Both platforms
 
 ---
 
+## Screenshots
+
+| Note editor | Rich Markdown |
+|---|---|
+| ![Note list with sidebar](apps/desktop/docs/screenshots/02-note-list.png) | ![Markdown note with headings, lists and wikilinks](apps/desktop/docs/screenshots/03-markdown.png) |
+
+| Full-text search | Graph view |
+|---|---|
+| ![Command palette search](apps/desktop/docs/screenshots/04-search.png) | ![Wikilink graph](apps/desktop/docs/screenshots/05-graph.png) |
+
+---
+
 ## Requirements
 
 | Tool | Version |

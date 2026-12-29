@@ -7,6 +7,10 @@ build/
 out/
 *.tsbuildinfo
 
+# Versioned packaging assets
+!apps/desktop/build/
+!apps/desktop/build/icon.png
+
 # Test coverage / e2e artefacts
 coverage/
 test-results/

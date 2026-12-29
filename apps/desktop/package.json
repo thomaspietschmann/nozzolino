@@ -47,6 +47,7 @@
   "build": {
     "appId": "com.notes-app.desktop",
     "productName": "Notes",
+    "icon": "build/icon.png",
     "artifactName": "${productName}-${version}-${arch}.${ext}",
     "directories": {
       "output": "release"
