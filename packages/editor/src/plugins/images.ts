@@ -106,9 +106,9 @@ class ImageView implements NodeView {
     revoke(this.dom.src);
     this.dom.classList.toggle('image--missing', url === null);
     if (url === null) {
-      this.dom.removeAttribute('src');
-      // Without alternative text a missing image would be invisible.
+      // Browsers show the alternative text only for images that failed to load.
       this.dom.alt ||= src;
+      this.dom.src = 'data:,';
     } else {
       this.dom.src = url;
     }

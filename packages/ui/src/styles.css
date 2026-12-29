@@ -38,14 +38,22 @@
 .ProseMirror code {
   @apply bg-zinc-200 dark:bg-zinc-800 rounded px-1.5 py-0.5 text-sm font-mono;
 }
-.ProseMirror pre code { @apply bg-transparent p-0; }
+.ProseMirror pre code { @apply bg-transparent dark:bg-transparent p-0; }
 
 .ProseMirror ul { @apply list-disc pl-6 mb-3; }
 .ProseMirror ol { @apply list-decimal pl-6 mb-3; }
 .ProseMirror li { @apply mb-1; }
+.ProseMirror li > p,
+.ProseMirror .task-item__content > p { @apply mb-1; }
 
 .ProseMirror a { @apply text-accent underline; }
 .ProseMirror img { @apply max-w-full rounded-lg my-2; }
+/* Cursor helper that ProseMirror puts behind inline nodes at the end of a line */
+.ProseMirror img.ProseMirror-separator {
+  display: inline !important;
+  border: none !important;
+  margin: 0 !important;
+}
 
 .ProseMirror table {
   @apply border-collapse w-full my-4 text-sm;
@@ -54,7 +62,7 @@
 .ProseMirror td {
   @apply border border-zinc-200 dark:border-zinc-700 px-3 py-2;
 }
-.ProseMirror th { @apply bg-zinc-100 dark:bg-zinc-800 font-semibold; }
+.ProseMirror th { @apply bg-zinc-100 dark:bg-zinc-800 font-semibold text-left; }
 .ProseMirror .selectedCell { @apply bg-accent/10; }
 .ProseMirror td p,
 .ProseMirror th p { @apply mb-0; }
