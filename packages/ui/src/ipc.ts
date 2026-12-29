@@ -30,6 +30,12 @@ export interface FileChangedEvent {
   selfWrite?: boolean;
 }
 
+/**
+ * Conflict copies currently being created, by note path. An autosave of the same note
+ * must wait: it would overwrite the external version before it has been copied.
+ */
+const pendingConflictCopies = new Map<string, Promise<unknown>>();
+
 export const ipc = {
   openFolder(): Promise<string | null> {
     return window.electronAPI.invoke<string | null>(IPC.DIALOG_OPEN_FOLDER);
@@ -47,7 +53,8 @@ export const ipc = {
     return window.electronAPI.invoke<string>(IPC.FILE_READ, relativePath);
   },
 
-  writeFile(relativePath: string, content: string): Promise<void> {
+  async writeFile(relativePath: string, content: string): Promise<void> {
+    await pendingConflictCopies.get(relativePath)?.catch(() => undefined);
     return window.electronAPI.invoke<void>(IPC.FILE_WRITE, relativePath, content);
   },
 
@@ -102,8 +109,14 @@ export const ipc = {
     return window.electronAPI.invoke<NoteRecord>(IPC.SYNC_RESOLVE_CONFLICT, notePath, conflictFilePath, mergedContent);
   },
 
-  createConflictFromExternal(notePath: string, timestamp: string): Promise<ConflictRecord> {
-    return window.electronAPI.invoke<ConflictRecord>(IPC.SYNC_CREATE_CONFLICT_FROM_EXTERNAL, notePath, timestamp);
+  async createConflictFromExternal(notePath: string, timestamp: string): Promise<ConflictRecord> {
+    const copy = window.electronAPI.invoke<ConflictRecord>(IPC.SYNC_CREATE_CONFLICT_FROM_EXTERNAL, notePath, timestamp);
+    pendingConflictCopies.set(notePath, copy);
+    try {
+      return await copy;
+    } finally {
+      if (pendingConflictCopies.get(notePath) === copy) pendingConflictCopies.delete(notePath);
+    }
   },
 
   exportZip(): Promise<string | null> {

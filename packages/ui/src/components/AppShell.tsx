@@ -13,7 +13,7 @@ import { ConflictResolver } from './ConflictResolver.js';
 import { ConflictsPanel } from './ConflictsPanel.js';
 import { HelpOverlay } from './HelpOverlay.js';
 import { ipc } from '../ipc.js';
-import { parseFrontmatter } from '@notes-app/common';
+import { handleFileChanged } from '../fileEvents.js';
 import { MOD } from '../help/shortcuts.js';
 
 export function AppShell() {
@@ -26,12 +26,9 @@ export function AppShell() {
     showConflictsPanel,
     conflicts,
     notes,
-    isDirty,
-    upsertNoteRecord,
     removeNoteRecord,
     addConflict,
     removeConflict,
-    setActiveNoteContent,
     setSyncStatus,
     toggleSearch,
     setSearchOpen,
@@ -52,42 +49,7 @@ export function AppShell() {
 
   // Subscribe to file watcher events from main process
   useEffect(() => {
-    const offChanged = ipc.onFileChanged(async (event) => {
-      if (event.event === 'unlink') {
-        removeNoteRecord(event.relativePath);
-        return;
-      }
-      if (event.record) {
-        upsertNoteRecord(event.record);
-      }
-
-      // ADR-0010 auto-refresh for the currently open note.
-      // Skip when selfWrite=true: this event echoes our own autosave, not a foreign edit.
-      const activeNote = notes.find((n) => n.id === activeNoteId);
-      if (event.event === 'change' && !event.selfWrite && activeNote && activeNote.path === event.relativePath) {
-        if (isDirty) {
-          // Case 2: local unsaved edits — save external version as conflict file
-          try {
-            const record = await ipc.createConflictFromExternal(
-              event.relativePath,
-              new Date().toISOString(),
-            );
-            addConflict(record);
-          } catch {
-            // ignore — the watcher 'add' event for the conflict file will arrive shortly
-          }
-        } else {
-          // Case 1: no unsaved edits — silently reload editor content
-          try {
-            const raw = await ipc.readFile(event.relativePath);
-            const { body } = parseFrontmatter(raw);
-            setActiveNoteContent(body);
-          } catch {
-            // file may be transiently unavailable
-          }
-        }
-      }
-    });
+    const offChanged = ipc.onFileChanged((event) => void handleFileChanged(event));
 
     const offDeleted = ipc.onFileDeleted((relativePath) => {
       removeNoteRecord(relativePath);
@@ -107,7 +69,7 @@ export function AppShell() {
       offConflictDetected();
       offConflictRemoved();
     };
-  }, [upsertNoteRecord, removeNoteRecord, addConflict, removeConflict, setActiveNoteContent, notes, activeNoteId, isDirty]);
+  }, [removeNoteRecord, addConflict, removeConflict]);
 
   // Online/offline → sync dot
   useEffect(() => {
