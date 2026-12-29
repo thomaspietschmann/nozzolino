@@ -176,3 +176,23 @@ export function filterByTags(notes: NoteRecord[], tags: string[]): NoteRecord[] 
   if (tags.length === 0) return notes;
   return notes.filter((n) => tags.every((t) => n.tags.includes(t)));
 }
+
+export interface TagMatch {
+  tag: string;
+  /** Notes carrying the tag, most recently modified first. */
+  notes: NoteRecord[];
+}
+
+/** Tags whose name contains the query (a leading `#` is optional); exact names first. */
+export function matchTags(notes: NoteRecord[], query: string): TagMatch[] {
+  const needle = normalize(query).replace(/^#/, '').toLowerCase();
+  if (!needle) return [];
+  const name = (tag: string) => normalize(tag).toLowerCase();
+  return getAllTags(notes)
+    .filter((tag) => name(tag).includes(needle))
+    .sort((a, b) => Number(name(b) === needle) - Number(name(a) === needle))
+    .map((tag) => ({
+      tag,
+      notes: filterByTags(notes, [tag]).sort((a, b) => b.modified.getTime() - a.modified.getTime()),
+    }));
+}

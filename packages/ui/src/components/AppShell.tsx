@@ -108,35 +108,34 @@ export function AppShell() {
         {activeConflict && (
           <ConflictResolver key={activeConflict.conflictFilePath} conflict={activeConflict} />
         )}
-        {activeNoteId && activeNoteContent !== null ? (
+        {activeNoteId && activeNoteContent !== null && (
           <>
             <NoteHeader noteId={activeNoteId} />
             {activeNoteConflict && <ConflictBanner conflict={activeNoteConflict} />}
-            {graphOpen ? (
-              <GraphView />
-            ) : (
-              <div className="flex flex-1 overflow-hidden">
-                <div className="flex-1 overflow-y-auto">
-                  <NoteEditor key={editorSession} content={activeNoteContent} noteId={activeNoteId} />
-                </div>
-                {showFrontmatterPanel && (
-                  <>
-                    {/* A phone has no room for a column: show the panel as a drawer. */}
-                    <div
-                      className="fixed inset-0 z-20 bg-black/40 md:hidden"
-                      data-testid="metadata-scrim"
-                      onClick={toggleFrontmatterPanel}
-                    />
-                    <div className="fixed top-12 bottom-0 right-0 z-20 flex md:static md:shrink-0">
-                      <FrontmatterPanel noteId={activeNoteId} />
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
           </>
-        ) : graphOpen ? (
+        )}
+        {/* One place for the graph: opening a note from it must not remount it. */}
+        {graphOpen ? (
           <GraphView />
+        ) : activeNoteId && activeNoteContent !== null ? (
+          <div className="flex flex-1 overflow-hidden">
+            <div className="flex-1 overflow-y-auto">
+              <NoteEditor key={editorSession} content={activeNoteContent} noteId={activeNoteId} />
+            </div>
+            {showFrontmatterPanel && (
+              <>
+                {/* A phone has no room for a column: show the panel as a drawer. */}
+                <div
+                  className="fixed inset-0 z-20 bg-black/40 md:hidden"
+                  data-testid="metadata-scrim"
+                  onClick={toggleFrontmatterPanel}
+                />
+                <div className="fixed top-12 bottom-0 right-0 z-20 flex md:static md:shrink-0">
+                  <FrontmatterPanel noteId={activeNoteId} />
+                </div>
+              </>
+            )}
+          </div>
         ) : (
           <EmptyState />
         )}

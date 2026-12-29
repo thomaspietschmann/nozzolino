@@ -53,7 +53,7 @@ export function TopBar() {
       {/* With a note open, the note header has this button. */}
       {!activeNoteId && (
         <button
-          aria-label="Graph"
+          aria-label="Graph view"
           title={`${graphOpen ? 'Hide' : 'Show'} graph (${MOD}+G)`}
           onClick={() => void toggleGraph()}
           className={BUTTON}
