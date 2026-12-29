@@ -1,0 +1,20 @@
+/** Replaces characters that are not allowed in file names. */
+export function sanitizeTitle(title: string): string {
+  return title.replace(/[/\\:*?"<>|]/g, '-');
+}
+
+/** Folds a file name so that names colliding on case-insensitive file systems compare equal. */
+export function foldFileName(name: string): string {
+  return name.normalize('NFC').toLowerCase();
+}
+
+/**
+ * Returns `title`, or `title 2`, `title 3`, … — the first one whose .md file is
+ * not in `taken` (a set of names passed through foldFileName).
+ */
+export function pickFreeTitle(title: string, taken: ReadonlySet<string>): string {
+  const isTaken = (t: string) => taken.has(foldFileName(`${sanitizeTitle(t)}.md`));
+  let candidate = title;
+  for (let n = 2; isTaken(candidate); n++) candidate = `${title} ${n}`;
+  return candidate;
+}

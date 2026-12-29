@@ -12,6 +12,22 @@ import type { VaultFS } from './VaultFS.js';
 import type { VaultIndex } from './VaultIndex.js';
 import { atomicWrite } from './atomicWrite.js';
 import { mergeForSave } from './saveNote.js';
+import { createPathLock } from './pathLock.js';
+import { foldFileName, pickFreeTitle, sanitizeTitle } from './fileNames.js';
+
+/** Serialises read-modify-write cycles per note path. */
+const noteLock = createPathLock();
+/** Serialises operations that check for a free file name and then claim it. */
+const nameLock = createPathLock();
+const ALL_NAMES = '';
+
+/** Thrown when an operation would overwrite an existing file with another note. */
+export class NoteExistsError extends Error {
+  constructor(title: string) {
+    super(`A note named "${title}" already exists.`);
+    this.name = 'NoteExistsError';
+  }
+}
 
 export interface VaultOpsContext {
   vaultFS: VaultFS;
@@ -40,28 +56,39 @@ export async function writeNote(
   body: string,
 ): Promise<void> {
   const { vaultFS, index, generateId } = ctx;
-  let rawExisting: string | null = null;
-  try {
-    rawExisting = await vaultFS.readFile(relativePath);
-  } catch {
-    // New file — mergeForSave handles null gracefully.
-  }
-  const inMemoryId = index.getNoteByPath(relativePath)?.id ?? generateId();
-  const merged = mergeForSave(rawExisting, body, { id: inMemoryId });
-  await writeAttributed(ctx, relativePath, merged);
-  await index.addOrRefresh(vaultFS, relativePath);
+  await noteLock(vaultFS, relativePath, async () => {
+    let rawExisting: string | null = null;
+    try {
+      rawExisting = await vaultFS.readFile(relativePath);
+    } catch (err) {
+      // New file — mergeForSave handles null gracefully. An existing file that
+      // cannot be read must not lose its frontmatter, so fail instead.
+      if (await vaultFS.exists(relativePath)) throw err;
+    }
+    const inMemoryId = index.getNoteByPath(relativePath)?.id ?? generateId();
+    const merged = mergeForSave(rawExisting, body, { id: inMemoryId });
+    await writeAttributed(ctx, relativePath, merged);
+    await index.addOrRefresh(vaultFS, relativePath);
+  });
 }
 
+/** Creates a note. An existing title gets a numeric suffix ("Untitled 2"), never overwritten. */
 export async function createNote(ctx: VaultOpsContext, title: string): Promise<NoteRecord> {
   const { vaultFS, index, generateId } = ctx;
-  const fileName = `${title.replace(/[/\\:*?"<>|]/g, '-')}.md`;
-  const now = new Date().toISOString();
-  const fm: Frontmatter = { id: generateId(), tags: [], created: now, modified: now };
-  const content = serializeFrontmatter(fm, `# ${title}\n\n`);
-  await writeAttributed(ctx, fileName, content);
-  return index.addOrRefresh(vaultFS, fileName);
+  return nameLock(vaultFS, ALL_NAMES, async () => {
+    // Compare against the directory, not the index: unparsable files are not indexed.
+    const entries = await vaultFS.listDirectory('');
+    const freeTitle = pickFreeTitle(title, new Set(entries.map((e) => foldFileName(e.name))));
+    const fileName = `${sanitizeTitle(freeTitle)}.md`;
+    const now = new Date().toISOString();
+    const fm: Frontmatter = { id: generateId(), tags: [], created: now, modified: now };
+    const content = serializeFrontmatter(fm, `# ${freeTitle}\n\n`);
+    await writeAttributed(ctx, fileName, content);
+    return index.addOrRefresh(vaultFS, fileName);
+  });
 }
 
+/** Renames a note. Throws NoteExistsError if another file already has the new name. */
 export async function renameNote(
   ctx: VaultOpsContext,
   relativePath: string,
@@ -70,11 +97,28 @@ export async function renameNote(
   const { vaultFS, index } = ctx;
   const oldTitle = posixBasename(relativePath, '.md');
   const dir = posixDirname(relativePath);
-  const newFileName = `${newTitle.replace(/[/\\:*?"<>|]/g, '-')}.md`;
+  const newFileName = `${sanitizeTitle(newTitle)}.md`;
   const newRelPath = dir === '.' ? newFileName : posixJoin(dir, newFileName);
-  await vaultFS.renameFile(relativePath, newRelPath);
-  index.removeByPath(relativePath);
-  const renamed = await index.addOrRefresh(vaultFS, newRelPath);
+  if (newRelPath === relativePath) {
+    return { renamed: await index.addOrRefresh(vaultFS, relativePath), propagated: [] };
+  }
+  const renamed = await nameLock(vaultFS, ALL_NAMES, async () => {
+    // Any other entry that folds to the same name collides; the note's own entry
+    // does not, so case-only renames stay possible.
+    const ownName = posixBasename(relativePath);
+    const entries = await vaultFS.listDirectory(dir === '.' ? '' : dir);
+    const collides = entries.some(
+      (e) => e.name !== ownName && foldFileName(e.name) === foldFileName(newFileName),
+    );
+    if (collides) throw new NoteExistsError(newTitle);
+
+    return noteLock(vaultFS, relativePath, async () => {
+      const id = index.getNoteByPath(relativePath)?.id;
+      await vaultFS.renameFile(relativePath, newRelPath);
+      index.removeByPath(relativePath);
+      return index.addOrRefresh(vaultFS, newRelPath, id);
+    });
+  });
   const propagated = await propagateRename(ctx, oldTitle, newTitle);
   return { renamed, propagated };
 }
@@ -92,12 +136,13 @@ export async function propagateRename(
   const updated = await Promise.all(
     notesWithLink.map(async (note) => {
       try {
-        const content = await vaultFS.readFile(note.path);
-        const replaced = replaceWikiLinkTarget(content, oldTitle, newTitle);
-        if (replaced !== content) {
+        return await noteLock(vaultFS, note.path, async () => {
+          const content = await vaultFS.readFile(note.path);
+          const replaced = replaceWikiLinkTarget(content, oldTitle, newTitle);
+          if (replaced === content) return null;
           await writeAttributed(ctx, note.path, replaced);
           return index.addOrRefresh(vaultFS, note.path);
-        }
+        });
       } catch {
         // File may have been deleted concurrently — skip
       }
@@ -114,22 +159,26 @@ export async function updateFrontmatter(
   patch: Partial<{ tags: string[]; emoji: string | null }>,
 ): Promise<NoteRecord> {
   const { vaultFS, index } = ctx;
-  const raw = await vaultFS.readFile(relativePath);
-  const { frontmatter, body } = parseFrontmatter(raw);
+  return noteLock(vaultFS, relativePath, async () => {
+    const raw = await vaultFS.readFile(relativePath);
+    const { frontmatter, body } = parseFrontmatter(raw);
 
-  const merged = { ...frontmatter };
-  if (patch.tags !== undefined) merged.tags = [...new Set(patch.tags)];
-  if (patch.emoji !== undefined) merged.emoji = patch.emoji ?? undefined;
-  merged.modified = new Date().toISOString();
+    const merged = { ...frontmatter };
+    if (patch.tags !== undefined) merged.tags = [...new Set(patch.tags)];
+    if (patch.emoji !== undefined) merged.emoji = patch.emoji ?? undefined;
+    merged.modified = new Date().toISOString();
 
-  await writeAttributed(ctx, relativePath, serializeFrontmatter(merged, body));
-  return index.addOrRefresh(vaultFS, relativePath);
+    await writeAttributed(ctx, relativePath, serializeFrontmatter(merged, body));
+    return index.addOrRefresh(vaultFS, relativePath);
+  });
 }
 
 export async function deleteNote(ctx: VaultOpsContext, relativePath: string): Promise<void> {
   const { vaultFS, index } = ctx;
-  await vaultFS.deleteFile(relativePath);
-  index.removeByPath(relativePath);
+  await noteLock(vaultFS, relativePath, async () => {
+    await vaultFS.deleteFile(relativePath);
+    index.removeByPath(relativePath);
+  });
 }
 
 export async function saveImage(
@@ -156,8 +205,10 @@ export async function resolveConflict(
   mergedContent: string,
 ): Promise<NoteRecord> {
   const { vaultFS, index } = ctx;
-  await writeAttributed(ctx, notePath, mergedContent);
-  const record = await index.addOrRefresh(vaultFS, notePath);
+  const record = await noteLock(vaultFS, notePath, async () => {
+    await writeAttributed(ctx, notePath, mergedContent);
+    return index.addOrRefresh(vaultFS, notePath);
+  });
   await vaultFS.deleteFile(conflictFilePath);
   return record;
 }
