@@ -3,8 +3,16 @@ import cytoscape from 'cytoscape';
 import fcose from 'cytoscape-fcose';
 import { ACCENT_PRESETS } from '@notes-app/common';
 import { useStore } from '../store.js';
-import { buildElements, neighbourhood, filterByRelTypes, getRelTypes } from '@notes-app/graph';
+import {
+  buildElements,
+  neighbourhood,
+  filterByRelTypes,
+  getRelTypes,
+  elementsSignature,
+  pinchDepthStep,
+} from '@notes-app/graph';
 import type { GraphElement } from '@notes-app/graph';
+import { GraphRelationsPanel } from './GraphRelationsPanel.js';
 
 // Register fcose once at module load
 cytoscape.use(fcose);
@@ -32,19 +40,41 @@ export function GraphView() {
   );
   // Tapped notes whose navigation is still in flight
   const tappedRef = useRef(new Set<string>());
-  const [showFull, setShowFull] = useState(false);
+  // Opened without a note it is the full graph, and clicking a node keeps it that way.
+  const [showFull, setShowFull] = useState(activeNoteId === null);
   const [selectedRelTypes, setSelectedRelTypes] = useState<string[]>([]);
+  const [relTypeQuery, setRelTypeQuery] = useState('');
+  const [depth, setDepth] = useState(1);
+  // Node whose relationships are listed; set by clicking it
+  const [panelId, setPanelId] = useState<string | null>(null);
+  // Zoom at which the current layout was first shown, the reference for pinching
+  const overviewZoomRef = useRef(1);
+  const pinchedRef = useRef(false);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
   // A note opened from elsewhere (sidebar, palette) restarts the expansion there.
   const previousActiveRef = useRef(activeNoteId);
   useEffect(() => {
     if (activeNoteId === previousActiveRef.current) return;
+    const hadNote = previousActiveRef.current !== null;
     previousActiveRef.current = activeNoteId;
     if (activeNoteId === null || tappedRef.current.delete(activeNoteId)) return;
     setFocalId(activeNoteId);
     setExpandedIds(new Set([activeNoteId]));
+    setDepth(1);
+    setPanelId(null);
+    // The first note opened from elsewhere gets the default focused view.
+    if (!hadNote) setShowFull(false);
   }, [activeNoteId]);
+
+  // Clicking a node: add its neighbours, list its relationships and open the note
+  const focusNode = useCallback((id: string) => {
+    if (id !== previousActiveRef.current) tappedRef.current.add(id);
+    setFocalId(id);
+    setPanelId(id);
+    setExpandedIds((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
+    void selectNote(id);
+  }, [selectNote]);
 
   // Without a note to centre on, only the full view makes sense
   const fullView = showFull || focalId === null;
@@ -66,17 +96,32 @@ export function GraphView() {
   // Available relationship types (for filter chips)
   const availableRelTypes = useMemo(() => getRelTypes(allElements), [allElements]);
 
+  // Whether another level of neighbours would add anything
+  const canExpand = useMemo(
+    () =>
+      !fullView &&
+      neighbourhood(allElements, expandedIds, depth + 1).length >
+        neighbourhood(allElements, expandedIds, depth).length,
+    [allElements, expandedIds, fullView, depth]
+  );
+
   // Compute the elements to display after depth + rel-type filtering
-  const displayElements = useMemo((): GraphElement[] => {
+  const filteredElements = useMemo((): GraphElement[] => {
     let els = allElements;
     if (!fullView) {
-      els = neighbourhood(els, expandedIds, 1);
+      els = neighbourhood(els, expandedIds, depth);
     }
     if (selectedRelTypes.length > 0) {
       els = filterByRelTypes(els, selectedRelTypes);
     }
     return els;
-  }, [allElements, expandedIds, fullView, selectedRelTypes]);
+  }, [allElements, expandedIds, depth, fullView, selectedRelTypes]);
+
+  // Keep the previous array while nothing visible changes: a new one rebuilds the
+  // graph, which would lose pan and zoom on every unrelated note or sync update.
+  const signature = elementsSignature(filteredElements);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const displayElements = useMemo(() => filteredElements, [signature]);
 
   // Mount / reinit Cytoscape whenever the displayed elements or focal style change.
   // The entire instance is destroyed and recreated so fcose can re-lay out cleanly.
@@ -108,7 +153,7 @@ export function GraphView() {
         },
         {
           // Focal node gets the accent colour and is slightly larger
-          selector: focalId !== null ? `node[id = "${focalId}"]` : 'node.__none__',
+          selector: 'node.focal',
           style: {
             'background-color': accentRgb,
             'width': 48,
@@ -150,6 +195,10 @@ export function GraphView() {
     });
 
     cyRef.current = cy;
+    overviewZoomRef.current = cy.zoom();
+    cy.on('pinchzoom', () => {
+      pinchedRef.current = true;
+    });
 
     // The neighbour view has few edges, so labels stay on; the full view depends on zoom.
     const updateEdgeLabels = () => {
@@ -158,14 +207,7 @@ export function GraphView() {
     updateEdgeLabels();
     cy.on('zoom', updateEdgeLabels);
 
-    // Single tap: add the node's neighbours and navigate to the note
-    cy.on('tap', 'node', (evt) => {
-      const id = evt.target.data('id') as string;
-      if (id !== previousActiveRef.current) tappedRef.current.add(id);
-      setFocalId(id);
-      setExpandedIds((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
-      void selectNote(id);
-    });
+    cy.on('tap', 'node', (evt) => focusNode(evt.target.data('id') as string));
 
     // Hover: show custom tooltip
     cy.on('mouseover', 'node', (evt) => {
@@ -186,7 +228,26 @@ export function GraphView() {
       cy.destroy();
       cyRef.current = null;
     };
-  }, [displayElements, focalId, fullView, accentRgb, theme, selectNote]);
+  }, [displayElements, fullView, accentRgb, theme, focusNode]);
+
+  // The focal node is only a class, so moving the focus keeps the layout.
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.nodes().removeClass('focal');
+    if (focalId !== null) cy.getElementById(focalId).addClass('focal');
+  }, [focalId, displayElements, fullView, accentRgb, theme, focusNode]);
+
+  // Pinching past the normal zoom range changes the depth of the neighbour view.
+  const endPinch = () => {
+    const cy = cyRef.current;
+    if (!pinchedRef.current || !cy) return;
+    pinchedRef.current = false;
+    if (fullView) return;
+    const step = pinchDepthStep(cy.zoom(), overviewZoomRef.current);
+    if (step === 1 && canExpand) setDepth(depth + 1);
+    if (step === -1 && depth > 1) setDepth(depth - 1);
+  };
 
   const toggleRelType = useCallback((type: string) => {
     setSelectedRelTypes((prev) =>
@@ -208,6 +269,16 @@ export function GraphView() {
     cyRef.current?.fit();
   }, []);
 
+  const matchesQuery = (type: string) => type.toLowerCase().includes(relTypeQuery.trim().toLowerCase());
+  // Selected types stay listed, so a filter can always be switched off again.
+  const relTypeChips = [...new Set([...availableRelTypes, ...selectedRelTypes])].filter(
+    (type) => matchesQuery(type) || selectedRelTypes.includes(type)
+  );
+  const applyRelTypeQuery = () => {
+    const matches = relTypeQuery.trim() ? availableRelTypes.filter(matchesQuery) : [];
+    if (matches.length > 0 || !relTypeQuery.trim()) setSelectedRelTypes(matches);
+  };
+
   return (
     <div className="flex flex-col flex-1 overflow-hidden bg-white dark:bg-zinc-950">
       {/* Controls bar */}
@@ -224,8 +295,47 @@ export function GraphView() {
           {fullView ? 'Full graph' : 'Neighbours'}
         </button>
 
-        {/* Rel-type filter chips */}
-        {availableRelTypes.map((type) => (
+        {!fullView && (
+          <span className="flex items-center gap-1 text-xs text-zinc-500 dark:text-zinc-400">
+            <button
+              title="Less depth"
+              disabled={depth <= 1}
+              onClick={() => setDepth(depth - 1)}
+              className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 disabled:opacity-40"
+            >
+              −
+            </button>
+            <span data-testid="graph-depth">Depth {depth}</span>
+            <button
+              title="More depth"
+              disabled={!canExpand}
+              onClick={() => setDepth(depth + 1)}
+              className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 disabled:opacity-40"
+            >
+              +
+            </button>
+          </span>
+        )}
+
+        {/* Rel-type search and filter chips */}
+        {(availableRelTypes.length > 0 || selectedRelTypes.length > 0) && (
+          <input
+            type="search"
+            aria-label="Search relationship types"
+            placeholder="Relationship type…"
+            value={relTypeQuery}
+            onChange={(e) => setRelTypeQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') applyRelTypeQuery();
+              if (e.key === 'Escape') {
+                setRelTypeQuery('');
+                setSelectedRelTypes([]);
+              }
+            }}
+            className="w-36 px-2 py-1 text-xs rounded border border-zinc-300 dark:border-zinc-700 bg-transparent outline-none focus:border-accent"
+          />
+        )}
+        {relTypeChips.map((type) => (
           <button
             key={type}
             onClick={() => toggleRelType(type)}
@@ -272,22 +382,37 @@ export function GraphView() {
         </button>
       </div>
 
-      {/* Graph canvas + tooltip, both positioned within this relative container */}
-      <div className="flex-1 relative overflow-hidden">
-        <div ref={containerRef} className="absolute inset-0" />
+      <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
+        {/* Graph canvas + tooltip, both positioned within this relative container */}
+        <div className="flex-1 relative overflow-hidden" onTouchEndCapture={endPinch} onTouchCancelCapture={endPinch}>
+          <div ref={containerRef} className="absolute inset-0" />
 
-        {tooltip !== null && (
-          <div
-            className="absolute pointer-events-none z-10 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded px-2 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 shadow-lg max-w-48"
-            style={{ left: tooltip.x, top: tooltip.y }}
-          >
-            <div className="font-medium truncate">{tooltip.title}</div>
-            {tooltip.backlinkCount > 0 && (
-              <div className="text-zinc-500 dark:text-zinc-400 mt-0.5">
-                {tooltip.backlinkCount} backlink{tooltip.backlinkCount !== 1 ? 's' : ''}
-              </div>
-            )}
-          </div>
+          {tooltip !== null && (
+            <div
+              className="absolute pointer-events-none z-10 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded px-2 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 shadow-lg max-w-48"
+              style={{ left: tooltip.x, top: tooltip.y }}
+            >
+              <div className="font-medium truncate">{tooltip.title}</div>
+              {tooltip.backlinkCount > 0 && (
+                <div className="text-zinc-500 dark:text-zinc-400 mt-0.5">
+                  {tooltip.backlinkCount} backlink{tooltip.backlinkCount !== 1 ? 's' : ''}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {panelId !== null && (
+          <GraphRelationsPanel
+            notes={notes}
+            noteId={panelId}
+            onFocus={focusNode}
+            onOpen={() => {
+              void selectNote(panelId);
+              void setGraphOpen(false);
+            }}
+            onClose={() => setPanelId(null)}
+          />
         )}
       </div>
     </div>

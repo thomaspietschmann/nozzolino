@@ -145,26 +145,33 @@ export function AppShell() {
           >
             ☰
           </button>
+          <div className="flex-1" />
+          <button
+            aria-label="Graph view"
+            onClick={() => void toggleGraph()}
+            className="p-2 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-600 dark:text-zinc-400 text-xl leading-none"
+          >
+            ⬡
+          </button>
         </div>
         <SaveErrorBanner />
-        {activeNoteId && activeNoteContent !== null ? (
+        {activeNoteId && activeNoteContent !== null && (
           <>
             <NoteHeader noteId={activeNoteId} />
             {activeNoteConflict && <ConflictBanner conflict={activeNoteConflict} />}
-            {graphOpen ? (
-              <GraphView />
-            ) : (
-              <div className="flex flex-1 overflow-hidden">
-                <div className="flex-1 overflow-y-auto">
-                  <NoteEditor key={editorSession} content={activeNoteContent} noteId={activeNoteId} />
-                </div>
-                {showFrontmatterPanel && <FrontmatterPanel noteId={activeNoteId} />}
-                {showConflictsPanel && <ConflictsPanel />}
-              </div>
-            )}
           </>
-        ) : graphOpen ? (
+        )}
+        {/* One place for the graph: opening a note from it must not remount it. */}
+        {graphOpen ? (
           <GraphView />
+        ) : activeNoteId && activeNoteContent !== null ? (
+          <div className="flex flex-1 overflow-hidden">
+            <div className="flex-1 overflow-y-auto">
+              <NoteEditor key={editorSession} content={activeNoteContent} noteId={activeNoteId} />
+            </div>
+            {showFrontmatterPanel && <FrontmatterPanel noteId={activeNoteId} />}
+            {showConflictsPanel && <ConflictsPanel />}
+          </div>
         ) : (
           <EmptyState
             onNewNote={() => createNote('Untitled')}

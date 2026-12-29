@@ -118,6 +118,27 @@ describe('GraphView', () => {
     render(AppShell);
     expect(shownIds()).toEqual(['A', 'B']);
   });
+
+  it('stays open with its panel when a clicked node opens the first note', async () => {
+    useStore.setState({
+      notes: [note('A', 'B'), note('B')],
+      activeNoteId: null,
+      activeNoteContent: null,
+      graphOpen: true,
+      selectNote: async (id: string) => useStore.setState({ activeNoteId: id, activeNoteContent: 'text' }),
+    });
+    render(AppShell);
+    await act(async () => void graph().getElementById('A').emit('tap'));
+    expect(host.querySelector('[data-testid="graph-relations"]')).not.toBeNull();
+    expect(host.textContent).toContain('Full graph');
+  });
+
+  it('can be opened from the mobile top bar', async () => {
+    useStore.setState({ notes: [note('A')], activeNoteId: null, activeNoteContent: null, graphOpen: false });
+    render(AppShell);
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Graph view"]')!.click());
+    expect(shownIds()).toEqual(['A']);
+  });
 });
 
 describe('CommandPalette snippets', () => {
