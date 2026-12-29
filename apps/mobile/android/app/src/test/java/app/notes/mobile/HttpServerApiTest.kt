@@ -72,6 +72,24 @@ class HttpServerApiTest {
     }
 
     @Test
+    fun newFilesNeverReplaceAServerFile() {
+        reply(200, """{"etag":"2"}""")
+        assertTrue(api.put("a.md", "x".toByteArray(), null))
+        val request = http.takeRequest()
+        assertEquals("*", request.getHeader("If-None-Match"))
+        assertNull(request.getHeader("If-Match"))
+    }
+
+    @Test
+    fun redirectedWritesAreNotMistakenForSuccess() {
+        for (write in listOf({ api.put("a.md", "new".toByteArray(), "1") }, { api.delete("a.md", "1") })) {
+            http.enqueue(MockResponse().setResponseCode(301).setHeader("Location", "/moved"))
+            reply(200, "old content")
+            assertThrows(IOException::class.java) { write() }
+        }
+    }
+
+    @Test
     fun deleteSendsIfMatchAndReportsConflicts() {
         reply(204)
         assertTrue(api.delete("a.md", "1"))

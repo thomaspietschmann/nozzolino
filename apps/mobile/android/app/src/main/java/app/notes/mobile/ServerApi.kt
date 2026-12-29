@@ -17,7 +17,10 @@ interface ServerApi {
     /** File content, or null if it no longer exists. */
     fun get(path: String): ByteArray?
 
-    /** Returns false if the server version is not [ifMatch] (409). */
+    /**
+     * Returns false if the server version is not [ifMatch] (409). Null means that the file
+     * must not exist on the server yet.
+     */
     fun put(path: String, bytes: ByteArray, ifMatch: String?): Boolean
 
     /** Returns false if the server version is not [ifMatch] (409). */
@@ -42,6 +45,9 @@ class HttpServerApi(
 
     private fun requireSuccess(res: Response) {
         if (!res.isSuccessful) throw IOException("${res.request.method} failed: ${res.code}")
+        // OkHttp follows a redirected PUT or DELETE as a GET, which changes nothing.
+        val sent = generateSequence(res) { it.priorResponse }.last().request.method
+        if (res.request.method != sent) throw IOException("$sent was redirected")
     }
 
     override fun list(): Map<String, String> =
@@ -64,7 +70,7 @@ class HttpServerApi(
 
     override fun put(path: String, bytes: ByteArray, ifMatch: String?): Boolean {
         val req = request(path).put(bytes.toRequestBody("application/octet-stream".toMediaType()))
-        if (ifMatch != null) req.header("If-Match", ifMatch)
+        if (ifMatch != null) req.header("If-Match", ifMatch) else req.header("If-None-Match", "*")
         return http.newCall(req.build()).execute().use { res ->
             if (res.code == 409) return false
             requireSuccess(res)
