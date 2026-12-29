@@ -5,6 +5,11 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # release.yml runs these checks before it publishes anything.
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   ci:
@@ -44,6 +49,49 @@ jobs:
       - name: Test
         run: pnpm test
 
+      - name: Build packages, desktop app, mobile bundle and sync server
+        run: |
+          pnpm build
+          pnpm --filter @notes-app/desktop build
+          pnpm --filter @notes-app/mobile build
+          pnpm --filter @notes-app/server build
+
+  # The release artifacts must be buildable before anything is tagged.
+  package-desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Package desktop app (AppImage + deb)
+        run: pnpm --filter @notes-app/desktop package
+
+      - name: Check the Markdown file association
+        working-directory: apps/desktop/release
+        run: |
+          dpkg-deb --fsys-tarfile ./*.deb | tar -x --wildcards './usr/share/applications/*.desktop'
+          grep -q '^MimeType=.*text/markdown' usr/share/applications/*.desktop
+
+  server-image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the sync server image
+        run: docker build server
+
   android:
     runs-on: ubuntu-latest
     steps:
@@ -73,15 +121,17 @@ jobs:
           pnpm --filter @notes-app/mobile build
           pnpm --filter @notes-app/mobile exec cap sync android
 
-      - name: Android unit tests
+      - name: Android unit tests and debug APK
         working-directory: apps/mobile/android
-        run: ./gradlew testDebugUnitTest
+        run: ./gradlew testDebugUnitTest assembleDebug
 
   e2e-desktop:
     runs-on: ubuntu-latest
     # Informational: full Electron e2e is authoritative locally (76/76 green).
     # Headless xvfb mishandles some modifier-key shortcuts, so don't block CI on it.
     continue-on-error: true
+    # A release would wait for it although its result does not count.
+    if: github.ref_type != 'tag'
     steps:
       - uses: actions/checkout@v4
 

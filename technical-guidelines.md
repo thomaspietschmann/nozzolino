@@ -490,12 +490,9 @@ Signing: a keystore checked into the repo as an encrypted secret (decrypted in C
 
 ### CI
 
-GitHub Actions. Three workflows:
-1. `ci.yml` — lint, typecheck, unit tests on every PR
-2. `release-desktop.yml` — triggered on `v*` tag; builds and uploads Linux packages to GitHub Releases
-3. `release-android.yml` — triggered on `v*` tag; builds and uploads signed APK to GitHub Releases
-
-The sync server OCI image is built and pushed to `ghcr.io` in `release-desktop.yml` since versioning is tied to the same tag.
+GitHub Actions. Two workflows:
+1. `ci.yml` — lint, typecheck, unit tests and package builds on every PR
+2. `release.yml` — triggered on `v*` tag; runs `ci.yml` first, then publishes the Linux packages and the signed APK to GitHub Releases and the sync server OCI image to `ghcr.io`
 
 ### TBD Items
 
