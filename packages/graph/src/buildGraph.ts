@@ -65,21 +65,22 @@ export function buildElements(notes: NoteRecord[]): GraphElement[] {
 // ─── neighbourhood ────────────────────────────────────────────────────────────
 
 /**
- * Return the induced subgraph containing `focalId` and all nodes reachable
- * within `depth` hops via either in- or out-edges.
+ * Return the induced subgraph containing the focal node(s) and all nodes reachable
+ * within `depth` hops via either in- or out-edges. Several ids yield the union of
+ * their neighbourhoods (used for step-by-step expansion).
  *
  * Default depth is 1 (direct neighbours only). Passing `Infinity` returns the
  * connected component of the focal node.
  */
 export function neighbourhood(
   elements: GraphElement[],
-  focalId: string,
+  focalId: string | Iterable<string>,
   depth = 1
 ): GraphElement[] {
   const nodes = elements.filter((e): e is GraphNode => e.group === 'nodes');
   const edges = elements.filter((e): e is GraphEdge => e.group === 'edges');
 
-  const visited = new Set<string>([focalId]);
+  const visited = new Set<string>(typeof focalId === 'string' ? [focalId] : focalId);
 
   for (let hop = 0; hop < depth; hop++) {
     const frontier = new Set(visited);

@@ -1,111 +1,124 @@
-import lunr from 'lunr';
-import type { NoteRecord, SearchResult } from '@notes-app/common';
+import type { NoteRecord, SearchResult, SearchSnippet } from '@notes-app/common';
 import { SEARCH_SNIPPET_LENGTH } from '@notes-app/common';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
+interface IndexEntry {
+  note: NoteRecord;
+  title: string;
+  /**
+   * Body variants a term may match: Markdown with escapes resolved (so code and
+   * link targets are found) and stripped text (so formatting does not split a match).
+   */
+  body: string[];
+}
+
 export interface SearchIndex {
-  idx: lunr.Index;
-  notes: Map<string, NoteRecord>;
+  entries: IndexEntry[];
 }
 
 // ─── Build ────────────────────────────────────────────────────────────────────
 
-/**
- * Build a Lunr full-text index from the given notes.
- * Index is built over `title` (boosted 10×) and `bodyText`.
- */
+/** Prepare the normalised texts that `search()` scans. */
 export function buildIndex(notes: NoteRecord[]): SearchIndex {
-  const noteMap = new Map(notes.map((n) => [n.id, n]));
-
-  const idx = lunr(function () {
-    this.ref('id');
-    this.field('title', { boost: 10 });
-    this.field('bodyText');
-
-    for (const note of notes) {
-      this.add({ id: note.id, title: note.title, bodyText: note.bodyText });
-    }
-  });
-
-  return { idx, notes: noteMap };
+  return {
+    entries: notes.map((note) => ({
+      note,
+      title: normalize(note.title),
+      body: [rawText(note.bodyText), normalize(stripMarkdown(note.bodyText))],
+    })),
+  };
 }
 
 // ─── Query ────────────────────────────────────────────────────────────────────
 
 /**
- * Search the index. Each term gets a trailing wildcard so "foo" matches "foobar".
- * Returns results ordered by descending Lunr score.
+ * Case-insensitive exact substring search over title and body. Every
+ * whitespace-separated term must occur; no query syntax, stemming or fuzziness.
+ * Title hits rank first.
  */
 export function search(searchIdx: SearchIndex, rawQuery: string): SearchResult[] {
-  const q = rawQuery.trim();
-  if (!q) return [];
+  const phrase = normalize(rawQuery);
+  if (!phrase) return [];
 
-  // Append wildcard to every term for prefix matching
-  const wildcardQuery = q
-    .toLowerCase()
-    .split(/\s+/)
-    .map((t) => `${t}*`)
-    .join(' ');
+  const terms = phrase.split(' ').map(matcher);
+  const phraseRe = matcher(phrase);
 
-  let lunrResults: lunr.Index.Result[];
-  try {
-    lunrResults = searchIdx.idx.search(wildcardQuery);
-  } catch {
-    // lunr throws on bad query syntax — return empty results
-    return [];
+  const results: SearchResult[] = [];
+  for (const { note, title, body } of searchIdx.entries) {
+    const found = terms.every((re) => re.test(title) || body.some((text) => re.test(text)));
+    if (!found) continue;
+
+    const score =
+      (phraseRe.test(title) ? 4 : 0) +
+      (terms.every((re) => re.test(title)) ? 2 : 0) +
+      (body.some((text) => phraseRe.test(text)) ? 1 : 0);
+
+    results.push({
+      noteId: note.id,
+      title: note.title,
+      snippet: makeSnippet(note.bodyText, rawQuery),
+      score,
+    });
   }
 
-  return lunrResults.flatMap((r) => {
-    const note = searchIdx.notes.get(r.ref);
-    if (!note) return [];
-    return [
-      {
-        noteId: note.id,
-        title: note.title,
-        snippet: makeSnippet(note.bodyText, q),
-        score: r.score,
-      },
-    ];
-  });
+  return results.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title));
 }
 
 // ─── Snippet ──────────────────────────────────────────────────────────────────
 
 /**
- * Extract a ~SEARCH_SNIPPET_LENGTH char excerpt from bodyText centered on the
- * first occurrence of the first query term. The matched term is wrapped in
- * `<mark>…</mark>`. Markdown syntax is stripped for display.
+ * Extract a ~SEARCH_SNIPPET_LENGTH char excerpt around the first occurrence of
+ * the query (or of its first term found in the body). Returns plain text parts;
+ * the caller decides how to highlight `match`.
  */
-export function makeSnippet(bodyText: string, query: string): string {
-  const plain = stripMarkdown(bodyText);
-  const term = (query.trim().split(/\s+/)[0] ?? '').toLowerCase();
+export function makeSnippet(bodyText: string, query: string): SearchSnippet {
+  const plain = normalize(stripMarkdown(bodyText));
+  const phrase = normalize(query);
+  const needles = phrase ? [phrase, ...phrase.split(' ')] : [];
+  const sources = [plain, rawText(bodyText)];
 
-  if (!term) return plain.slice(0, SEARCH_SNIPPET_LENGTH);
+  for (const needle of needles) {
+    const re = matcher(needle);
+    for (const text of sources) {
+      const hit = re.exec(text);
+      if (!hit) continue;
 
-  const lower = plain.toLowerCase();
-  const matchIdx = lower.indexOf(term);
-
-  if (matchIdx === -1) {
-    // Term not in body (may be a title-only match) — return the opening
-    return plain.slice(0, SEARCH_SNIPPET_LENGTH) + (plain.length > SEARCH_SNIPPET_LENGTH ? '…' : '');
+      const matchEnd = hit.index + hit[0].length;
+      const start = Math.max(0, hit.index - Math.floor(SEARCH_SNIPPET_LENGTH / 2));
+      const end = Math.max(matchEnd, Math.min(text.length, start + SEARCH_SNIPPET_LENGTH));
+      return {
+        before: (start > 0 ? '…' : '') + text.slice(start, hit.index),
+        match: hit[0],
+        after: text.slice(matchEnd, end) + (end < text.length ? '…' : ''),
+      };
+    }
   }
 
-  const half = Math.floor(SEARCH_SNIPPET_LENGTH / 2);
-  const start = Math.max(0, matchIdx - half);
-  const end = Math.min(plain.length, start + SEARCH_SNIPPET_LENGTH);
-  const excerpt = plain.slice(start, end);
+  // No body match (e.g. title-only hit) — show the opening
+  const opening = plain.slice(0, SEARCH_SNIPPET_LENGTH);
+  const ellipsis = plain.length > SEARCH_SNIPPET_LENGTH ? '…' : '';
+  return { before: opening + ellipsis, match: '', after: '' };
+}
 
-  // Wrap the matched term in <mark> (case-insensitive, first occurrence only)
-  const termInExcerpt = excerpt.slice(matchIdx - start, matchIdx - start + term.length);
-  const marked = excerpt.replace(termInExcerpt, `<mark>${termInExcerpt}</mark>`);
+/** Compose umlauts and collapse whitespace so equal text compares equal. */
+function normalize(text: string): string {
+  return text.normalize('NFC').replace(/\s+/g, ' ').trim();
+}
 
-  return (start > 0 ? '…' : '') + marked + (end < plain.length ? '…' : '');
+/** Body text with the backslash escapes written by the Markdown serializer removed. */
+function rawText(body: string): string {
+  return normalize(body.replace(/\\([!-/:-@[-`{-~])/g, '$1'));
+}
+
+/** Case-insensitive literal matcher (Unicode-aware, so `ü` matches `Ü`). */
+function matcher(literal: string): RegExp {
+  return new RegExp(literal.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), 'iu');
 }
 
 /**
  * Strip Markdown syntax from text, leaving readable plain text suitable for
- * snippet display. Does NOT strip from the Lunr index — only for presentation.
+ * snippet display and as an additional search text.
  */
 export function stripMarkdown(text: string): string {
   return (
@@ -140,20 +153,6 @@ export function stripMarkdown(text: string): string {
       .replace(/\s+/g, ' ')
       .trim()
   );
-}
-
-// ─── Deserialise ─────────────────────────────────────────────────────────────
-
-/**
- * Reconstruct a `SearchIndex` from a serialised lunr JSON blob (produced by
- * `idx.toJSON()` inside the index Web Worker) and the original records array.
- * Called on the main thread after the worker posts back the serialised index.
- */
-export function loadIndexFromJson(records: NoteRecord[], idxJson: object): SearchIndex {
-  return {
-    idx: lunr.Index.load(idxJson),
-    notes: new Map(records.map((n) => [n.id, n])),
-  };
 }
 
 // ─── Tag helpers ──────────────────────────────────────────────────────────────

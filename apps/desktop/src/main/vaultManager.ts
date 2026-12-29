@@ -307,7 +307,7 @@ export async function createConflictFromExternal(
 export async function importAnytypePreview(filePath: string): Promise<ImportSummary> {
   const buf = await readFileNode(filePath);
   const source = await ZipImportSource.fromBuffer(new Uint8Array(buf));
-  const { summary } = await prepareImport(source);
+  const { summary } = await prepareImport(source, { vaultFS: getCtx().vaultFS });
   return summary;
 }
 
@@ -318,11 +318,12 @@ export async function importAnytypePreview(filePath: string): Promise<ImportSumm
 export async function importAnytypeRun(filePath: string): Promise<ImportSummary> {
   const buf = await readFileNode(filePath);
   const source = await ZipImportSource.fromBuffer(new Uint8Array(buf));
-  const { notes, attachments, summary } = await prepareImport(source);
-  await writeImport(getCtx(), notes, attachments, (done, total) => {
+  const ctx = getCtx();
+  const { notes, attachments, summary } = await prepareImport(source, { vaultFS: ctx.vaultFS });
+  const { skipped } = await writeImport(ctx, notes, attachments, (done, total) => {
     sendToRenderer(IPC.IMPORT_PROGRESS, { done, total });
   });
-  return summary;
+  return { ...summary, skipped: [...summary.skipped, ...skipped] };
 }
 
 /**

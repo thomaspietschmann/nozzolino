@@ -37,6 +37,7 @@ status: done
 Links to external [Resource](https://external.example/page.md).
 `,
   'index.md': `# Index\n\nShould be skipped.\n`,
+  'files/banner.jpg': 'jpg',
 };
 
 const FIXTURE_DIR = join(fileURLToPath(import.meta.url), '..', '__fixtures__', 'anytype-sample');

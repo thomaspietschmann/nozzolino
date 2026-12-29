@@ -56,7 +56,7 @@ describe('search()', () => {
     expect(result).toBeDefined();
     expect(result!.noteId).toBe('3');
     expect(result!.title).toBe('CSS Grid');
-    expect(typeof result!.snippet).toBe('string');
+    expect(typeof result!.snippet.before).toBe('string');
     expect(typeof result!.score).toBe('number');
   });
 });
@@ -64,33 +64,89 @@ describe('search()', () => {
 // ─── makeSnippet ──────────────────────────────────────────────────────────────
 
 describe('makeSnippet()', () => {
-  it('wraps matched term in <mark>', () => {
-    const snippet = makeSnippet('The quick brown fox jumps over the lazy dog', 'fox');
-    expect(snippet).toContain('<mark>fox</mark>');
-  });
+  const text = (s: ReturnType<typeof makeSnippet>) => s.before + s.match + s.after;
 
-  it('contains exactly one <mark> tag', () => {
-    const snippet = makeSnippet('foo bar foo baz', 'foo');
-    const count = (snippet.match(/<mark>/g) ?? []).length;
-    expect(count).toBe(1);
+  it('returns the matched term separately', () => {
+    expect(makeSnippet('The quick brown fox jumps over the lazy dog', 'FOX')).toEqual({
+      before: 'The quick brown ',
+      match: 'fox',
+      after: ' jumps over the lazy dog',
+    });
   });
 
   it('snippet length is at most SEARCH_SNIPPET_LENGTH + ellipsis overhead', () => {
-    const long = 'word '.repeat(200);
-    const snippet = makeSnippet(long, 'word');
-    // strip <mark> tags for length measurement
-    const stripped = snippet.replace(/<\/?mark>/g, '').replace(/…/g, '');
-    expect(stripped.length).toBeLessThanOrEqual(155);
+    const snippet = makeSnippet('word '.repeat(200), 'word');
+    expect(text(snippet).replace(/…/g, '').length).toBeLessThanOrEqual(155);
   });
 
   it('returns opening text when term is not found', () => {
-    const snippet = makeSnippet('Hello world', 'zzz');
-    expect(snippet).toBe('Hello world');
+    expect(makeSnippet('Hello world', 'zzz')).toEqual({ before: 'Hello world', match: '', after: '' });
   });
 
   it('handles empty query gracefully', () => {
-    const snippet = makeSnippet('Hello world', '');
-    expect(snippet).toBe('Hello world');
+    expect(makeSnippet('Hello world', '')).toEqual({ before: 'Hello world', match: '', after: '' });
+  });
+
+  it('keeps markup-like note text as plain text', () => {
+    const body = 'hello <mark onmouseover="alert(1)">hover</mark> and if a < b then c > d';
+    const snippet = makeSnippet(body, 'hello');
+    expect(snippet.match).toBe('hello');
+    expect(text(snippet)).toBe(body);
+  });
+});
+
+// ─── exact substring matching ─────────────────────────────────────────────────
+
+describe('search() — exact substring', () => {
+  const idx = buildIndex([
+    makeNote({
+      id: '1',
+      title: 'Meeting notes',
+      bodyText:
+        'Running the databases. Die Übung und das Ärgernis im café. c++ and node.js, foo:bar, -foo\n' +
+        'snake\\_case and **bold** move, `inline_code()`',
+    }),
+    makeNote({ id: '2', title: 'Projekte', bodyText: 'projects and categories' }),
+  ]);
+  const ids = (q: string) => search(idx, q).map((r) => r.noteId);
+
+  it.each([
+    'running',
+    'databases',
+    'base',
+    'meeting',
+    'notes',
+    'übung',
+    'ÜBUNG',
+    'ärger',
+    'café',
+    'cafe\u0301',
+    'c++',
+    'node.js',
+    'foo:bar',
+    '-foo',
+    'snake_case',
+    'bold move',
+    'inline_code',
+  ])('finds "%s"', (query) => {
+    expect(ids(query)).toEqual(['1']);
+  });
+
+  it.each(['Projekte', 'projects', 'categories', 'jekt'])('finds "%s"', (query) => {
+    expect(ids(query)).toEqual(['2']);
+  });
+
+  it('requires every term', () => {
+    expect(ids('running categories')).toEqual([]);
+    expect(ids('databases running')).toEqual(['1']);
+  });
+
+  it('ranks title hits first', () => {
+    const ranked = buildIndex([
+      makeNote({ id: 'body', title: 'A', bodyText: 'about gardening' }),
+      makeNote({ id: 'title', title: 'Gardening' }),
+    ]);
+    expect(search(ranked, 'garden').map((r) => r.noteId)).toEqual(['title', 'body']);
   });
 });
 

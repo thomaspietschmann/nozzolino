@@ -42,6 +42,11 @@ export interface PreparedNote {
   content: string;
 }
 
+export interface RenamedFile {
+  from: string;
+  to: string;
+}
+
 /** High-level counts returned by prepareImport / writeImport. */
 export interface ImportSummary {
   /** Total notes imported. */
@@ -55,6 +60,12 @@ export interface ImportSummary {
   linkCount: number;
   /** Number of markdown links that could not be resolved to an imported note. */
   unresolvedLinks: number;
-  /** Number of attachment references collected (not written in v1). */
+  /** Number of distinct attachment files that get copied into the vault. */
   attachmentCount: number;
+  /** Notes and attachments stored under another name because theirs was taken. */
+  renamed: RenamedFile[];
+  /** Files left out: already in the vault (never overwritten). */
+  skipped: string[];
+  /** Referenced attachments that are not part of the export. */
+  missingAttachments: string[];
 }

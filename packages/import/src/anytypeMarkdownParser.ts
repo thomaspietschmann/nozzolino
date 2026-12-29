@@ -1,6 +1,7 @@
 import { parseFrontmatter, posixBasename } from '@notes-app/common';
 import type { ImportSource } from './ImportSource.js';
 import type { AnytypeObject } from './model.js';
+import { safeDecode } from './naming.js';
 
 /**
  * Anytype-internal system relations that carry no user value in our model and
@@ -32,8 +33,8 @@ function toStringArray(value: unknown): string[] {
   return s.length > 0 ? [s] : [];
 }
 
-/** Regex: markdown inline link: [label](target) */
-const MD_LINK_RE = /\[([^\]]*)\]\(([^)]+)\)/g;
+/** Regex: markdown inline link: [label](target), but not an image */
+const MD_LINK_RE = /(?<!!)\[([^\]]*)\]\(([^)]+)\)/g;
 
 /** Regex: markdown image: ![alt](src) */
 const MD_IMG_RE = /!\[([^\]]*)\]\(([^)]+)\)/g;
@@ -63,7 +64,7 @@ export async function parseAnytypeBundle(source: ImportSource): Promise<AnytypeO
     // (Anytype emits a bare `# ` heading with trailing spaces for untitled
     // objects, so guard against an empty capture with `||`.)
     const h1Match = /^#[ \t]+(.+)$/m.exec(body);
-    const stem = decodeURIComponent(posixBasename(p, '.md'));
+    const stem = safeDecode(posixBasename(p, '.md'));
     const title = (h1Match?.[1]?.trim() || stem);
 
     // Relations — Anytype emits capitalised, spaced keys ("Object type",
@@ -99,30 +100,27 @@ export async function parseAnytypeBundle(source: ImportSource): Promise<AnytypeO
     const linkMatches = [...body.matchAll(MD_LINK_RE)];
     for (const m of linkMatches) {
       const rawTarget = m[2] ?? '';
-      const decoded = decodeURIComponent(rawTarget);
+      const decoded = safeDecode(rawTarget);
       if (decoded.endsWith('.md') && !isFilesPath(decoded)) {
         links.push({ targetRef: rawTarget, label: m[1] ?? '' });
       }
     }
 
-    // Attachments: images + non-.md links
+    // Attachments: images + non-.md links that point into the bundle
     const attachments: AnytypeObject['attachments'] = [];
+    const addAttachment = (target: string) => {
+      const ref = target.replace(/\s+"[^"]*"$/, ''); // drop a link title
+      if (!isExternalRef(ref)) attachments.push({ ref });
+    };
 
     // Images (always attachments)
-    const imgMatches = [...body.matchAll(MD_IMG_RE)];
-    for (const m of imgMatches) {
-      const ref = m[2] ?? '';
-      attachments.push({ ref });
-    }
+    for (const m of body.matchAll(MD_IMG_RE)) addAttachment(m[2] ?? '');
 
-    // Non-.md inline links (that aren't images — images handled above)
     // Re-scan links but pick non-.md targets
     for (const m of linkMatches) {
       const rawTarget = m[2] ?? '';
-      const decoded = decodeURIComponent(rawTarget);
-      if (!decoded.endsWith('.md') || isFilesPath(decoded)) {
-        attachments.push({ ref: rawTarget });
-      }
+      const decoded = safeDecode(rawTarget);
+      if (!decoded.endsWith('.md') || isFilesPath(decoded)) addAttachment(rawTarget);
     }
 
     results.push({
@@ -156,6 +154,11 @@ function isMdFile(path: string): boolean {
   const parts = path.split('/');
   if (parts.includes('files')) return false;
   return true;
+}
+
+/** URLs with a scheme (https:, mailto:, data:, …) and in-page anchors are not files. */
+function isExternalRef(ref: string): boolean {
+  return /^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(ref);
 }
 
 /** Returns true if a (decoded) link target is under a files/ directory. */

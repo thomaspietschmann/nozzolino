@@ -1,6 +1,7 @@
 import { serializeFrontmatter, posixBasename } from '@notes-app/common';
 import type { Frontmatter } from '@notes-app/common';
 import type { AnytypeObject, PreparedNote, ImportSummary } from './model.js';
+import { freeName, pathKey, safeDecode, sanitizeStem } from './naming.js';
 
 /** Relation keys that contribute to the note's `tags` field. */
 const TAG_KEY_RE = /^tags?$/i;
@@ -15,32 +16,31 @@ function isTagRelation(key: string): boolean {
  * and an ImportSummary.
  *
  * Steps:
- * 1. Build ref → final title map (handle title collisions).
- * 2. For each object: sanitize filename, deduplicate filenames.
+ * 1. Allocate one free filename stem per object; it is the note title and the
+ *    wikilink target.
+ * 2. Build ref → title maps.
  * 3. Map relations → tags (tag/status keys) + extra frontmatter.
  * 4. Replace markdown links with wikilinks where resolvable.
  * 5. Build and serialize frontmatter.
+ *
+ * @param takenStems - `pathKey`s of note names that are already in use.
  */
-export function mapObjects(objects: AnytypeObject[]): {
+export function mapObjects(
+  objects: AnytypeObject[],
+  takenStems: ReadonlySet<string> = new Set()
+): {
   notes: PreparedNote[];
   summary: ImportSummary;
 } {
-  // ── Step 1: build ref → title map with collision handling ─────────────────
-  // First pass: collect all desired titles
-  const rawTitles = objects.map((o) => o.title);
-  // Track how many times each title appears
-  const titleCount = new Map<string, number>();
-  for (const t of rawTitles) {
-    titleCount.set(t, (titleCount.get(t) ?? 0) + 1);
-  }
-
-  // Assign final titles: disambiguate duplicates with " 2", " 3", ...
-  const titleUseCount = new Map<string, number>();
-  const finalTitles: string[] = rawTitles.map((t) => {
-    if ((titleCount.get(t) ?? 1) <= 1) return t;
-    const n = (titleUseCount.get(t) ?? 0) + 1;
-    titleUseCount.set(t, n);
-    return n === 1 ? t : `${t} ${n}`;
+  // ── Step 1: allocate filenames ────────────────────────────────────────────
+  const taken = new Set(takenStems);
+  const renamed: ImportSummary['renamed'] = [];
+  const finalTitles = objects.map((o) => {
+    const wanted = sanitizeStem(o.title);
+    const stem = freeName(wanted, '', (name) => taken.has(pathKey(name)));
+    taken.add(pathKey(stem));
+    if (stem !== wanted) renamed.push({ from: `${wanted}.md`, to: `${stem}.md` });
+    return stem;
   });
 
   // Build sourcePath → finalTitle and id → finalTitle lookups. Anytype links
@@ -59,23 +59,11 @@ export function mapObjects(objects: AnytypeObject[]): {
     }
   }
 
-  // ── Step 2: sanitize + deduplicate filenames ───────────────────────────────
-  const filenameCounts = new Map<string, number>();
-
-  function allocateFilename(title: string): string {
-    const safe = title.replace(/[/\\:*?"<>|]/g, '-') + '.md';
-    const n = (filenameCounts.get(safe) ?? 0) + 1;
-    filenameCounts.set(safe, n);
-    if (n === 1) return safe;
-    // Insert counter before extension: "Note.md" → "Note 2.md"
-    return safe.replace(/\.md$/, ` ${n}.md`);
-  }
-
   // ── Step 3 + 4 + 5: map each object ───────────────────────────────────────
   let totalTags = 0;
   let totalLinks = 0;
   let totalUnresolved = 0;
-  let totalAttachments = 0;
+  const attachmentRefs = new Set<string>();
 
   const notes: PreparedNote[] = [];
 
@@ -83,7 +71,7 @@ export function mapObjects(objects: AnytypeObject[]): {
     const obj = objects[i];
     if (!obj) continue;
     const finalTitle = finalTitles[i] ?? obj.title;
-    const relativePath = allocateFilename(finalTitle);
+    const relativePath = `${finalTitle}.md`;
 
     // Tags: flatten tag/status relations, dedupe
     const tags: string[] = [];
@@ -101,13 +89,13 @@ export function mapObjects(objects: AnytypeObject[]): {
       }
     }
     totalTags += tags.length;
-    totalAttachments += obj.attachments.length;
+    for (const { ref } of obj.attachments) attachmentRefs.add(ref);
 
     // Replace markdown links with wikilinks
     let body = obj.body;
 
     for (const link of obj.links) {
-      const decoded = decodeURIComponent(link.targetRef);
+      const decoded = safeDecode(link.targetRef);
       // Try to resolve: match by full sourcePath, or by basename stem
       let resolvedTitle: string | undefined;
 
@@ -164,7 +152,10 @@ export function mapObjects(objects: AnytypeObject[]): {
     tagCount: totalTags,
     linkCount: totalLinks,
     unresolvedLinks: totalUnresolved,
-    attachmentCount: totalAttachments,
+    attachmentCount: attachmentRefs.size,
+    renamed,
+    skipped: [],
+    missingAttachments: [],
   };
 
   return { notes, summary };
