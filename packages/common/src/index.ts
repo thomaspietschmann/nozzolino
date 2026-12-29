@@ -28,6 +28,14 @@ export { WIKILINK_REGEX, parseWikiLinks, replaceWikiLinkTarget } from './wikilin
 
 export { posixJoin, posixDirname, posixBasename } from './posixPath.js';
 
+export {
+  encodeLinkPath,
+  decodeLinkPath,
+  resolveLinkTarget,
+  rewriteLinkDestinations,
+} from './linkPath.js';
+export type { LinkTarget } from './linkPath.js';
+
 export { sha1Hex } from './sha1.js';
 
 export { sha256Hex16, sha256Hex16Bytes } from './sha256.js';

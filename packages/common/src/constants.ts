@@ -70,6 +70,10 @@ export const IPC = {
   DIALOG_OPEN_FOLDER: 'dialog:openFolder',
   // Image
   IMAGE_SAVE: 'image:save',
+  IMAGE_READ: 'image:read',
+  // Links to files and URLs
+  LINK_OPEN: 'link:open',
+  LINK_FOR_FILE: 'link:forFile',
   // Watcher events (main → renderer)
   VAULT_FILE_CHANGED: 'vault:fileChanged',
   VAULT_FILE_DELETED: 'vault:fileDeleted',
