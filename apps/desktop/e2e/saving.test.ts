@@ -2,7 +2,7 @@
  * User story B8: no edit is lost, even when it is younger than the autosave delay.
  */
 import { test, expect } from '@playwright/test';
-import { readFile } from 'fs/promises';
+import { readFile, rename, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { launch, cleanup, sidebar } from './helpers.js';
 import type { TestCtx } from './helpers.js';
@@ -44,4 +44,28 @@ test('closing the window right after typing keeps the text', async () => {
   await ctx.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close());
   await closed;
   expect(await read('First.md')).toContain('close-edit');
+});
+
+test('an open note stays open when its file is replaced or renamed externally', async () => {
+  const file = (name: string) => join(ctx.vaultDir, name);
+  const editor = ctx.page.locator('.ProseMirror');
+
+  // Replaced by a sync tool: deleted, then written again under the same name.
+  await rm(file('First.md'));
+  await ctx.page.waitForTimeout(500);
+  await writeFile(file('First.md'), VAULT['First.md'].replace('first body', 'replaced body'));
+  await expect(editor).toContainText('replaced body', { timeout: 5_000 });
+
+  await rename(file('First.md'), file('Moved.md'));
+  await expect(ctx.page.locator('main h1').first()).toHaveText('Moved', { timeout: 5_000 });
+  await ctx.page.waitForTimeout(2_500); // longer than the rename window
+  await expect(editor).toContainText('replaced body');
+  await expect(sidebar(ctx.page).getByText('Moved')).toBeVisible();
+
+  await editor.locator('p').first().click();
+  await ctx.page.keyboard.press('End');
+  await ctx.page.keyboard.type(' after-move');
+  await sidebar(ctx.page).getByText('Second').click();
+  await expect(editor).toContainText('second body');
+  expect(await read('Moved.md')).toContain('after-move');
 });

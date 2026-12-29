@@ -36,6 +36,11 @@ function createWindow() {
     app,
     ipcMain,
     confirmDiscard: async () => {
+      if (isE2E) {
+        // Nobody can answer a dialog of a hidden window.
+        console.error('[flush] pending changes could not be saved');
+        return true;
+      }
       const { response } = await dialog.showMessageBox(win, {
         type: 'warning',
         message: 'Your latest changes could not be saved.',

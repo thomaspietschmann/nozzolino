@@ -52,7 +52,7 @@ test.describe('Editor keymaps', () => {
     await expect(editor).toBeVisible({ timeout: 5_000 });
     // Wait for this specific note's content to load (toBeVisible passes immediately
     // since the editor was already visible from the prior note).
-    await expect(editor.locator('h1')).toContainText(title, { timeout: 5_000 });
+    await expect(editor.locator('h1').first()).toContainText(title, { timeout: 5_000 });
     // The NoteEditor mount effect positions the cursor in the body paragraph.
     // Click the last paragraph to ensure focus and correct cursor placement.
     await editor.locator('p').last().click();
