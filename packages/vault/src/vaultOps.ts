@@ -217,6 +217,8 @@ export interface RenameResult {
   propagated: NoteRecord[];
   /** Whether the attachment folder was renamed along with the note. */
   attachmentsMoved: boolean;
+  /** Conflict copies that were renamed or moved along with the note. */
+  conflictsMoved: { from: string; to: string }[];
 }
 
 /** Renames a note. Throws NoteExistsError if another file already has the new name. */
@@ -232,9 +234,9 @@ export async function renameNote(
   const newRelPath = dir === '.' ? newFileName : posixJoin(dir, newFileName);
   if (newRelPath === relativePath) {
     const renamed = await index.addOrRefresh(vaultFS, relativePath);
-    return { renamed, propagated: [], attachmentsMoved: false };
+    return { renamed, propagated: [], attachmentsMoved: false, conflictsMoved: [] };
   }
-  const { renamed, relinked, attachmentsMoved } = await nameLock(vaultFS, ALL_NAMES, async () => {
+  const { renamed, relinked, attachmentsMoved, conflictsMoved } = await nameLock(vaultFS, ALL_NAMES, async () => {
     // Any other entry that folds to the same name collides; the note's own entry
     // does not, so case-only renames stay possible.
     const ownName = posixBasename(relativePath);
@@ -252,6 +254,7 @@ export async function renameNote(
     });
     const changed = await moveAttachments(ctx, relativePath, newRelPath);
     return {
+      conflictsMoved: await moveConflictCopies(ctx, relativePath, newRelPath, entries),
       renamed: index.getNoteByPath(newRelPath)!,
       relinked: (changed ?? []).filter((n) => n.path !== newRelPath),
       attachmentsMoved: changed !== null,
@@ -263,6 +266,7 @@ export async function renameNote(
     renamed,
     propagated: [...propagated, ...relinked.filter((n) => !seen.has(n.path))],
     attachmentsMoved,
+    conflictsMoved,
   };
 }
 
@@ -282,7 +286,7 @@ export async function moveNote(
   const newPath = posixJoin(targetDir, name);
   if (newPath === relativePath) {
     const renamed = await index.addOrRefresh(vaultFS, relativePath);
-    return { renamed, propagated: [], attachmentsMoved: false };
+    return { renamed, propagated: [], attachmentsMoved: false, conflictsMoved: [] };
   }
   return nameLock(vaultFS, ALL_NAMES, async () => {
     const taken = await listIfExists(vaultFS, targetDir);
@@ -300,7 +304,7 @@ export async function moveNote(
       newPath,
       attachmentsMoved: await moveAttachmentFolder(ctx, relativePath, newPath, taken),
     };
-    await moveConflictCopies(ctx, relativePath, targetDir, taken);
+    const conflictsMoved = await moveConflictCopies(ctx, relativePath, newPath, taken);
 
     const propagated: NoteRecord[] = [];
     for (const note of index.getAllNotes()) {
@@ -319,6 +323,7 @@ export async function moveNote(
       renamed: index.getNoteByPath(newPath)!,
       propagated,
       attachmentsMoved: move.attachmentsMoved,
+      conflictsMoved,
     };
   });
 }
@@ -373,23 +378,32 @@ async function moveAttachmentFolder(
   }
 }
 
-/** Conflict copies are found by their place next to the note, so they must follow it. */
+/** Conflict copies are found by their name and place next to the note, so they must follow it. */
 async function moveConflictCopies(
   ctx: VaultOpsContext,
   oldNotePath: string,
-  targetDir: string,
+  newNotePath: string,
   taken: DirEntry[],
-): Promise<void> {
+): Promise<{ from: string; to: string }[]> {
   const oldDir = posixDirname(oldNotePath);
+  const newDir = posixDirname(newNotePath);
+  const oldStem = posixBasename(oldNotePath, '.md');
+  const moved: { from: string; to: string }[] = [];
   try {
     for (const entry of await ctx.vaultFS.listDirectory(oldDir === '.' ? '' : oldDir)) {
       if (!isConflictFile(entry.name) || primaryPathForConflict(entry.path) !== oldNotePath) continue;
-      if (taken.some((e) => e.name === entry.name)) continue;
-      await ctx.vaultFS.moveFile(entry.path, posixJoin(targetDir, entry.name));
+      const name = posixBasename(newNotePath, '.md') + entry.name.slice(oldStem.length);
+      const to = newDir === '.' ? name : posixJoin(newDir, name);
+      if (taken.some((e) => e.path !== entry.path && foldFileName(e.name) === foldFileName(name))) continue;
+      // Within a folder the new name may differ only in case, which counts as taken for a move.
+      if (oldDir === newDir) await ctx.vaultFS.renameFile(entry.path, to);
+      else await ctx.vaultFS.moveFile(entry.path, to);
+      moved.push({ from: entry.path, to });
     }
   } catch (err) {
     console.warn(`Could not move the conflict copies of ${oldNotePath}:`, err);
   }
+  return moved;
 }
 
 async function isEmptyDir(vaultFS: VaultFS, dir: string): Promise<boolean> {

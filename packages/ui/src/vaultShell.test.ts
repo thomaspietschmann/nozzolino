@@ -39,7 +39,7 @@ const seed = (path: string, body = '', tags: string[] = []) =>
 const relocate = (from: string, to: string) => {
   files.set(to, files.get(from)!);
   files.delete(from);
-  return { renamed: record(to), propagated: [], attachmentsMoved: false };
+  return { renamed: record(to), propagated: [], attachmentsMoved: false, conflictsMoved: [] };
 };
 
 const handlers: Record<string, (...args: never[]) => unknown> = {

@@ -102,7 +102,7 @@ const handlers: Record<string, (...args: string[]) => unknown> = {
     disk.set(`${title}.md`, relinkAfterRename(disk.get(path!)!, path!, rename));
     disk.delete(path!);
     const renamed = { ...record(`new-id-${title}`, `${title}.md`), bodyText: disk.get(`${title}.md`)! };
-    return { renamed, propagated: [], attachmentsMoved: true };
+    return { renamed, propagated: [], attachmentsMoved: true, conflictsMoved: [] };
   },
   'file:updateFrontmatter': (path) => record('a', path!),
   'file:delete': (path) => void disk.delete(path!),

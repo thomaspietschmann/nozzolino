@@ -45,6 +45,15 @@ const handlers: Record<string, (...args: never[]) => unknown> = {
     disk.set(path, content);
     return null;
   },
+  'file:move': (path: string, dir: string) => {
+    const move = (from: string) => {
+      disk.set(`${dir}/${from}`, disk.get(from)!);
+      disk.delete(from);
+      return { from, to: `${dir}/${from}` };
+    };
+    const renamed = { ...record('a', move(path).to), title: 'A' };
+    return { renamed, propagated: [], attachmentsMoved: false, conflictsMoved: [move('A.copy.md')] };
+  },
   'file:delete': (path: string) => void disk.delete(path),
   'sync:resolveConflict': (path: string, copy: string, merged: string, base: string) => {
     // Same rule as resolveConflict in packages/vault.
@@ -226,6 +235,16 @@ describe('status dot', () => {
     expect(state().lastSyncedAt).toBeNull();
   });
 
+  it('belongs to the vault: settings are read again after a switch', async () => {
+    await start();
+    report({ status: 'synced' });
+    expect(dot()).toBe('synced');
+    syncMode = 'syncthing';
+    await act(() => state().openVault('/other'));
+    await settle();
+    expect(dot()).toBe('unmanaged');
+  });
+
   it('learns of conflicts that are found while the vault opens', async () => {
     const open = handlers['vault:open']!;
     handlers['vault:open'] = () => {
@@ -382,6 +401,20 @@ describe('merging a conflict', () => {
     expect(disk.get('A.md')).toBe('half merged');
     expect(state().conflicts).toEqual([]);
     expect(find('conflict-resolver')).toBeNull();
+  });
+
+  it('goes on when the note is moved to another folder', async () => {
+    typeMerge('half merged');
+    await act(() => state().moveNote('a', 'work'));
+    await settle();
+    emit('vault:conflictRemoved', 'A.copy.md');
+    emit('vault:conflictDetected', { ...conflict('work/A.copy.md'), notePath: 'work/A.md' });
+    expect(state().conflicts).toHaveLength(1);
+    expect(mergeBox()?.value).toBe('half merged');
+    await click(button('Mark as resolved'));
+    expect(Object.fromEntries(disk)).toMatchObject({ 'work/A.md': 'half merged' });
+    expect(disk.has('A.md')).toBe(false);
+    expect(state().conflicts).toEqual([]);
   });
 
   it('survives a restart of the app', async () => {

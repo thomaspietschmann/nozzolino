@@ -7,7 +7,7 @@ import { parseFrontmatter } from '@notes-app/common';
 import { NodeVaultFS } from './NodeVaultFS.js';
 import { buildVaultIndex } from './VaultIndex.js';
 import { inspectFolder, listEmptyFolders } from './VaultScanner.js';
-import { createFolder, createNote, moveNote } from './vaultOps.js';
+import { createFolder, createNote, moveNote, renameNote } from './vaultOps.js';
 import type { VaultOpsContext } from './vaultOps.js';
 
 let root: string;
@@ -69,6 +69,23 @@ describe('createNote in a folder', () => {
   });
 });
 
+describe('renameNote', () => {
+  it('takes conflict copies along, which would otherwise belong to no note', async () => {
+    const tag = '.sync-conflict-20240101-120000-AAAAAAA.md';
+    const ctx = await open({
+      'work/Old.md': note('o', 'mine'),
+      [`work/Old${tag}`]: note('o', 'theirs'),
+      [`work/Older${tag}`]: note('x', 'of another note'),
+    });
+    const { conflictsMoved } = await renameNote(ctx, 'work/Old.md', 'New');
+    expect(conflictsMoved).toEqual([{ from: `work/Old${tag}`, to: `work/New${tag}` }]);
+    expect((await fs.readdir(join(root, 'work'))).sort()).toEqual(
+      ['New.md', `New${tag}`, `Older${tag}`].sort(),
+    );
+    expect(await body(`work/New${tag}`)).toBe('theirs');
+  });
+});
+
 describe('moveNote', () => {
   it('takes attachments and conflict copies along and keeps the id', async () => {
     const conflict = 'My Note.sync-conflict-20240101-120000-AAAAAAA.md';
@@ -81,6 +98,7 @@ describe('moveNote', () => {
     expect(result).toMatchObject({
       renamed: { id: 'm', path: 'work/2024/My Note.md' },
       attachmentsMoved: true,
+      conflictsMoved: [{ from: conflict, to: `work/2024/${conflict}` }],
     });
     expect(await body('work/2024/My Note.md')).toBe('![](My%20Note/a.png)\n');
     expect(await vaultFS.readFile('work/2024/My Note/a.png')).toBe('png');
