@@ -3,6 +3,7 @@ import { ACCENT_PRESETS } from '@notes-app/common';
 import { useStore } from './store.js';
 import { VaultOpenScreen } from './components/VaultOpenScreen.js';
 import { AppShell } from './components/AppShell.js';
+import { OpenFileRequest } from './components/OpenFileRequest.js';
 import { useFlushOnExit } from './hooks/useFlushOnExit.js';
 
 export function App() {
@@ -32,9 +33,10 @@ export function App() {
     }
   }, [accent]);
 
-  if (!vaultRoot) {
-    return <VaultOpenScreen />;
-  }
-
-  return <AppShell />;
+  return (
+    <>
+      {vaultRoot ? <AppShell /> : <VaultOpenScreen />}
+      <OpenFileRequest />
+    </>
+  );
 }

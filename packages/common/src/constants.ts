@@ -93,6 +93,10 @@ export const IPC = {
   // Save pending edits before quit / backgrounding: request (main → renderer) and answer
   APP_FLUSH_REQUEST: 'app:flushRequest',
   APP_FLUSH_DONE: 'app:flushDone',
+  // Markdown files handed to the app by the OS (file association)
+  OPEN_FILE_REQUESTED: 'app:openFileRequested',
+  OPEN_FILE_TAKE: 'app:openFileTake',
+  OPEN_FILE_NOTE: 'app:openFileNote',
   // Export
   EXPORT_ZIP: 'export:zip',
   // Import — Anytype (M8)

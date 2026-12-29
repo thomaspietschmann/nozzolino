@@ -8,6 +8,7 @@ export type {
   SyncSettings,
   SearchResult,
   SearchSnippet,
+  OpenFileRequest,
 } from './types.js';
 
 export {

@@ -4,6 +4,8 @@ import type { IpcChannel } from '@notes-app/common';
 contextBridge.exposeInMainWorld('electronAPI', {
   e2eVaultPath: process.env['E2E_VAULT_PATH'] ?? null,
   platform: process.platform,
+  /** The OS can hand Markdown files to this app. */
+  opensFiles: true,
 
   /** Absolute path of a file dropped from the OS; empty if it has none. */
   getPathForFile(file: File): string {
