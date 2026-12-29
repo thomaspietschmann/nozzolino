@@ -77,6 +77,21 @@ export default defineWorkspace([
       alias: {
         '@notes-app/common': resolve('packages/common/src/index.ts'),
         '@notes-app/vault': resolve('packages/vault/src/index.ts'),
+        '@notes-app/sync': resolve('packages/sync/src/index.ts'),
+        '@notes-app/import': resolve('packages/import/src/index.ts'),
+      },
+    },
+    test: {
+      name: 'desktop',
+      include: ['apps/desktop/src/main/**/*.test.ts'],
+      environment: 'node',
+    },
+  },
+  {
+    resolve: {
+      alias: {
+        '@notes-app/common': resolve('packages/common/src/index.ts'),
+        '@notes-app/vault': resolve('packages/vault/src/index.ts'),
         '@notes-app/search': resolve('packages/search/src/index.ts'),
         '@notes-app/sync': resolve('packages/sync/src/index.ts'),
         '@notes-app/graph': resolve('packages/graph/src/index.ts'),

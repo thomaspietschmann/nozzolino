@@ -1,6 +1,8 @@
 import { app, BrowserWindow, shell } from 'electron';
 import { join } from 'path';
 import { registerIpcHandlers } from './ipc';
+import { setMainWindow } from './mainWindow';
+import { closeVault } from './vaultManager';
 
 // In E2E mode hide the window so it does not pop up on the user's screen.
 // Playwright can still interact with hidden windows via webContents.
@@ -30,7 +32,9 @@ function createWindow() {
     },
   });
 
-  registerIpcHandlers(win);
+  setMainWindow(win);
+  // Without a window nobody can see sync problems; a new window reopens the vault.
+  win.on('closed', () => void closeVault());
 
   // Open external links in default browser, not inside Electron
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -48,6 +52,8 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  // Once per process: ipcMain.handle throws when a channel is registered twice.
+  registerIpcHandlers();
   createWindow();
 
   app.on('activate', () => {

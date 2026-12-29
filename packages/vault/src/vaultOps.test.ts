@@ -10,6 +10,7 @@ import {
   updateFrontmatter,
   deleteNote,
   saveImage,
+  createConflictFromExternal,
   type VaultOpsContext,
 } from './vaultOps.js';
 
@@ -163,5 +164,20 @@ describe('saveImage', () => {
     const ctx = await makeCtx(fs);
     const relPath = await saveImage(ctx, 'data', 'jpg', 'projects/meeting.md');
     expect(relPath.startsWith('projects/meeting/')).toBe(true);
+  });
+});
+
+describe('createConflictFromExternal', () => {
+  it('keeps both copies when two conflicts happen within the same second', async () => {
+    const fs = new MemoryVaultFS();
+    fs.seed('sub/note.md', 'first version');
+    const ctx = await makeCtx(fs);
+    const ts = '2024-01-01T12:00:00.000Z';
+    const a = await createConflictFromExternal(ctx, 'sub/note.md', ts);
+    await fs.writeFile('sub/note.md', 'second version');
+    const b = await createConflictFromExternal(ctx, 'sub/note.md', ts);
+    expect(a.conflictFilePath).toBe('sub/note.sync-conflict-20240101-120000-LOCAL.md');
+    expect(await fs.readFile(a.conflictFilePath)).toBe('first version');
+    expect(await fs.readFile(b.conflictFilePath)).toBe('second version');
   });
 });

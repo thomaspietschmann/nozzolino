@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { sha256Hex16, sha256Hex16Bytes, bytesToBase64, base64ToBytes } from '@notes-app/common';
 import { SyncEngine } from './SyncEngine.js';
-import { InMemoryEtagCache } from './EtagCache.js';
-import type { ServerFileEntry, SyncFS, SyncTransport } from './syncTypes.js';
+import { InMemoryEtagCache, etagCacheScope } from './EtagCache.js';
+import { SyncError } from './SyncClient.js';
+import type { HeldDeletes, ServerFileEntry, SyncFS, SyncTransport } from './syncTypes.js';
 
 /**
  * Minimal in-memory SyncFS for the engine tests. Kept local (not @notes-app/vault)
@@ -113,7 +114,7 @@ class FakeServer implements SyncTransport {
   }
   async putFile(path: string, content: string, ifMatch?: string) {
     const existing = this.files.get(path);
-    if (existing !== undefined && ifMatch !== undefined) {
+    if (existing !== undefined) {
       const cur = await sha256Hex16(existing);
       if (cur !== ifMatch) {
         return {
@@ -133,7 +134,7 @@ class FakeServer implements SyncTransport {
   }
   async putBinary(path: string, bytes: Uint8Array, ifMatch?: string) {
     const existing = this.binaries.get(path);
-    if (existing !== undefined && ifMatch !== undefined) {
+    if (existing !== undefined) {
       const cur = await sha256Hex16Bytes(existing);
       if (cur !== ifMatch) {
         return { ok: false as const, conflict: true as const, etag: cur };
@@ -142,7 +143,11 @@ class FakeServer implements SyncTransport {
     this.binaries.set(path, bytes);
     return { ok: true as const, etag: await sha256Hex16Bytes(bytes) };
   }
-  async deleteFile(path: string) {
+  async deleteFile(path: string, ifMatch?: string) {
+    const entry = (await this.listFiles()).find((e) => e.path === path);
+    if (entry && ifMatch !== undefined && entry.etag !== ifMatch) {
+      throw new SyncError('deleteFile failed: 409', 409);
+    }
     this.files.delete(path);
     this.binaries.delete(path);
   }
@@ -153,6 +158,7 @@ function makeEngine(server: FakeServer, fs: MemoryVaultFS, cache = new InMemoryE
   const conflicts: { path: string; serverContent: string }[] = [];
   const localWrites: string[] = [];
   const localDeletes: string[] = [];
+  const held: HeldDeletes[] = [];
   const engine = new SyncEngine({
     client: server,
     fs,
@@ -168,8 +174,25 @@ function makeEngine(server: FakeServer, fs: MemoryVaultFS, cache = new InMemoryE
     onLocalDelete: (p) => {
       localDeletes.push(p);
     },
+    onHeldDeletes: (h) => {
+      held.push(h);
+    },
   });
-  return { engine, statuses, conflicts, localWrites, localDeletes, cache };
+  return { engine, held, statuses, conflicts, localWrites, localDeletes, cache };
+}
+
+/** Puts identical, already synced notes on both sides. */
+async function seedSynced(
+  server: FakeServer,
+  fs: MemoryVaultFS,
+  cache: InMemoryEtagCache,
+  ...paths: string[]
+): Promise<void> {
+  for (const path of paths) {
+    fs.seed(path, `content of ${path}`);
+    server.files.set(path, `content of ${path}`);
+    cache.set(path, await sha256Hex16(`content of ${path}`));
+  }
 }
 
 describe('SyncEngine.syncOnce', () => {
@@ -270,6 +293,7 @@ describe('SyncEngine.syncOnce', () => {
   it('propagates a local delete to the server', async () => {
     server.files.set('h.md', 'still on server');
     const cache = new InMemoryEtagCache();
+    await seedSynced(server, fs, cache, 'other.md');
     cache.set('h.md', await sha256Hex16('still on server'));
     const { engine } = makeEngine(server, fs, cache);
     const res = await engine.syncOnce();
@@ -280,6 +304,7 @@ describe('SyncEngine.syncOnce', () => {
   it('propagates a server delete to the local vault', async () => {
     fs.seed('i.md', 'still local');
     const cache = new InMemoryEtagCache();
+    await seedSynced(server, fs, cache, 'other.md');
     cache.set('i.md', await sha256Hex16('still local'));
     const { engine, localDeletes } = makeEngine(server, fs, cache);
     const res = await engine.syncOnce();
@@ -370,6 +395,13 @@ describe('SyncEngine.syncOnce', () => {
     expect(conflicts).toEqual([]);
     expect(res.pulled).toEqual(['files/img.png']);
     expect(Array.from(fs.getBytes('files/img.png')!)).toEqual(Array.from(serverBytes));
+    // The local version is not lost: it stays as a conflict copy that is never synced.
+    expect(res.attachmentCopies).toHaveLength(1);
+    const copy = res.attachmentCopies[0]!;
+    expect(copy).toMatch(/^files\/img\.sync-conflict-\d{8}-\d{6}-LOCAL\.png$/);
+    expect(Array.from(fs.getBytes(copy)!)).toEqual(Array.from(localBytes));
+    await engine.syncOnce();
+    expect([...server.binaries.keys()]).toEqual(['files/img.png']);
   });
 
   it('syncs a note and an attachment together in one pass', async () => {
@@ -380,5 +412,405 @@ describe('SyncEngine.syncOnce', () => {
     expect(res.pushed.sort()).toEqual(['files/img.png', 'note.md']);
     expect(server.files.get('note.md')).toBe('hello');
     expect(Array.from(server.binaries.get('files/img.png')!)).toEqual(Array.from(PNG_BYTES));
+  });
+});
+
+describe('SyncEngine safety', () => {
+  let server: FakeServer;
+  let fs: MemoryVaultFS;
+  let cache: InMemoryEtagCache;
+  const NOTES = ['a.md', 'b.md', 'sub/c.md', 'sub/d.md', 'e.md', 'f.md'];
+
+  beforeEach(() => {
+    server = new FakeServer();
+    fs = new MemoryVaultFS();
+    cache = new InMemoryEtagCache();
+  });
+
+  const localPaths = async (): Promise<string[]> => {
+    const found = await Promise.all(NOTES.map(async (p) => ((await fs.exists(p)) ? p : null)));
+    return found.filter((p): p is string => p !== null);
+  };
+
+  // ── Listings and mass deletions ───────────────────────────────────────────
+
+  it('deletes nothing when the server is empty', async () => {
+    await seedSynced(server, fs, cache, 'a.md', 'b.md');
+    server.files.clear();
+    const { engine, held, statuses } = makeEngine(server, fs, cache);
+    const res = await engine.syncOnce();
+    expect(await localPaths()).toEqual(['a.md', 'b.md']);
+    expect(res.deletedLocal).toEqual([]);
+    expect(res.heldDeletes).toEqual({ local: ['a.md', 'b.md'], remote: [] });
+    expect(held).toEqual([res.heldDeletes]);
+    expect(statuses).toEqual(['syncing', 'error']);
+  });
+
+  it('deletes nothing when the local vault lists as empty', async () => {
+    await seedSynced(server, fs, cache, 'a.md', 'b.md');
+    fs.listDirectory = async () => [];
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect([...server.files.keys()]).toEqual(['a.md', 'b.md']);
+    expect(res.status).toBe('error');
+  });
+
+  it.each(['', 'sub'])('aborts when listing %j fails', async (broken) => {
+    await seedSynced(server, fs, cache, ...NOTES);
+    const list = fs.listDirectory.bind(fs);
+    fs.listDirectory = async (dir) => {
+      if (dir === broken) throw new Error('EACCES');
+      return list(dir);
+    };
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect([...server.files.keys()]).toEqual(NOTES);
+    expect(res.status).toBe('error');
+    expect(cache.keys()).toEqual(NOTES);
+  });
+
+  it('holds back a mass deletion in either direction, but not a small one', async () => {
+    await seedSynced(server, fs, cache, ...NOTES);
+    for (const p of NOTES.slice(0, 4)) await fs.deleteFile(p);
+    const { engine, held } = makeEngine(server, fs, cache);
+    expect((await engine.syncOnce()).status).toBe('error');
+    expect(server.files.size).toBe(6);
+    // Reported once per distinct set, unless a reminder is requested.
+    await engine.syncOnce();
+    expect(held).toHaveLength(1);
+    await engine.syncOnce({ remind: true });
+    expect(held).toHaveLength(2);
+
+    fs = new MemoryVaultFS();
+    await seedSynced(server, fs, cache, ...NOTES);
+    for (const p of NOTES.slice(0, 4)) server.files.delete(p);
+    const other = makeEngine(server, fs, cache);
+    expect((await other.engine.syncOnce()).deletedLocal).toEqual([]);
+    expect(await localPaths()).toEqual(NOTES);
+
+    server.files.set('a.md', 'content of a.md');
+    const res = await other.engine.syncOnce();
+    expect(res.deletedLocal).toEqual(['b.md', 'sub/c.md', 'sub/d.md']);
+    expect(res.status).toBe('synced');
+  });
+
+  it('carries out a held deletion once approved', async () => {
+    await seedSynced(server, fs, cache, 'a.md', 'b.md');
+    await fs.deleteFile('a.md');
+    await fs.deleteFile('b.md');
+    const { engine, statuses } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    await engine.resolveHeldDeletes('delete');
+    expect(server.files.size).toBe(0);
+    expect(cache.keys()).toEqual([]);
+    expect(statuses.at(-1)).toBe('synced');
+  });
+
+  it('restores the files of a held deletion on request', async () => {
+    await seedSynced(server, fs, cache, 'a.md', 'b.md');
+    server.files.clear();
+    const { engine } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    await engine.resolveHeldDeletes('restore');
+    expect([...server.files.keys()]).toEqual(['a.md', 'b.md']);
+    expect(await localPaths()).toEqual(['a.md', 'b.md']);
+  });
+
+  it('scopes cached etags to vault and server', () => {
+    const scope = etagCacheScope('/vault', 'https://sync.example.com');
+    expect(etagCacheScope('/vault', ' HTTPS://Sync.Example.com:443// ')).toBe(scope);
+    expect(etagCacheScope('/vault', 'https://other.example.com')).not.toBe(scope);
+    expect(etagCacheScope('/other', 'https://sync.example.com')).not.toBe(scope);
+  });
+
+  it('deletes only the files the user was asked about', async () => {
+    await seedSynced(server, fs, cache, ...NOTES);
+    for (const p of NOTES.slice(0, 4)) await fs.deleteFile(p);
+    const { engine, held } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    // Another file goes missing while the question is on screen.
+    await fs.deleteFile(NOTES[4]!);
+    await engine.syncOnce();
+    await engine.resolveHeldDeletes('delete', held[0]);
+    expect([...server.files.keys()]).toEqual(NOTES);
+    expect(held.at(-1)?.remote).toEqual(NOTES.slice(0, 5));
+  });
+
+  // ── Edit beats delete ─────────────────────────────────────────────────────
+
+  it('pulls a note edited on the server after it was deleted locally', async () => {
+    await seedSynced(server, fs, cache, 'a.md', 'b.md');
+    await fs.deleteFile('a.md');
+    server.files.set('a.md', 'edited on the phone');
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res.deletedRemote).toEqual([]);
+    expect(await fs.readFile('a.md')).toBe('edited on the phone');
+  });
+
+  it('pushes a note edited locally after it was deleted on the server', async () => {
+    await seedSynced(server, fs, cache, 'a.md', 'b.md');
+    server.files.delete('a.md');
+    await fs.writeFile('a.md', 'edited offline');
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res.deletedLocal).toEqual([]);
+    expect(server.files.get('a.md')).toBe('edited offline');
+    expect(await fs.readFile('a.md')).toBe('edited offline');
+  });
+
+  it('applies the same rule to attachments', async () => {
+    await seedSynced(server, fs, cache, 'a.md');
+    const old = await sha256Hex16Bytes(new Uint8Array([0]));
+    cache.set('files/x.png', old);
+    cache.set('files/y.png', old);
+    server.binaries.set('files/x.png', new Uint8Array([1]));
+    fs.seedBinary('files/y.png', new Uint8Array([2]));
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res.pulled).toEqual(['files/x.png']);
+    expect(res.pushed).toEqual(['files/y.png']);
+    expect([...fs.getBytes('files/x.png')!]).toEqual([1]);
+    expect([...server.binaries.get('files/y.png')!]).toEqual([2]);
+  });
+
+  it('pulls when the server rejects a delete because of a later edit', async () => {
+    await seedSynced(server, fs, cache, 'a.md', 'b.md');
+    await fs.deleteFile('a.md');
+    const del = server.deleteFile.bind(server);
+    server.deleteFile = async (path, ifMatch) => {
+      server.files.set(path, 'edited after the listing');
+      return del(path, ifMatch);
+    };
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res.deletedRemote).toEqual([]);
+    expect(await fs.readFile('a.md')).toBe('edited after the listing');
+    expect(res.status).toBe('synced');
+  });
+
+  // ── Cache bookkeeping ─────────────────────────────────────────────────────
+
+  it('pulls a note recreated under a name that was deleted on both sides', async () => {
+    await seedSynced(server, fs, cache, 'Daily.md', 'b.md');
+    await fs.deleteFile('Daily.md');
+    server.files.delete('Daily.md');
+    const { engine } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    expect(cache.get('Daily.md')).toBeUndefined();
+    // Same content on purpose: only the pruned cache entry tells this from a delete.
+    server.files.set('Daily.md', 'content of Daily.md');
+    const res = await engine.syncOnce();
+    expect(res.pulled).toEqual(['Daily.md']);
+    expect(server.files.has('Daily.md')).toBe(true);
+  });
+
+  // ── Failures ──────────────────────────────────────────────────────────────
+
+  it('keeps syncing the other files when one fails, and persists the cache', async () => {
+    for (const p of ['1.md', '2.md', '3.md']) fs.seed(p, p);
+    const put = server.putFile.bind(server);
+    server.putFile = async (path, ...rest) => {
+      if (path === '1.md') throw new SyncError('putFile failed: 413', 413);
+      return put(path, ...rest);
+    };
+    let persisted = 0;
+    cache.persist = async () => void persisted++;
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res.pushed).toEqual(['2.md', '3.md']);
+    expect(res.failed.map((f) => f.path)).toEqual(['1.md']);
+    expect(res.status).toBe('error');
+    expect(persisted).toBe(1);
+  });
+
+  it.each([
+    ['401', new SyncError('unauthorized', 401), true, 1, 'error'],
+    ['a lost connection', new SyncError('fetch failed'), false, 1, 'offline'],
+    ['a single broken transfer', new SyncError('socket hang up'), true, 3, 'error'],
+  ])('on %s stops only if nothing else can work', async (_n, error, healthy, tries, status) => {
+    for (const p of ['1.md', '2.md', '3.md']) fs.seed(p, p);
+    let attempts = 0;
+    server.putFile = async () => {
+      attempts++;
+      throw error;
+    };
+    if (!healthy) server.health = async () => Promise.reject(new SyncError('fetch failed'));
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(attempts).toBe(tries);
+    expect(res.status).toBe(status);
+  });
+
+  it('does not store a truncated download', async () => {
+    server.files.set('a.md', 'complete');
+    server.getFile = async () => ({ content: 'comp', etag: await sha256Hex16('complete') });
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res.failed.map((f) => f.path)).toEqual(['a.md']);
+    expect(await fs.exists('a.md')).toBe(false);
+  });
+
+  it('verifies downloads against the listing when the ETag header is missing', async () => {
+    server.files.set('a.md', 'complete');
+    server.files.set('b.md', 'fine');
+    server.getFile = async (path) => ({ content: path === 'a.md' ? '<html>' : 'fine', etag: '' });
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res.failed.map((f) => f.path)).toEqual(['a.md']);
+    expect(res.pulled).toEqual(['b.md']);
+    expect(await fs.exists('a.md')).toBe(false);
+  });
+
+  it('survives a throwing status callback', async () => {
+    fs.seed('a.md', 'x');
+    const engine = new SyncEngine({
+      client: server,
+      fs,
+      cache,
+      hash: sha256Hex16,
+      onConflict: async () => {},
+      onStatus: () => {
+        throw new Error('window destroyed');
+      },
+    });
+    expect((await engine.syncOnce()).pushed).toEqual(['a.md']);
+    fs.seed('b.md', 'y');
+    expect((await engine.syncOnce()).pushed).toEqual(['b.md']);
+  });
+
+  // ── Local edits during a pass ─────────────────────────────────────────────
+
+  it('reports a conflict when the note is edited while it downloads', async () => {
+    await seedSynced(server, fs, cache, 'a.md');
+    server.files.set('a.md', 'server edit');
+    const get = server.getFile.bind(server);
+    server.getFile = async (path) => {
+      await fs.writeFile(path, 'typed during download');
+      return get(path);
+    };
+    const { engine, conflicts } = makeEngine(server, fs, cache);
+    const res = await engine.syncOnce();
+    expect(res.pulled).toEqual([]);
+    expect(conflicts).toEqual([{ path: 'a.md', serverContent: 'server edit' }]);
+    expect(await fs.readFile('a.md')).toBe('typed during download');
+  });
+
+  it('reports a conflict when a new server note appears locally while it downloads', async () => {
+    server.files.set('new.md', 'server');
+    const get = server.getFile.bind(server);
+    server.getFile = async (path) => {
+      await fs.writeFile(path, 'local');
+      return get(path);
+    };
+    const { engine, conflicts } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    expect(conflicts).toHaveLength(1);
+    expect(await fs.readFile('new.md')).toBe('local');
+  });
+
+  it('does not overwrite a note another device created since the listing', async () => {
+    fs.seed('a.md', 'mine');
+    const list = server.listFiles.bind(server);
+    server.listFiles = async () => {
+      const before = await list();
+      server.files.set('a.md', 'theirs');
+      return before;
+    };
+    const { engine, conflicts } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    expect(server.files.get('a.md')).toBe('theirs');
+    expect(conflicts).toEqual([{ path: 'a.md', serverContent: 'theirs' }]);
+  });
+
+  it('touches neither side after stop()', async () => {
+    server.files.set('a.md', 'server');
+    const { engine, statuses } = makeEngine(server, fs, cache);
+    const get = server.getFile.bind(server);
+    server.getFile = async (path) => {
+      engine.stop();
+      return get(path);
+    };
+    await engine.syncOnce();
+    expect(await fs.exists('a.md')).toBe(false);
+    expect(statuses).toEqual(['syncing']);
+  });
+
+  // ── Case-insensitive file systems (macOS) ─────────────────────────────────
+
+  /** Resolves names like APFS: any spelling finds the file, listings show the real one. */
+  class CaseInsensitiveFS extends MemoryVaultFS {
+    names = new Map<string, string>();
+    private real(path: string): string {
+      return this.names.get(path.toLowerCase()) ?? path;
+    }
+    override seed(path: string, content: string): void {
+      this.names.set(path.toLowerCase(), path);
+      super.seed(path, content);
+    }
+    override readFile(path: string): Promise<string> {
+      return super.readFile(this.real(path));
+    }
+    override async writeFile(path: string, content: string): Promise<void> {
+      if (!(await this.exists(path))) this.names.set(path.toLowerCase(), path);
+      return super.writeFile(this.real(path), content);
+    }
+    override exists(path: string): Promise<boolean> {
+      return super.exists(this.real(path));
+    }
+    override async deleteFile(path: string): Promise<void> {
+      await super.deleteFile(this.real(path));
+      this.names.delete(path.toLowerCase());
+    }
+  }
+
+  it('keeps a note that another device renamed only in case', async () => {
+    fs = new CaseInsensitiveFS();
+    await seedSynced(server, fs, cache, 'note.md', 'b.md');
+    server.files.set('Note.md', server.files.get('note.md')!);
+    server.files.delete('note.md');
+    const { engine } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    expect((await fs.listDirectory('')).map((e) => e.path).sort()).toEqual(['Note.md', 'b.md']);
+    expect((await engine.syncOnce()).deletedRemote).toEqual([]);
+    expect([...server.files.keys()].sort()).toEqual(['Note.md', 'b.md']);
+  });
+
+  it('removes the old name from the server after a local case-only rename', async () => {
+    fs = new CaseInsensitiveFS();
+    await seedSynced(server, fs, cache, 'note.md', 'b.md');
+    await fs.deleteFile('note.md');
+    fs.seed('Note.md', 'content of note.md');
+    const { engine } = makeEngine(server, fs, cache);
+    await engine.syncOnce();
+    expect([...server.files.keys()].sort()).toEqual(['Note.md', 'b.md']);
+    expect(await fs.readFile('Note.md')).toBe('content of note.md');
+  });
+
+  it('does not mix up two server notes that differ only in case', async () => {
+    fs = new CaseInsensitiveFS();
+    await seedSynced(server, fs, cache, 'Note.md');
+    server.files.set('note.md', 'a different note');
+    const { engine, conflicts } = makeEngine(server, fs, cache);
+    const res = await engine.syncOnce();
+    expect(res.failed.map((f) => f.path)).toEqual(['note.md']);
+    expect(conflicts).toEqual([]);
+    expect(await fs.readFile('Note.md')).toBe('content of Note.md');
+    await engine.syncOnce();
+    expect(server.files.get('Note.md')).toBe('content of Note.md');
+    expect(server.files.get('note.md')).toBe('a different note');
+  });
+
+  // ── Paths ─────────────────────────────────────────────────────────────────
+
+  it('ignores server entries that point outside the vault', async () => {
+    const bad = ['../evil.md', '../../.ssh/x', '/etc/x.md', 'a/../../b.md', 'a\\..\\b.md', 'a//b.md'];
+    for (const p of [...bad, 'ok.md']) server.files.set(p, 'x');
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res.pulled).toEqual(['ok.md']);
+  });
+
+  it('syncs nested folders but nothing below dot-folders, in both directions', async () => {
+    fs.seed('one/two/deep.md', 'deep');
+    fs.seedBinary('one/two/pic.png', new Uint8Array([1]));
+    fs.seed('.trash/old.md', 'x');
+    fs.seed('one/.obsidian/x.md', 'x');
+    fs.seed('one/x.md.tmp', 'x');
+    server.files.set('.trash/remote.md', 'x');
+    server.files.set('three/four/remote.md', 'remote');
+    server.files.set('three/r.sync-conflict-20240101-120000-LOCAL.md', 'x');
+    const res = await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(res.pushed).toEqual(['one/two/deep.md', 'one/two/pic.png']);
+    expect(res.pulled).toEqual(['three/four/remote.md']);
   });
 });

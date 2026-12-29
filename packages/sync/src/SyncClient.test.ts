@@ -74,4 +74,42 @@ describe('SyncClient', () => {
     const client = new SyncClient('http://h', 'tok', async () => new Response('', { status: 404 }));
     await expect(client.deleteFile('gone.md')).resolves.toBeUndefined();
   });
+
+  it('only creates when no etag is given', async () => {
+    let seen: RequestInit | undefined;
+    const client = new SyncClient('http://h', 'tok', async (_url, init) => {
+      seen = init;
+      return jsonResponse({ path: 'a.md', etag: 'e' });
+    });
+    await client.putFile('a.md', 'body');
+    expect((seen?.headers as Record<string, string>)['If-None-Match']).toBe('*');
+  });
+
+  it('throws a 409 SyncError when a delete is rejected', async () => {
+    const client = new SyncClient('http://h', 'tok', async () => new Response('', { status: 409 }));
+    await expect(client.deleteFile('a.md', 'stale')).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('wraps network failures in a SyncError without status', async () => {
+    const client = new SyncClient('http://h', 'tok', async () => {
+      throw new TypeError('fetch failed');
+    });
+    const err = await client.getFile('a.md').catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SyncError);
+    expect((err as SyncError).status).toBeUndefined();
+  });
+
+  it.each([{ error: 'x' }, null, [{ path: 'a.md' }]])('rejects the file list %j', async (body) => {
+    const client = new SyncClient('http://h', 'tok', async () => jsonResponse(body));
+    await expect(client.listFiles()).rejects.toBeInstanceOf(SyncError);
+  });
+
+  it('keeps a BOM and unwraps etags rewritten by a proxy', async () => {
+    const client = new SyncClient(
+      'http://h',
+      'tok',
+      async () => new Response('\uFEFFtext', { headers: { ETag: 'W/"abc"' } }),
+    );
+    expect(await client.getFile('a.md')).toEqual({ content: '\uFEFFtext', etag: 'abc' });
+  });
 });

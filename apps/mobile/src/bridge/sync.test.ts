@@ -1,0 +1,149 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { MemoryVaultFS } from '@notes-app/vault';
+import { sha256Hex16 } from '@notes-app/common';
+
+const platform = { native: false };
+
+vi.mock('@capacitor/core', () => ({
+  Capacitor: {
+    isNativePlatform: () => platform.native,
+    getPlatform: () => (platform.native ? 'android' : 'web'),
+  },
+  registerPlugin: () => ({}),
+}));
+vi.mock('@capacitor/app', () => ({
+  App: { addListener: vi.fn().mockResolvedValue({ remove: vi.fn() }) },
+}));
+
+/** Vault contents per database name, so tests can prepare and inspect them. */
+const vaults = new Map<string, MemoryVaultFS>();
+vi.mock('../fs/WebVaultFS.js', () => ({
+  WebVaultFS: class {
+    constructor(name: string) {
+      const fs = vaults.get(name) ?? new MemoryVaultFS();
+      vaults.set(name, fs);
+      return Object.assign(fs, { open: async () => {}, isEmpty: async () => false });
+    }
+  },
+}));
+vi.mock('../fs/CapacitorVaultFS.js', () => ({
+  CapacitorVaultFS: class {},
+  NativeVaultPlugin: {},
+}));
+vi.mock('../fs/CapacitorWatcher.js', () => ({
+  watchVaultByPoll: vi.fn(() => ({ close: vi.fn() })),
+}));
+
+const { installBridge } = await import('./bridge.js');
+
+const storage = new Map<string, string>();
+const confirm = vi.fn(() => false);
+vi.stubGlobal('localStorage', {
+  getItem: (k: string) => storage.get(k) ?? null,
+  setItem: (k: string, v: string) => void storage.set(k, v),
+  removeItem: (k: string) => void storage.delete(k),
+});
+vi.stubGlobal('window', { confirm });
+
+/** Files per server URL. */
+const servers = new Map<string, Map<string, string>>();
+vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+  const [base = '', path = ''] = input.split('/api/files');
+  const files = servers.get(base)!;
+  const name = decodeURIComponent(path.slice(1));
+  if (!name) {
+    const list = [...files].map(async ([p, c]) => ({ path: p, etag: await sha256Hex16(c) }));
+    return Response.json(await Promise.all(list));
+  }
+  if (init?.method === 'PUT') {
+    files.set(name, init.body as string);
+    return Response.json({ etag: await sha256Hex16(init.body as string) });
+  }
+  if (init?.method === 'DELETE') {
+    files.delete(name);
+    return Response.json({});
+  }
+  const content = files.get(name)!;
+  return new Response(content, { headers: { ETag: await sha256Hex16(content) } });
+});
+
+interface Api {
+  invoke<T>(channel: string, ...args: unknown[]): Promise<T>;
+  on(channel: string, handler: (payload: unknown) => void): () => void;
+}
+const api = (): Api => (window as unknown as { electronAPI: Api }).electronAPI;
+
+const useServer = (serverUrl: string) =>
+  api().invoke('sync:setConfig', { syncMode: 'server', serverUrl, syncToken: 't' });
+const forceSync = () => api().invoke('sync:forceSync');
+
+describe('bridge — server sync', () => {
+  beforeEach(async () => {
+    platform.native = false;
+    storage.clear();
+    vaults.clear();
+    servers.clear();
+    confirm.mockReset().mockReturnValue(false);
+    servers.set('https://one', new Map());
+    servers.set('https://two', new Map());
+    installBridge();
+    vaults.set('v1', new MemoryVaultFS());
+    vaults.get('v1')!.seed('a.md', 'a');
+    vaults.get('v1')!.seed('sub/b.md', 'b');
+    await api().invoke('vault:open', 'v1');
+    await useServer('https://one');
+    await forceSync();
+  });
+  afterEach(async () => {
+    platform.native = false;
+    await api().invoke('sync:setConfig', { syncMode: 'none' });
+  });
+
+  it('does not delete server files when another, empty vault is opened', async () => {
+    expect([...servers.get('https://one')!.keys()]).toEqual(['a.md', 'sub/b.md']);
+    await api().invoke('vault:open', 'v2');
+    await forceSync();
+    expect([...servers.get('https://one')!.keys()]).toEqual(['a.md', 'sub/b.md']);
+    expect([...vaults.get('v2')!.getTextFiles().keys()]).toEqual(['a.md', 'sub/b.md']);
+  });
+
+  it('does not delete local files when the server changes', async () => {
+    await useServer('https://two');
+    await forceSync();
+    expect([...vaults.get('v1')!.getTextFiles().keys()]).toEqual(['a.md', 'sub/b.md']);
+    expect([...servers.get('https://two')!.keys()]).toEqual(['a.md', 'sub/b.md']);
+  });
+
+  it('asks once about a mass deletion and restores the files when confirmed', async () => {
+    servers.get('https://one')!.clear();
+    await forceSync();
+    await vi.waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(servers.get('https://one')!.size).toBe(0);
+    expect(vaults.get('v1')!.getTextFiles().size).toBe(2);
+
+    confirm.mockReturnValue(true);
+    await forceSync();
+    await vi.waitFor(() => expect(servers.get('https://one')!.size).toBe(2));
+  });
+
+  it('reports pulled notes as foreign edits', async () => {
+    const events: unknown[] = [];
+    api().on('vault:fileChanged', (e) => events.push(e));
+    servers.get('https://one')!.set('a.md', 'edited elsewhere');
+    await forceSync();
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ relativePath: 'a.md', selfWrite: false });
+    expect(await vaults.get('v1')!.readFile('a.md')).toBe('edited elsewhere');
+  });
+
+  it('explains on Android that http:// servers are not supported', async () => {
+    platform.native = true;
+    const res = await api().invoke<{ ok: boolean; error: string }>(
+      'sync:testConnection',
+      'http://192.168.1.2:8080',
+      't',
+    );
+    expect(res.ok).toBe(false);
+    expect(res.error).toContain('https://');
+  });
+});

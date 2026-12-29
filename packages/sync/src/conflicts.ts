@@ -67,12 +67,37 @@ export function parseConflictFilename(
  * //       'My Note.sync-conflict-20240101-120000-LOCAL.md'
  */
 export function makeConflictFilename(primaryStem: string, timestamp: string): string {
-  // Normalise ISO timestamp → 'YYYYMMDD-HHmmss'
-  const normalised = timestamp
+  return `${primaryStem}${SYNCTHING_CONFLICT_INFIX}${conflictTimestamp(timestamp)}-LOCAL.md`;
+}
+
+/** Normalises an ISO timestamp to 'YYYYMMDD-HHmmss'. */
+function conflictTimestamp(timestamp: string): string {
+  return timestamp
     .replace(/[^0-9T]/g, '')      // strip dashes, colons, Z
     .replace('T', '-')            // 'YYYYMMDDTHHMMSS' → 'YYYYMMDD-HHMMSS'
     .slice(0, 15);                // keep exactly 'YYYYMMDD-HHMMSS'
-  return `${primaryStem}${SYNCTHING_CONFLICT_INFIX}${normalised}-LOCAL.md`;
+}
+
+/**
+ * Finds a free conflict-copy path next to `relPath`, keeping its extension.
+ * Timestamps only have second precision, so a counter is appended when the name
+ * is taken: an existing conflict copy must never be overwritten.
+ *
+ * @example 'sub/img.png' // => 'sub/img.sync-conflict-20240101-120000-LOCAL.png'
+ */
+export async function freeConflictPath(
+  relPath: string,
+  timestamp: string,
+  exists: (path: string) => Promise<boolean>,
+): Promise<string> {
+  const dot = relPath.lastIndexOf('.');
+  const hasExt = dot > relPath.lastIndexOf('/') + 1;
+  const stem = hasExt ? relPath.slice(0, dot) : relPath;
+  const ext = hasExt ? relPath.slice(dot) : '';
+  const base = `${stem}${SYNCTHING_CONFLICT_INFIX}${conflictTimestamp(timestamp)}-LOCAL`;
+  let candidate = `${base}${ext}`;
+  for (let n = 2; await exists(candidate); n++) candidate = `${base}-${n}${ext}`;
+  return candidate;
 }
 
 /**

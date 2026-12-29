@@ -2,7 +2,6 @@ import { relative, basename } from 'path';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { readFile as readFileNode } from 'node:fs/promises';
-import type { BrowserWindow } from 'electron';
 import { dialog } from 'electron';
 import { IPC } from '@notes-app/common';
 import type { NoteRecord, ConflictRecord } from '@notes-app/common';
@@ -26,6 +25,7 @@ import { isConflictFile, primaryPathForConflict } from '@notes-app/sync';
 import archiver from 'archiver';
 import { startSync, stopSync } from './syncManager.js';
 import { getSyncConfig } from './store.js';
+import { getMainWindow, sendToRenderer } from './mainWindow.js';
 import type { SyncSettings } from '@notes-app/common';
 import { ZipImportSource, prepareImport, writeImport } from '@notes-app/import';
 import type { ImportSummary } from '@notes-app/import';
@@ -65,7 +65,9 @@ export function getIndex() {
   return vaultIndex;
 }
 
-export async function openVault(vaultPath: string, win: BrowserWindow) {
+export async function openVault(vaultPath: string) {
+  // The old engine must not outlive its vault, not even while the new one is indexed.
+  stopSync();
   await watcher?.close();
 
   currentVaultRoot = vaultPath;
@@ -79,7 +81,7 @@ export async function openVault(vaultPath: string, win: BrowserWindow) {
 
     if (event === 'unlink') {
       if (isConflictFile(name)) {
-        win.webContents.send(IPC.VAULT_CONFLICT_REMOVED, relativePath);
+        sendToRenderer(IPC.VAULT_CONFLICT_REMOVED, relativePath);
         return;
       }
 
@@ -89,12 +91,12 @@ export async function openVault(vaultPath: string, win: BrowserWindow) {
         const timer = setTimeout(() => {
           pendingUnlinks.delete(id);
           vaultIndex?.removeByPath(relativePath);
-          win.webContents.send(IPC.VAULT_FILE_CHANGED, { event: 'unlink', relativePath });
+          sendToRenderer(IPC.VAULT_FILE_CHANGED, { event: 'unlink', relativePath });
         }, RENAME_WINDOW_MS);
         pendingUnlinks.set(id, { title: existingRecord.title, relativePath, timer });
       } else {
         vaultIndex.removeByPath(relativePath);
-        win.webContents.send(IPC.VAULT_FILE_CHANGED, { event: 'unlink', relativePath });
+        sendToRenderer(IPC.VAULT_FILE_CHANGED, { event: 'unlink', relativePath });
       }
       return;
     }
@@ -102,7 +104,7 @@ export async function openVault(vaultPath: string, win: BrowserWindow) {
     if (isConflictFile(name)) {
       const primaryRelPath = primaryPathForConflict(relativePath) ?? relativePath;
       const note = vaultIndex.getNoteByPath(primaryRelPath);
-      win.webContents.send(IPC.VAULT_CONFLICT_DETECTED, {
+      sendToRenderer(IPC.VAULT_CONFLICT_DETECTED, {
         noteId: note?.id ?? '',
         notePath: primaryRelPath,
         conflictFilePath: relativePath,
@@ -119,10 +121,10 @@ export async function openVault(vaultPath: string, win: BrowserWindow) {
         pendingUnlinks.delete(record.id);
         vaultIndex.removeByPath(pending.relativePath);
         const propagated = await propagateRename(getCtx(), pending.title, record.title);
-        win.webContents.send(IPC.VAULT_FILE_CHANGED, { event: 'unlink', relativePath: pending.relativePath });
-        win.webContents.send(IPC.VAULT_FILE_CHANGED, { event: 'add', relativePath, record });
+        sendToRenderer(IPC.VAULT_FILE_CHANGED, { event: 'unlink', relativePath: pending.relativePath });
+        sendToRenderer(IPC.VAULT_FILE_CHANGED, { event: 'add', relativePath, record });
         for (const updated of propagated) {
-          win.webContents.send(IPC.VAULT_FILE_CHANGED, { event: 'change', relativePath: updated.path, record: updated });
+          sendToRenderer(IPC.VAULT_FILE_CHANGED, { event: 'change', relativePath: updated.path, record: updated });
         }
       } else {
         // Determine whether this event echoes the app's own last write.
@@ -138,7 +140,7 @@ export async function openVault(vaultPath: string, win: BrowserWindow) {
             // If the file is transiently unreadable, treat as external.
           }
         }
-        win.webContents.send(IPC.VAULT_FILE_CHANGED, { event, relativePath, record, selfWrite });
+        sendToRenderer(IPC.VAULT_FILE_CHANGED, { event, relativePath, record, selfWrite });
       }
     } catch {
       // File may have been deleted immediately after event
@@ -148,23 +150,23 @@ export async function openVault(vaultPath: string, win: BrowserWindow) {
   // Surface any conflict files that already existed when the vault was opened
   const conflicts = await scanExistingConflicts(getCtx());
   for (const { record } of conflicts) {
-    win.webContents.send(IPC.VAULT_CONFLICT_DETECTED, record);
+    sendToRenderer(IPC.VAULT_CONFLICT_DETECTED, record);
   }
 
   // Start server-mode sync if configured (no-op for syncthing/none).
   const syncConfig = await getSyncConfig();
-  startSync({ config: syncConfig, ctx: getCtx(), vaultKey: vaultPath, win });
+  startSync({ config: syncConfig, ctx: getCtx(), vaultPath });
 
   return vaultIndex.getAllNotes();
 }
 
 /** Restarts the sync engine with a new config (called after settings change). */
-export function applySyncConfig(config: SyncSettings, win: BrowserWindow): void {
+export function applySyncConfig(config: SyncSettings): void {
   if (!currentVaultRoot || !vaultFS || !vaultIndex) {
     stopSync();
     return;
   }
-  startSync({ config, ctx: getCtx(), vaultKey: currentVaultRoot, win });
+  startSync({ config, ctx: getCtx(), vaultPath: currentVaultRoot });
 }
 
 export async function readFile(relativePath: string): Promise<string> {
@@ -211,11 +213,13 @@ export async function closeVault(): Promise<void> {
   for (const { timer } of pendingUnlinks.values()) clearTimeout(timer);
   pendingUnlinks.clear();
   selfWriteHashes.clear();
-  await watcher?.close();
+  // Reset first: a vault opened while the old watcher shuts down must not be cleared.
+  const closing = watcher;
   watcher = null;
   vaultIndex = null;
   vaultFS = null;
   currentVaultRoot = null;
+  await closing?.close();
 }
 
 export async function resolveConflict(
@@ -247,12 +251,12 @@ export async function importAnytypePreview(filePath: string): Promise<ImportSumm
  * Reads an Anytype export .zip and writes the mapped notes into the open vault,
  * streaming progress events to the renderer.
  */
-export async function importAnytypeRun(filePath: string, win: BrowserWindow): Promise<ImportSummary> {
+export async function importAnytypeRun(filePath: string): Promise<ImportSummary> {
   const buf = await readFileNode(filePath);
   const source = await ZipImportSource.fromBuffer(new Uint8Array(buf));
   const { notes, attachments, summary } = await prepareImport(source);
   await writeImport(getCtx(), notes, attachments, (done, total) => {
-    win.webContents.send(IPC.IMPORT_PROGRESS, { done, total });
+    sendToRenderer(IPC.IMPORT_PROGRESS, { done, total });
   });
   return summary;
 }
@@ -261,14 +265,16 @@ export async function importAnytypeRun(filePath: string, win: BrowserWindow): Pr
  * Opens a save dialog and exports the entire vault as a ZIP file.
  * Returns the saved path or null if the user cancelled.
  */
-export async function exportZip(win: BrowserWindow): Promise<string | null> {
+export async function exportZip(): Promise<string | null> {
   if (!currentVaultRoot) throw new Error('No vault open');
 
-  const result = await dialog.showSaveDialog(win, {
+  const options = {
     title: 'Export vault to ZIP',
     defaultPath: 'vault.zip',
     filters: [{ name: 'ZIP Archive', extensions: ['zip'] }],
-  });
+  };
+  const win = getMainWindow();
+  const result = await (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options));
   if (result.canceled || !result.filePath) return null;
 
   const outputPath = result.filePath;

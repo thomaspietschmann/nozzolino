@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import {
+  atomicWrite,
   buildVaultIndex,
   writeNote,
   createNote,
@@ -17,8 +18,8 @@ import {
 } from '@notes-app/vault';
 import type { NoteRecord, SyncSettings, SyncStatus } from '@notes-app/common';
 import { sha1Hex, sha256Hex16 } from '@notes-app/common';
-import { SyncClient, SyncEngine, InMemoryEtagCache } from '@notes-app/sync';
-import type { SyncFS } from '@notes-app/sync';
+import { SyncClient, SyncEngine, InMemoryEtagCache, etagCacheScope } from '@notes-app/sync';
+import type { HeldDeletes, SyncFS } from '@notes-app/sync';
 import { ZipImportSource, prepareImport, writeImport } from '@notes-app/import';
 import type { ImportSummary } from '@notes-app/import';
 import { WebVaultFS } from '../fs/WebVaultFS.js';
@@ -40,6 +41,9 @@ const NativeSyncPlugin = registerPlugin<SyncPluginProxy>('SyncPlugin');
 
 /** The SAF tree URI of the currently open vault, captured on vault:open (native only). */
 let currentVaultUri: string | null = null;
+
+/** Identifies the open vault in the ETag cache: SAF tree URI (native) or database name (web). */
+let currentVaultKey: string | null = null;
 
 /** Latest sync config, kept so the appStateChange listener knows whether to run. */
 let lastSyncConfig: SyncSettings | null = null;
@@ -274,6 +278,7 @@ async function synthesizeChanged(
 // ---------------------------------------------------------------------------
 
 const SYNC_CONFIG_KEY = 'notes-app:syncConfig';
+/** Prefix; followed by the vault + server scope. The bare key was used by older versions. */
 const ETAG_CACHE_KEY = 'notes-app:etagCache';
 const MOBILE_POLL_INTERVAL_MS = 120_000;
 
@@ -298,11 +303,22 @@ function writeSyncConfig(config: SyncSettings): void {
   }
 }
 
-/** localStorage-backed ETag cache so server state survives app restarts. */
+/**
+ * localStorage-backed ETag cache so server state survives app restarts. Stored per
+ * vault and server: another vault must not inherit entries, or its missing files
+ * would look deleted.
+ */
 class LocalStorageEtagCache extends InMemoryEtagCache {
+  private readonly key: string;
+
+  constructor(vaultKey: string, serverUrl: string) {
+    super();
+    this.key = `${ETAG_CACHE_KEY}:${etagCacheScope(vaultKey, serverUrl)}`;
+  }
+
   override async load(): Promise<void> {
     try {
-      const raw = localStorage.getItem(ETAG_CACHE_KEY);
+      const raw = localStorage.getItem(this.key);
       this.fromJSON(raw ? (JSON.parse(raw) as Record<string, string>) : {});
     } catch {
       this.fromJSON({});
@@ -310,7 +326,8 @@ class LocalStorageEtagCache extends InMemoryEtagCache {
   }
   override async persist(): Promise<void> {
     try {
-      localStorage.setItem(ETAG_CACHE_KEY, JSON.stringify(this.toJSON()));
+      localStorage.setItem(this.key, JSON.stringify(this.toJSON()));
+      localStorage.removeItem(ETAG_CACHE_KEY);
     } catch {
       /* ignore */
     }
@@ -320,13 +337,42 @@ class LocalStorageEtagCache extends InMemoryEtagCache {
 function stopMobileSync(): void {
   if (syncTimer) clearInterval(syncTimer);
   syncTimer = null;
+  syncEngine?.stop();
   syncEngine = null;
+}
+
+/**
+ * Explains why a server URL cannot work on Android, or null if it can. The WebView
+ * runs on https://localhost and the app disallows cleartext traffic (ADR-0009:
+ * HTTPS is provided by a reverse proxy).
+ */
+function unsupportedServerUrl(url: string): string | null {
+  if (!Capacitor.isNativePlatform() || !/^\s*http:/i.test(url)) return null;
+  return 'Android needs an https:// server address. Put a reverse proxy with HTTPS in front of the server.';
+}
+
+/** Tells the user about a held-back mass deletion. Nothing is deleted from here. */
+function askAboutHeldDeletes(engine: SyncEngine, held: HeldDeletes): void {
+  const count = held.local.length + held.remote.length;
+  const side = held.local.length > 0 ? 'on the server' : 'in this vault';
+  const restore = window.confirm(
+    `Sync paused: ${count} note(s) or attachment(s) are missing ${side}.\n\n` +
+      'OK copies them back and resumes sync. Cancel keeps sync paused, so you can check ' +
+      'the server and the vault folder first.',
+  );
+  if (restore) void engine.resolveHeldDeletes('restore', held);
 }
 
 function startMobileSync(config: SyncSettings): void {
   stopMobileSync();
   if (config.syncMode !== 'server' || !config.serverUrl || !config.syncToken) return;
-  if (!vaultFS || !index) return;
+  if (!vaultFS || !index || !currentVaultKey) return;
+  const unsupported = unsupportedServerUrl(config.serverUrl);
+  if (unsupported) {
+    console.warn(`[bridge] ${unsupported}`);
+    emit('sync:statusChanged', 'error' satisfies SyncStatus);
+    return;
+  }
 
   const liveFS = vaultFS;
   const liveIndex = index;
@@ -336,12 +382,11 @@ function startMobileSync(config: SyncSettings): void {
     readFile: (p) => liveFS.readFile(p),
     writeFile: async (p, c) => {
       selfWriteHashes.set(p, sha1Hex(c));
-      await liveFS.writeFile(p, c);
+      await atomicWrite(liveFS, p, c);
     },
     deleteFile: (p) => liveFS.deleteFile(p),
     listDirectory: (p) => liveFS.listDirectory(p),
     exists: (p) => liveFS.exists(p),
-    stat: (p) => liveFS.stat(p),
     readBinaryFile: (p) => liveFS.readBinaryFile(p),
     writeBinaryFile: async (p, b64) => {
       // Skip the self-write hash for binaries: the poll watcher reads files as
@@ -351,29 +396,37 @@ function startMobileSync(config: SyncSettings): void {
     },
   };
 
-  syncEngine = new SyncEngine({
+  const created = new SyncEngine({
     client,
     fs,
-    cache: new LocalStorageEtagCache(),
+    cache: new LocalStorageEtagCache(currentVaultKey, config.serverUrl),
     hash: sha256Hex16,
     onStatus: (status: SyncStatus) => emit('sync:statusChanged', status),
     onConflict: async (path, serverContent) => {
       const record = await createConflictFromExternal(getCtx(), path, new Date().toISOString());
       selfWriteHashes.set(path, sha1Hex(serverContent));
-      await liveFS.writeFile(path, serverContent);
+      await atomicWrite(liveFS, path, serverContent);
       const rec = await liveIndex.addOrRefresh(liveFS, path);
       emit('vault:conflictDetected', record);
-      emit('vault:fileChanged', { event: 'change', relativePath: path, record: rec, selfWrite: true });
+      emit('vault:fileChanged', { event: 'change', relativePath: path, record: rec, selfWrite: false });
     },
+    // selfWrite: false, because for an open editor a pulled version is a foreign
+    // edit. The poll watcher still recognises its echo through selfWriteHashes.
     onLocalWrite: async (path) => {
+      if (!path.endsWith('.md')) return; // attachments are not indexed
       const rec = await liveIndex.addOrRefresh(liveFS, path);
-      emit('vault:fileChanged', { event: 'change', relativePath: path, record: rec, selfWrite: true });
+      emit('vault:fileChanged', { event: 'change', relativePath: path, record: rec, selfWrite: false });
     },
     onLocalDelete: async (path) => {
       liveIndex.removeByPath(path);
       emit('vault:fileDeleted', path);
     },
+    onHeldDeletes: (held) => {
+      // Deferred: confirm() blocks, and the pass should finish first.
+      setTimeout(() => askAboutHeldDeletes(created, held), 0);
+    },
   });
+  syncEngine = created;
 
   void syncEngine.syncOnce();
   syncTimer = setInterval(() => {
@@ -390,6 +443,9 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     // -----------------------------------------------------------------------
     case 'vault:open': {
       const isNative = Capacitor.isNativePlatform();
+      // The native plugin has a single active root. A pass still running for the
+      // previous vault would continue on the new one, so stop it before switching.
+      stopMobileSync();
 
       if (isNative) {
         // Native path: open the SAF vault
@@ -410,6 +466,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
             currentVaultUri = null;
           }
         }
+        currentVaultKey = currentVaultUri;
         vaultFS = capFS;
       } else {
         // Browser/web path: IndexedDB + demo seed
@@ -419,6 +476,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
         if (await webFS.isEmpty()) {
           await webFS.seed(DEMO_NOTES);
         }
+        currentVaultKey = `web:${dbName}`;
         vaultFS = webFS;
       }
 
@@ -574,6 +632,8 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
 
     case 'sync:testConnection': {
       const [url, token] = args as [string, string];
+      const unsupported = unsupportedServerUrl(url);
+      if (unsupported) return { ok: false, error: unsupported };
       try {
         const res = await new SyncClient(url, token).health();
         return { ok: res.ok, version: res.version };
@@ -583,7 +643,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     }
 
     case 'sync:forceSync': {
-      await syncEngine?.syncOnce();
+      await syncEngine?.syncOnce({ remind: true });
       return undefined;
     }
 

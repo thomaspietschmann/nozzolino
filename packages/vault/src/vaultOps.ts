@@ -7,7 +7,7 @@ import {
   posixDirname,
 } from '@notes-app/common';
 import type { Frontmatter, NoteRecord, ConflictRecord } from '@notes-app/common';
-import { isConflictFile, primaryPathForConflict, makeConflictFilename } from '@notes-app/sync';
+import { isConflictFile, primaryPathForConflict, freeConflictPath } from '@notes-app/sync';
 import type { VaultFS } from './VaultFS.js';
 import type { VaultIndex } from './VaultIndex.js';
 import { atomicWrite } from './atomicWrite.js';
@@ -168,10 +168,7 @@ export async function createConflictFromExternal(
   timestamp: string,
 ): Promise<ConflictRecord> {
   const { vaultFS, index } = ctx;
-  const primaryStem = posixBasename(notePath, '.md');
-  const noteDir = posixDirname(notePath);
-  const conflictFilename = makeConflictFilename(primaryStem, timestamp);
-  const conflictRelPath = noteDir === '.' ? conflictFilename : posixJoin(noteDir, conflictFilename);
+  const conflictRelPath = await freeConflictPath(notePath, timestamp, (p) => vaultFS.exists(p));
   const externalContent = await vaultFS.readFile(notePath);
   await writeAttributed(ctx, conflictRelPath, externalContent);
   const note = index.getNoteByPath(notePath);

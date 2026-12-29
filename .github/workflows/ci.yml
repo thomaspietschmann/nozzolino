@@ -32,6 +32,9 @@ jobs:
       - name: Type check (desktop)
         run: pnpm --filter @notes-app/desktop typecheck
 
+      - name: Type check (mobile)
+        run: pnpm --filter @notes-app/mobile typecheck
+
       - name: Lint
         run: pnpm lint
 

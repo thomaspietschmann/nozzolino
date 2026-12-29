@@ -193,6 +193,8 @@ Open the sidebar **⚙ Settings** panel → **Sync** and pick a mode:
 - **Server** — enter the server **URL** and **token**, then **Test** the connection. The app polls the
   server (~60s on desktop, ~120s on mobile foreground), pushing local changes and pulling remote ones.
   When both sides changed the same note, it falls back to the same conflict-resolution flow as Syncthing.
+  If a sync would delete most of your notes (for example because the server volume is not mounted),
+  it stops and asks first.
 - **None** — no sync.
 
 ### Running the bundled sync server
@@ -207,7 +209,8 @@ docker run -d \
   ghcr.io/<owner>/notes-app-server:latest
 ```
 
-Put HTTPS in front of it with a reverse proxy (Caddy/nginx). Then in the app set **Sync → Server**,
+Put HTTPS in front of it with a reverse proxy (Caddy/nginx); the Android app does not connect to
+plain `http://` addresses. Then in the app set **Sync → Server**,
 URL = your server URL, token = `SYNC_TOKEN`.
 
 ### Sync status dot

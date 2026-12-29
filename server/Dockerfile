@@ -14,5 +14,6 @@ RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
 EXPOSE 8080
 VOLUME ["/data"]
-ENV VAULT_DIR=/data SYNC_TOKEN=changeme PORT=8080
+# SYNC_TOKEN has no default on purpose: the server refuses to start without it.
+ENV VAULT_DIR=/data PORT=8080
 CMD ["node", "dist/index.js"]

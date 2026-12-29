@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { asyncHandler } from '../errors';
 import type { FileStore } from '../store';
 import { sanitizeRelPath } from '../paths';
 
@@ -6,19 +7,20 @@ import { sanitizeRelPath } from '../paths';
  * File sync routes (ADR-0009):
  *   GET    /api/files            → [{ path, etag, mtime }]
  *   GET    /api/files/*          → file content (binary), ETag header
- *   PUT    /api/files/*          → upload; If-Match for conflict check → 409
- *   DELETE /api/files/*          → delete file
+ *   PUT    /api/files/*          → upload; If-Match for conflict check → 409,
+ *                                  If-None-Match: * to only create → 409
+ *   DELETE /api/files/*          → delete file; If-Match for conflict check → 409
  */
 export function filesRouter(store: FileStore): Router {
   const router = Router();
 
-  router.get('/', async (_req, res) => {
+  router.get('/', asyncHandler(async (_req, res) => {
     const list = await store.list();
     res.json(list);
-  });
+  }));
 
   // `*` captures the remaining path including slashes.
-  router.get('/*', async (req, res) => {
+  router.get('/*', asyncHandler(async (req, res) => {
     const rel = sanitizeRelPath((req.params as Record<string, string>)[0] ?? '');
     if (rel == null) {
       res.status(400).json({ error: 'invalid path' });
@@ -32,44 +34,57 @@ export function filesRouter(store: FileStore): Router {
     res.setHeader('ETag', result.etag);
     res.setHeader('Content-Type', 'application/octet-stream');
     res.send(result.content);
-  });
+  }));
 
-  router.put('/*', async (req, res) => {
+  router.put('/*', asyncHandler(async (req, res) => {
     const rel = sanitizeRelPath((req.params as Record<string, string>)[0] ?? '');
     if (rel == null) {
       res.status(400).json({ error: 'invalid path' });
       return;
     }
-    const current = await store.etagFor(rel);
     const ifMatch = req.header('If-Match');
-    // Conflict: file exists, caller provided a stale ETag.
-    if (current != null && ifMatch != null && ifMatch !== current) {
-      const server = await store.read(rel);
-      res.status(409);
-      if (server) res.setHeader('ETag', server.etag);
-      res.setHeader('Content-Type', 'application/octet-stream');
-      res.send(server ? server.content : Buffer.alloc(0));
-      return;
-    }
-    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? '');
-    const entry = await store.write(rel, body);
-    res.setHeader('ETag', entry.etag);
-    res.json(entry);
-  });
+    const createOnly = req.header('If-None-Match') === '*';
+    const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    await store.exclusive(async () => {
+      const current = await store.etagFor(rel);
+      // Conflict: file exists, caller provided a stale ETag or expected no file.
+      if (current != null && (createOnly || (ifMatch != null && ifMatch !== current))) {
+        const server = await store.read(rel);
+        res.status(409);
+        if (server) res.setHeader('ETag', server.etag);
+        res.setHeader('Content-Type', 'application/octet-stream');
+        res.send(server ? server.content : Buffer.alloc(0));
+        return;
+      }
+      const entry = await store.write(rel, body);
+      res.setHeader('ETag', entry.etag);
+      res.json(entry);
+    });
+  }));
 
-  router.delete('/*', async (req, res) => {
+  router.delete('/*', asyncHandler(async (req, res) => {
     const rel = sanitizeRelPath((req.params as Record<string, string>)[0] ?? '');
     if (rel == null) {
       res.status(400).json({ error: 'invalid path' });
       return;
     }
-    const existed = await store.delete(rel);
-    if (!existed) {
-      res.status(404).json({ error: 'not found' });
-      return;
-    }
-    res.json({ ok: true });
-  });
+    const ifMatch = req.header('If-Match');
+    await store.exclusive(async () => {
+      const current = await store.etagFor(rel);
+      if (current != null && ifMatch != null && ifMatch !== current) {
+        // The file changed since the caller last saw it: an edit beats a delete.
+        res.setHeader('ETag', current);
+        res.status(409).json({ error: 'conflict' });
+        return;
+      }
+      const existed = await store.delete(rel);
+      if (!existed) {
+        res.status(404).json({ error: 'not found' });
+        return;
+      }
+      res.json({ ok: true });
+    });
+  }));
 
   return router;
 }

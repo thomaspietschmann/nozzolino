@@ -1,5 +1,5 @@
 import { promises as fs } from 'fs';
-import { join, dirname } from 'path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'path';
 import { posixJoin } from '@notes-app/common';
 import type { VaultFS, DirEntry } from './VaultFS.js';
 
@@ -7,8 +7,15 @@ import type { VaultFS, DirEntry } from './VaultFS.js';
 export class NodeVaultFS implements VaultFS {
   constructor(private readonly vaultRoot: string) {}
 
+  /** Resolves a vault-relative path; throws when it would leave the vault root. */
   private abs(relPath: string): string {
-    return join(this.vaultRoot, relPath);
+    if (relPath.includes('\0')) throw new Error('Invalid path: contains NUL');
+    const abs = resolve(this.vaultRoot, relPath);
+    const rel = relative(resolve(this.vaultRoot), abs);
+    if (isAbsolute(relPath) || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+      throw new Error(`Path is outside the vault: ${relPath}`);
+    }
+    return abs;
   }
 
   async readFile(path: string): Promise<string> {
@@ -42,8 +49,9 @@ export class NodeVaultFS implements VaultFS {
   }
 
   async exists(path: string): Promise<boolean> {
+    const abs = this.abs(path);
     try {
-      await fs.access(this.abs(path));
+      await fs.access(abs);
       return true;
     } catch {
       return false;
@@ -62,7 +70,15 @@ export class NodeVaultFS implements VaultFS {
   async writeBinaryFile(path: string, base64: string): Promise<void> {
     const abs = this.abs(path);
     await fs.mkdir(dirname(abs), { recursive: true });
-    await fs.writeFile(abs, Buffer.from(base64, 'base64'));
+    // Temp file + rename, so an interrupted write never leaves a truncated attachment.
+    const tmp = join(dirname(abs), `.${crypto.randomUUID()}.tmp`);
+    try {
+      await fs.writeFile(tmp, Buffer.from(base64, 'base64'));
+      await fs.rename(tmp, abs);
+    } catch (err) {
+      await fs.rm(tmp, { force: true });
+      throw err;
+    }
   }
 
   async readBinaryFile(path: string): Promise<string> {

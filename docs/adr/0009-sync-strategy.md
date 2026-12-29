@@ -51,7 +51,7 @@ not a generic sync framework.
 GET    /api/files              → [{ path, etag, mtime }]
 GET    /api/files/:path        → file content (binary)
 PUT    /api/files/:path        → upload; If-Match header for conflict check
-DELETE /api/files/:path        → delete file
+DELETE /api/files/:path        → delete file; If-Match header for conflict check
 GET    /api/health             → { ok: true, version }
 ```
 
@@ -81,11 +81,12 @@ RUN npm ci --omit=dev
 COPY dist/ ./dist/
 EXPOSE 8080
 VOLUME ["/data"]
-ENV VAULT_DIR=/data SYNC_TOKEN=changeme
+ENV VAULT_DIR=/data
 CMD ["node", "dist/index.js"]
 ```
 
 Single `docker run` with `SYNC_TOKEN` env var and a volume mount is the full deployment.
+The server refuses to start while `SYNC_TOKEN` is missing, empty or `changeme`.
 HTTPS is handled by a reverse proxy (Caddy or nginx) in front of the container.
 
 ### Sync status

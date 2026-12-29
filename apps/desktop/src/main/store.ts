@@ -2,6 +2,7 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { app } from 'electron';
 import type { SyncSettings } from '@notes-app/common';
+import { writeJsonAtomic } from './writeJson.js';
 
 interface Settings {
   recentVaults: Array<{ path: string; name: string; lastOpened: string }>;
@@ -26,8 +27,7 @@ async function load(): Promise<Settings> {
 }
 
 async function save(settings: Settings): Promise<void> {
-  await fs.mkdir(app.getPath('userData'), { recursive: true });
-  await fs.writeFile(settingsPath(), JSON.stringify(settings, null, 2), 'utf-8');
+  await writeJsonAtomic(settingsPath(), settings);
 }
 
 export async function getRecentVaults() {
