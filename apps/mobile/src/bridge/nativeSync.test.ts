@@ -127,6 +127,21 @@ describe('sync hand-off between the JS engine and native background sync', () =>
     expect(calls[1]).toBe('setRoot');
   });
 
+  it('finishes the running JS pass before switching to another vault', async () => {
+    const invoke = await openApp();
+    releaseList = () => undefined;
+    await invoke('vault:open', 'content://vault');
+    await settle();
+    calls = [];
+    const opened = invoke('vault:open', 'content://other');
+    await settle();
+    expect(calls).not.toContain('setRoot');
+    releaseList();
+    releaseList = undefined;
+    await opened;
+    expect(calls).toContain('setRoot');
+  });
+
   it('stops a leftover native pass even if server sync is off', async () => {
     const invoke = await openApp({ syncMode: 'none' });
     await invoke('vault:open', 'content://vault');

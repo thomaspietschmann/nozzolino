@@ -335,6 +335,9 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
       const isNative = Capacitor.isNativePlatform();
 
       if (isNative) {
+        // The plugin has a single active root: a pass of the previous vault must end first.
+        stopMobileSync();
+        await syncInFlight?.done;
         // A background pass from an earlier session may still be running.
         await stopNativeSync();
         // Native path: open the SAF vault
