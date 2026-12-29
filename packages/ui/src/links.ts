@@ -66,7 +66,8 @@ export async function createLinkedNote(
     if (open) await selectNote(record.id);
     return record;
   } catch (err) {
-    console.error(`Could not create "${title}": ${errorMessage(err)}`);
+    const text = `Could not create “${title}”: ${errorMessage(err)}`;
+    useStore.getState().setNotice({ text, isError: true });
     return null;
   } finally {
     running.delete(title);

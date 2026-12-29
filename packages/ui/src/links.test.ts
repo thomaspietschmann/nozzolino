@@ -108,6 +108,14 @@ describe('creating the target of a link', () => {
     expect(host.querySelector('.wikilink--unresolved')).toBeNull();
   });
 
+  it('tells the user when it fails', async () => {
+    fileTitle = () => {
+      throw new Error('EACCES');
+    };
+    await act(async () => void (await createLinkedNote('New')));
+    expect(useStore.getState().notice).toEqual({ text: 'Could not create “New”: EACCES', isError: true });
+  });
+
   it('opens it on request', async () => {
     render('[[New]]\n');
     await act(async () => void (await createLinkedNote('New', { open: true })));
