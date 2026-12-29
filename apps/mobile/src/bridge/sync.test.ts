@@ -136,6 +136,20 @@ describe('bridge — server sync', () => {
     expect(await vaults.get('v1')!.readFile('a.md')).toBe('edited elsewhere');
   });
 
+  it('keeps a pulled version that a late save has not seen as a conflict copy', async () => {
+    servers.get('https://one')!.set('a.md', 'pulled');
+    await forceSync();
+    const conflict = await api().invoke<{ conflictFilePath: string }>(
+      'file:write',
+      'a.md',
+      'typed',
+      'a',
+    );
+    const fs = vaults.get('v1')!;
+    expect(await fs.readFile(conflict.conflictFilePath)).toBe('pulled');
+    expect(await fs.readFile('a.md')).toContain('typed');
+  });
+
   it('explains on Android that http:// servers are not supported', async () => {
     platform.native = true;
     const res = await api().invoke<{ ok: boolean; error: string }>(

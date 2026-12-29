@@ -41,6 +41,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     selectNote,
     relationshipTypes,
     registerEditorFlush,
+    registerEditorRewrite,
     pendingScrollTerm,
     setPendingScrollTerm,
     contentRevision,
@@ -195,6 +196,23 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     };
   }, [flush, registerEditorFlush]);
 
+  // Lets the store change links in the live document after a rename, keeping unsaved text.
+  // A pending autosave stays scheduled and saves the result.
+  useEffect(() => {
+    registerEditorRewrite((rewrite) => {
+      const view = viewRef.current;
+      if (!view) return;
+      try {
+        const before = toMarkdown(view.state.doc);
+        const after = rewrite(before);
+        if (after !== before) replaceContent(view, after, editorOptions);
+      } catch (err) {
+        reportSaveError(err);
+      }
+    });
+    return () => registerEditorRewrite(null);
+  }, [registerEditorRewrite, editorOptions, reportSaveError]);
+
   // Create the view on mount, destroy it on unmount
   useEffect(() => {
     if (!mountRef.current) return;
@@ -271,17 +289,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     } catch {
       // The current document cannot be serialized — replace it.
     }
-
-    const prevAnchor = view.state.selection.anchor;
-    const newState = createEditorState({ content, ...editorOptions });
-    // Remap selection — clamp to new doc size to avoid out-of-range errors
-    try {
-      const safeAnchor = Math.min(prevAnchor, newState.doc.content.size);
-      const sel = TextSelection.create(newState.doc, safeAnchor);
-      view.updateState(newState.apply(newState.tr.setSelection(sel)));
-    } catch {
-      view.updateState(newState);
-    }
+    replaceContent(view, content, editorOptions);
   }, [content, contentRevision, cancelTimer, editorOptions]);
 
   return (
@@ -293,6 +301,20 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/** Shows `content` with the full plugin set, keeping the cursor position where possible. */
+function replaceContent(view: EditorView, content: string, options: EditorCallbacks): void {
+  const prevAnchor = view.state.selection.anchor;
+  const newState = createEditorState({ content, ...options });
+  // Remap selection — clamp to new doc size to avoid out-of-range errors
+  try {
+    const safeAnchor = Math.min(prevAnchor, newState.doc.content.size);
+    const sel = TextSelection.create(newState.doc, safeAnchor);
+    view.updateState(newState.apply(newState.tr.setSelection(sel)));
+  } catch {
+    view.updateState(newState);
+  }
+}
 
 /** Scroll the view to the first text occurrence of `term` using PM doc walk. */
 function scrollToTerm(view: EditorView, term: string): void {

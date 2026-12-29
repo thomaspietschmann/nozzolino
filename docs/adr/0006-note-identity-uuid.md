@@ -58,6 +58,13 @@ if (!frontmatter.id) {
 }
 ```
 
+### Files with the same id
+
+Copying a note file outside the app duplicates its `id`. The index gives the later file (when the
+vault is opened: the one with the longer name) an in-memory UUID of its own, and its next save
+through the app writes that UUID. A file whose id belongs to a file that no longer exists was
+renamed, not copied, and keeps the id. Scanning never rewrites files.
+
 ---
 
 ## Rationale

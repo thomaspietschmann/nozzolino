@@ -1,18 +1,21 @@
 import { Capacitor } from '@capacitor/core';
 import { App } from '@capacitor/app';
 import {
-  atomicWrite,
+  acceptServerVersion,
   buildVaultIndex,
   writeNote,
   createNote,
   renameNote,
   updateFrontmatter,
   deleteNote,
+  deleteSyncedFile,
+  forgetDeletedNote,
   saveImage,
   readImage,
   resolveConflict,
   createConflictFromExternal,
   scanExistingConflicts,
+  writeSyncedNote,
   type VaultIndex,
   type VaultOpsContext,
   type VaultFS,
@@ -362,15 +365,14 @@ function startMobileSync(config: SyncSettings): void {
 
   const liveFS = vaultFS;
   const liveIndex = index;
+  const ctx = getCtx();
   const client = new SyncClient(config.serverUrl, config.syncToken);
 
   const fs: SyncFS = {
     readFile: (p) => liveFS.readFile(p),
-    writeFile: async (p, c) => {
-      selfWriteHashes.set(p, sha1Hex(c));
-      await atomicWrite(liveFS, p, c);
-    },
-    deleteFile: (p) => liveFS.deleteFile(p),
+    // Both take turns with the editor's saves and fail if one of them came in between.
+    writeFile: (p, c, expected) => writeSyncedNote(ctx, p, c, expected),
+    deleteFile: (p, expected) => deleteSyncedFile(ctx, p, expected),
     listDirectory: (p) => liveFS.listDirectory(p),
     exists: (p) => liveFS.exists(p),
     readBinaryFile: (p) => liveFS.readBinaryFile(p),
@@ -392,11 +394,8 @@ function startMobileSync(config: SyncSettings): void {
     hash: sha256Hex16,
     onStatus: (status: SyncStatus) => emit('sync:statusChanged', status),
     onConflict: async (path, serverContent) => {
-      const record = await createConflictFromExternal(getCtx(), path, new Date().toISOString());
-      selfWriteHashes.set(path, sha1Hex(serverContent));
-      await atomicWrite(liveFS, path, serverContent);
-      const rec = await liveIndex.addOrRefresh(liveFS, path);
-      emit('vault:conflictDetected', record);
+      const { conflict, record: rec } = await acceptServerVersion(ctx, path, serverContent);
+      emit('vault:conflictDetected', conflict);
       emit('vault:fileChanged', { event: 'change', relativePath: path, record: rec, selfWrite: false });
     },
     // selfWrite: false, because for an open editor a pulled version is a foreign
@@ -407,7 +406,7 @@ function startMobileSync(config: SyncSettings): void {
       emit('vault:fileChanged', { event: 'change', relativePath: path, record: rec, selfWrite: false });
     },
     onLocalDelete: async (path) => {
-      liveIndex.removeByPath(path);
+      if (!(await forgetDeletedNote(ctx, path))) return;
       emit('vault:fileDeleted', path);
     },
     onHeldDeletes: (held) => {
@@ -546,11 +545,11 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
     }
 
     case 'file:write': {
-      const [relPath, content] = args as [string, string];
-      await writeNote(getCtx(), relPath, content);
+      const [relPath, content, base] = args as [string, string, string | undefined];
+      const conflict = await writeNote(getCtx(), relPath, content, base);
       const record = index!.getNoteByPath(relPath);
       if (record) await synthesizeChanged(relPath, 'change', record);
-      return undefined;
+      return conflict;
     }
 
     case 'file:create': {
@@ -602,8 +601,8 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
 
     // -----------------------------------------------------------------------
     case 'sync:resolveConflict': {
-      const [notePath, conflictFilePath, mergedContent] = args as [string, string, string];
-      const record = await resolveConflict(getCtx(), notePath, conflictFilePath, mergedContent);
+      const [notePath, conflictFilePath, mergedContent, base] = args as [string, string, string, string | undefined];
+      const record = await resolveConflict(getCtx(), notePath, conflictFilePath, mergedContent, base);
       await synthesizeChanged(notePath, 'change', record);
       return record;
     }

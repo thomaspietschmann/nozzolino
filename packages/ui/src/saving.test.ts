@@ -7,6 +7,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import type { EditorView } from '@notes-app/editor';
+import { relinkAfterRename } from '@notes-app/common';
 import type { NoteRecord } from '@notes-app/common';
 
 const editor = vi.hoisted(() => ({
@@ -55,16 +56,37 @@ function record(id: string, path: string): NoteRecord {
   };
 }
 
+let copies = 0;
+const conflictRecord = (notePath: string, conflictFilePath: string) => ({
+  noteId: 'a',
+  notePath,
+  conflictFilePath,
+  detectedAt: new Date(0),
+});
+const copiesOnDisk = () =>
+  [...disk].filter(([path]) => path.startsWith('copy-')).map(([, content]) => content);
+
 const handlers: Record<string, (...args: string[]) => unknown> = {
   'file:read': (path) => {
     if (!disk.has(path!)) throw new Error(`ENOENT: ${path}`);
     return disk.get(path!);
   },
-  'file:write': async (path, content) => {
+  'file:write': async (path, content, base) => {
     if (writeGate) await writeGate;
     if (writeError) throw writeError;
+    // Same rule as writeNote in packages/vault.
+    const current = disk.get(path!);
+    const outdated = base !== undefined && current !== undefined && current !== base;
+    const copy = outdated && current !== content ? `copy-${++copies}.md` : null;
+    if (copy) disk.set(copy, current!);
     writes.push([path!, content!]);
     disk.set(path!, content!);
+    return copy && conflictRecord(path!, copy);
+  },
+  'sync:createConflictFromExternal': (path) => {
+    const copy = `copy-${++copies}.md`;
+    disk.set(copy, disk.get(path!)!);
+    return conflictRecord(path!, copy);
   },
   'file:create': (title) => {
     disk.set(`${title}.md`, `# ${title}\n`);
@@ -76,11 +98,13 @@ const handlers: Record<string, (...args: string[]) => unknown> = {
         `Error invoking remote method 'file:rename': NoteExistsError: A note named "${title}" already exists.`
       );
     }
-    disk.set(`${title}.md`, disk.get(path!)!);
+    const rename = { oldPath: path!, newPath: `${title}.md`, attachmentsMoved: true };
+    disk.set(`${title}.md`, relinkAfterRename(disk.get(path!)!, path!, rename));
     disk.delete(path!);
     const renamed = { ...record(`new-id-${title}`, `${title}.md`), bodyText: disk.get(`${title}.md`)! };
-    return { renamed, propagated: [] };
+    return { renamed, propagated: [], attachmentsMoved: true };
   },
+  'file:updateFrontmatter': (path) => record('a', path!),
   'file:delete': (path) => void disk.delete(path!),
   'vault:getBacklinks': () => [],
   'app:flushDone': (saved) => void flushAnswers.push(saved),
@@ -152,6 +176,8 @@ beforeEach(async () => {
     isDirty: false,
     saveError: null,
     graphOpen: false,
+    conflicts: [],
+    activeConflict: null,
   });
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
@@ -254,6 +280,7 @@ describe('pending edits are saved before the editor goes away', () => {
     ['opening another vault', 'vault:open', () => state().openVault('/other')],
   ] as [string, string, () => Promise<unknown>][])('before %s', async (_name, channel, run) => {
     let diskAtCall: string | undefined;
+    const original = handlers[channel];
     handlers[channel] = () => {
       diskAtCall = disk.get('A.md');
       return channel === 'vault:open' ? [] : record('a', 'A.md');
@@ -262,7 +289,8 @@ describe('pending edits are saved before the editor goes away', () => {
       type(' one');
       await act(async () => void (await run()));
     } finally {
-      delete handlers[channel];
+      if (original) handlers[channel] = original;
+      else delete handlers[channel];
     }
     expect(diskAtCall).toContain('alpha one');
   });
@@ -326,6 +354,54 @@ describe('saves are bound to their note', () => {
     expect(disk.has('A.md')).toBe(false);
   });
 
+  /** Runs a rename of A and calls `during` after the files moved but before the UI knows. */
+  async function renameWhile(newId: string, during: () => Promise<void>) {
+    const rename = handlers['file:rename']!;
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    handlers['file:rename'] = async (path, title) => {
+      const result = rename(path!, title!) as { renamed: NoteRecord };
+      await gate;
+      return { ...result, renamed: { ...result.renamed, id: newId } };
+    };
+    try {
+      let renamed!: Promise<void>;
+      act(() => void (renamed = state().renameNote('a', 'Renamed')));
+      await settle();
+      await during();
+      await act(async () => {
+        release();
+        await renamed;
+      });
+      await settle();
+    } finally {
+      handlers['file:rename'] = rename;
+    }
+  }
+
+  it.each([
+    ['before the autosave', 0, 'a'],
+    ['after the autosave', 1000, 'a'],
+    ['after the autosave, with a new id', 1000, 'new-id'],
+  ])('text typed during a rename keeps the new links (%s)', async (_case, wait, newId) => {
+    disk.set('A.md', '![](A/1.png)\n\n[[A]]\n\nalpha');
+    emit('vault:fileChanged', { event: 'change', relativePath: 'A.md', record: record('a', 'A.md') });
+    await settle();
+    await renameWhile(newId, async () => {
+      type(' typed');
+      await act(() => vi.advanceTimersByTimeAsync(wait));
+    });
+    expect(typed()).toContain('alpha typed');
+    expect(state().isDirty).toBe(wait === 0); // a save requested meanwhile has succeeded
+    type(' more');
+    await autosave();
+    expect(disk.get('Renamed.md')).toBe('![](Renamed/1.png)\n\n[[Renamed]]\n\nalpha typed more');
+    expect(disk.has('A.md')).toBe(false);
+    for (const [, content] of writes) expect(content).not.toContain('A/1.png');
+    expect(copiesOnDisk()).toEqual([]);
+    expect(state().isDirty).toBe(false);
+  });
+
   it('follows an external change of the note id', async () => {
     type(' one');
     act(() => state().upsertNoteRecord(record('other-id', 'A.md')));
@@ -364,6 +440,73 @@ describe('external changes of the open note', () => {
     await autosave();
     expect(disk.get('Renamed.md')).toContain('alpha one');
   });
+
+  const changed = (id = 'a') => ({
+    event: 'change',
+    relativePath: 'A.md',
+    record: record(id, 'A.md'),
+    selfWrite: false,
+  });
+
+  it('a save before the change event arrives keeps the foreign version as a copy', async () => {
+    type(' one');
+    disk.set('A.md', 'pulled'); // the event is still on its way
+    await autosave();
+    expect(disk.get('A.md')).toBe('alpha one\n');
+    expect(copiesOnDisk()).toEqual(['pulled']);
+    expect(state().conflicts).toHaveLength(1);
+
+    // The late event finds our own text; further saves are based on it.
+    type(' two');
+    emit('vault:fileChanged', changed());
+    await settle();
+    await autosave();
+    expect(disk.get('A.md')).toBe('alpha one two\n');
+    expect(copiesOnDisk()).toEqual(['pulled']);
+  });
+
+  it('a change that arrives while typing is copied once, not again by the next save', async () => {
+    type(' one');
+    disk.set('A.md', 'pulled');
+    emit('vault:fileChanged', changed());
+    await settle();
+    await autosave();
+    expect(disk.get('A.md')).toBe('alpha one\n');
+    expect(copiesOnDisk()).toEqual(['pulled']);
+  });
+
+  it('a pulled version with another id loses no edits', async () => {
+    const finishWrites = deferredWrites();
+    type(' one');
+    await autosave(); // queued under the old id
+    disk.set('A.md', 'pulled');
+    emit('vault:fileChanged', changed('other-id'));
+    type(' two');
+    await act(async () => finishWrites());
+    await settle();
+    await autosave();
+    expect(state().activeNoteId).toBe('other-id');
+    expect(typed()).toBe('alpha one two');
+    expect(disk.get('A.md')).toBe('alpha one two\n');
+    expect(copiesOnDisk()).toEqual(['pulled']);
+    expect(state().isDirty).toBe(false);
+  });
+
+  it.each(['vault:fileDeleted', 'vault:fileChanged'])(
+    'a deletion by sync (%s) while typing loses no edits',
+    async (channel) => {
+      type(' one');
+      disk.delete('A.md');
+      emit(
+        channel,
+        channel === 'vault:fileDeleted' ? 'A.md' : { event: 'unlink', relativePath: 'A.md' }
+      );
+      type(' two');
+      await act(() => state().selectNote('b'));
+      expect(state().activeNoteId).toBe('b');
+      expect(disk.get('A.md')).toBe('alpha one two\n');
+    }
+  );
 
   it('reload the editor when there are no unsaved edits', async () => {
     disk.set('A.md', 'changed outside');
@@ -419,6 +562,31 @@ describe('errors are shown and nothing is dropped', () => {
     await act(() => state().discardPendingEdits());
     expect(typed()).toBe('alpha');
     expect(banner()).toBe('');
+    expect(disk.get('A.md')).toBe('alpha');
+  });
+
+  it('a serializer error is visible on every way to save', async () => {
+    editor.serializerError = new Error('unsupported node');
+    type(' one');
+    const attempts: [string, () => Promise<unknown>][] = [
+      ['autosave', () => autosave()],
+      ['note switch', () => act(() => state().selectNote('b'))],
+      ['tag change', () => act(() => state().setTags('a', ['t']))],
+      ['export', () => act(async () => void (await state().exportVault()))],
+      ['flush on exit', async () => {
+        emit('app:flushRequest');
+        await settle();
+      }],
+      ['rename', () => act(() => expect(state().renameNote('a', 'X')).rejects.toThrow(/not renamed/))],
+      ['leaving the page', async () => act(() => void window.dispatchEvent(new Event('pagehide')))],
+    ];
+    for (const [name, attempt] of attempts) {
+      act(() => useStore.setState({ saveError: null }));
+      await attempt();
+      expect(banner(), name).toContain('unsupported node');
+    }
+    expect(flushAnswers).toEqual([false]);
+    expect(typed()).toBe('alpha one');
     expect(disk.get('A.md')).toBe('alpha');
   });
 

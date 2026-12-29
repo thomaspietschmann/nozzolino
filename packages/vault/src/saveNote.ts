@@ -8,11 +8,13 @@ import type { Frontmatter } from '@notes-app/common';
  * @param rawExisting - Current file content from disk, or null for brand-new files.
  * @param body        - Editor output: plain Markdown, no frontmatter block.
  * @param opts.id     - In-memory id to assign when the file has none yet.
+ * @param opts.replaceId - Assign it even if the file has one, because that id belongs to
+ *                         another note (the file is a copy of it).
  */
 export function mergeForSave(
   rawExisting: string | null,
   body: string,
-  opts: { id: string }
+  opts: { id: string; replaceId?: boolean }
 ): string {
   const existing: Frontmatter = rawExisting
     ? parseFrontmatter(rawExisting).frontmatter
@@ -22,7 +24,7 @@ export function mergeForSave(
 
   const merged: Frontmatter = {
     ...existing,
-    id: existing.id ?? opts.id,
+    id: opts.replaceId ? opts.id : (existing.id ?? opts.id),
     tags: existing.tags,
     created: existing.created ?? now,
     modified: now,

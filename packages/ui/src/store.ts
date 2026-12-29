@@ -1,6 +1,11 @@
 import { create } from 'zustand';
-import type { NoteRecord, AccentPresetKey, SyncStatus, ConflictRecord } from '@notes-app/common';
-import { ACCENT_PRESETS, SEARCH_DEBOUNCE_MS, parseFrontmatter } from '@notes-app/common';
+import type { NoteRecord, AccentPresetKey, SyncStatus, ConflictRecord, NoteRename } from '@notes-app/common';
+import {
+  ACCENT_PRESETS,
+  SEARCH_DEBOUNCE_MS,
+  parseFrontmatter,
+  relinkAfterRename,
+} from '@notes-app/common';
 import { search, filterByTags } from '@notes-app/search';
 import type { SearchIndex } from '@notes-app/search';
 import { buildIndexAsync } from './search/buildIndexAsync.js';
@@ -17,6 +22,11 @@ export interface AppState {
   relationshipTypes: string[];
   activeNoteId: string | null;
   activeNoteContent: string | null;
+  /**
+   * Body of the open note's file as last read or written here; null if unknown. Saves are
+   * based on it, so a version this window has not seen yet is never overwritten.
+   */
+  diskBody: string | null;
   isDirty: boolean;
   /** Message of the last failed save; cleared by the next successful one. */
   saveError: string | null;
@@ -81,7 +91,8 @@ export interface AppState {
   removeConflict: (conflictFilePath: string) => void;
   setActiveConflict: (conflict: ConflictRecord | null) => void;
   toggleConflictsPanel: () => void;
-  resolveConflict: (conflict: ConflictRecord, mergedContent: string) => Promise<void>;
+  /** `base` is the file content that the merge started from. */
+  resolveConflict: (conflict: ConflictRecord, mergedContent: string, base?: string) => Promise<void>;
   setSidebarOpen: (open: boolean) => void;
   toggleSidebar: () => void;
   setTheme: (theme: 'dark' | 'light') => void;
@@ -90,6 +101,8 @@ export interface AppState {
   toggleFrontmatterPanel: () => void;
   upsertNoteRecord: (record: NoteRecord) => void;
   removeNoteRecord: (relativePath: string) => void;
+  /** Reconciles the open note with a version of its file written by someone else (ADR-0010). */
+  applyExternalChange: (relativePath: string) => Promise<void>;
 
   // Actions — graph
   toggleGraph: () => Promise<void>;
@@ -113,7 +126,11 @@ export interface AppState {
 
   // Imperative handle — registered by NoteEditor; saves the live document if it has unsaved changes
   registerEditorFlush: (fn: (() => Promise<void>) | null) => void;
+  /** Registered by NoteEditor; rewrites the live document in place, unsaved edits included. */
+  registerEditorRewrite: (fn: ((rewrite: TextRewrite) => void) | null) => void;
 }
+
+type TextRewrite = (markdown: string) => string;
 
 // ─── Module-level search index singleton (not in Zustand — not serializable) ──
 
@@ -123,6 +140,10 @@ let rebuildTimer: ReturnType<typeof setTimeout> | null = null;
 let buildGeneration = 0;
 /** Imperative flush registered by NoteEditor. */
 let editorFlush: (() => Promise<void>) | null = null;
+/** Imperative rewrite registered by NoteEditor. */
+let editorRewrite: ((rewrite: TextRewrite) => void) | null = null;
+/** Finished renames. A save that was queued before one still has the old path and links. */
+const renames: NoteRename[] = [];
 /** Incremented per edit, so a finished save knows whether newer edits exist. */
 let editRevision = 0;
 /** Incremented per navigation; an overtaken navigation must not apply its result. */
@@ -135,8 +156,9 @@ function enqueue<T>(noteId: string, task: () => Promise<T>): Promise<T> {
   // Start immediately when idle: on pagehide there may be no later tick.
   const run = previous ? previous.then(task, task) : task();
   noteQueues.set(noteId, run);
+  // By value: the queue moves along when the note gets another id.
   const cleanup = () => {
-    if (noteQueues.get(noteId) === run) noteQueues.delete(noteId);
+    for (const [id, tail] of noteQueues) if (tail === run) noteQueues.delete(id);
   };
   run.then(cleanup, cleanup);
   return run;
@@ -152,6 +174,7 @@ export function errorMessage(error: unknown): string {
 const CLOSED_NOTE = {
   activeNoteId: null,
   activeNoteContent: null,
+  diskBody: null,
   isDirty: false,
   saveError: null,
 } as const;
@@ -160,6 +183,7 @@ const CLOSED_NOTE = {
 function openedContent(s: AppState, body: string) {
   return {
     activeNoteContent: body,
+    diskBody: body,
     isDirty: false,
     saveError: null,
     contentRevision: s.contentRevision + 1,
@@ -178,6 +202,7 @@ export const useStore = create<AppState>((set, get) => ({
   relationshipTypes: [],
   activeNoteId: null,
   activeNoteContent: null,
+  diskBody: null,
   isDirty: false,
   saveError: null,
   contentRevision: 0,
@@ -214,10 +239,7 @@ export const useStore = create<AppState>((set, get) => ({
       vaultRoot: path,
       notes: records,
       relationshipTypes: relTypes,
-      activeNoteId: null,
-      activeNoteContent: null,
-      isDirty: false,
-      saveError: null,
+      ...CLOSED_NOTE,
       searchQuery: '',
       selectedTags: [],
     });
@@ -261,25 +283,43 @@ export const useStore = create<AppState>((set, get) => ({
     }
     const savedRevision = editRevision;
     const { contentRevision } = get();
+    const knownRenames = renames.length;
+    /** Undefined for a note that is not open here: there is nothing to compare with. */
+    const getBase = (id: string) =>
+      (get().activeNoteId === id ? get().diskBody : null) ?? undefined;
+    const baseAtCall = getBase(noteId);
 
     return enqueue(noteId, async () => {
       // Resolve the path only now: a rename may have been queued before this save.
       const { notes } = get();
-      const note =
-        notes.find((n) => n.id === noteId) ?? notes.find((n) => n.path === target.path);
+      const newRenames = renames.slice(knownRenames);
+      const path = newRenames.reduce(
+        (current, { oldPath, newPath }) => (current === oldPath ? newPath : current),
+        target.path
+      );
+      const note = notes.find((n) => n.id === noteId) ?? notes.find((n) => n.path === path);
       if (!note) return false;
+      const text = newRenames.reduce(
+        (current, rename) => relinkAfterRename(current, note.path, rename),
+        content
+      );
+      let conflict: ConflictRecord | null;
       try {
-        await ipc.writeFile(note.path, content);
+        // Not the base at the time of the call: the queue may have reconciled the file since.
+        conflict = await ipc.writeFile(note.path, text, getBase(note.id) ?? baseAtCall);
       } catch (err) {
         get().reportSaveError(err);
         return false;
       }
+      if (conflict) get().addConflict(conflict);
       set((s) => {
-        if (s.activeNoteId !== note.id) return s;
+        // The id may have changed while the write was running.
+        const current = s.notes.find((n) => n.id === s.activeNoteId);
+        if (s.activeNoteId !== note.id && current?.path !== note.path) return s;
         return {
           saveError: null,
-          activeNoteContent:
-            s.contentRevision === contentRevision ? content : s.activeNoteContent,
+          diskBody: text,
+          activeNoteContent: s.contentRevision === contentRevision ? text : s.activeNoteContent,
           isDirty: s.isDirty && editRevision !== savedRevision,
         };
       });
@@ -351,7 +391,9 @@ export const useStore = create<AppState>((set, get) => ({
     await enqueue(id, async () => {
       const note = get().notes.find((n) => n.id === id);
       if (!note) return;
-      const { renamed, propagated } = await ipc.renameFile(note.path, newTitle);
+      const { renamed, propagated, attachmentsMoved } = await ipc.renameFile(note.path, newTitle);
+      const rename = { oldPath: note.path, newPath: renamed.path, attachmentsMoved };
+      renames.push(rename);
       set((s) => {
         // Build a map of path → updated record for the propagated notes.
         const propagatedByPath = new Map(propagated.map((r) => [r.path, r]));
@@ -366,11 +408,17 @@ export const useStore = create<AppState>((set, get) => ({
         };
       });
 
-      // The rename rewrote links to the note's attachments and to itself: show them,
-      // or the next save would revert them.
-      if (get().activeNoteId === renamed.id && !get().isDirty) {
-        const latest = propagated.find((r) => r.path === renamed.path) ?? renamed;
+      // The rename rewrote links on disk, to the note's attachments and to its title. Show
+      // them, or the next save would revert them.
+      const open = get().notes.find((n) => n.id === get().activeNoteId);
+      const latest = [...propagated, renamed].find((r) => r.path === open?.path);
+      if (!open || !latest) return;
+      if (!get().isDirty) {
         get().setActiveNoteContent(latest.bodyText);
+      } else {
+        // Text was typed during the rename: keep it and change only the links.
+        editorRewrite?.((content) => relinkAfterRename(content, open.path, rename));
+        set({ diskBody: latest.bodyText });
       }
     });
   },
@@ -397,9 +445,10 @@ export const useStore = create<AppState>((set, get) => ({
   setActiveNoteContent(content: string) {
     set((s) => {
       // Nothing new for the editor: keep its undo history and cursor.
-      if (!s.isDirty && s.activeNoteContent === content) return s;
+      if (!s.isDirty && s.activeNoteContent === content) return { diskBody: content };
       return {
         activeNoteContent: content,
+        diskBody: content,
         contentRevision: s.contentRevision + 1,
         isDirty: false,
         saveError: null,
@@ -440,11 +489,11 @@ export const useStore = create<AppState>((set, get) => ({
     set((s) => ({ showConflictsPanel: !s.showConflictsPanel }));
   },
 
-  async resolveConflict(conflict: ConflictRecord, mergedContent: string) {
+  async resolveConflict(conflict: ConflictRecord, mergedContent: string, base?: string) {
     const { activeNoteId, notes } = get();
     set({ syncStatus: 'syncing' });
     const resolve = () =>
-      ipc.resolveConflict(conflict.notePath, conflict.conflictFilePath, mergedContent);
+      ipc.resolveConflict(conflict.notePath, conflict.conflictFilePath, mergedContent, base);
     // Queued behind running saves, which would otherwise overwrite the merged text.
     const target = notes.find((n) => n.path === conflict.notePath);
     const updatedRecord = await (target ? enqueue(target.id, resolve) : resolve());
@@ -503,6 +552,10 @@ export const useStore = create<AppState>((set, get) => ({
       // The open note's file got another id: follow it, or its saves would find no note.
       const active = s.notes.find((n) => n.id === s.activeNoteId);
       const activeNoteId = active?.path === record.path ? record.id : s.activeNoteId;
+      if (active && activeNoteId && activeNoteId !== active.id) {
+        const running = noteQueues.get(active.id);
+        if (running) noteQueues.set(activeNoteId, running);
+      }
       if (!s.notes.some(matches)) return { notes: [...s.notes, record] };
       // Replace the first matching entry and discard any further duplicates
       // (self-healing: if a prior bug left two entries with the same id/path,
@@ -539,6 +592,42 @@ export const useStore = create<AppState>((set, get) => ({
         notes: s.notes.filter((n) => n.path !== relativePath),
         ...(isActive ? CLOSED_NOTE : {}),
       };
+    });
+  },
+
+  async applyExternalChange(relativePath: string) {
+    const openNote = () => {
+      const note = get().notes.find((n) => n.id === get().activeNoteId);
+      return note?.path === relativePath ? note : undefined;
+    };
+    const note = openNote();
+    if (!note) return;
+    // Queued: a save must not run between looking at the file and acting on it.
+    await enqueue(note.id, async () => {
+      let body: string;
+      try {
+        body = parseFrontmatter(await ipc.readFile(relativePath)).body;
+      } catch {
+        return; // file may be transiently unavailable
+      }
+      if (!openNote()) return; // switched notes meanwhile
+      // Our own text, or a save has already dealt with the foreign version.
+      if (body === get().diskBody) return;
+
+      // Case 1: no unsaved edits — silently reload editor content
+      if (!get().isDirty) {
+        get().setActiveNoteContent(body);
+        return;
+      }
+      // Case 2: local unsaved edits — save the external version as a conflict file
+      try {
+        get().addConflict(
+          await ipc.createConflictFromExternal(relativePath, new Date().toISOString())
+        );
+        if (openNote()) set({ diskBody: body });
+      } catch {
+        // The base stays as it is, so the next save keeps the external version instead.
+      }
     });
   },
 
@@ -615,6 +704,10 @@ export const useStore = create<AppState>((set, get) => ({
 
   registerEditorFlush(fn: (() => Promise<void>) | null) {
     editorFlush = fn;
+  },
+
+  registerEditorRewrite(fn: ((rewrite: TextRewrite) => void) | null) {
+    editorRewrite = fn;
   },
 }));
 

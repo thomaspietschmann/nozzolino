@@ -38,17 +38,19 @@ export function registerIpcHandlers() {
     return vault.readFile(relativePath);
   });
 
-  ipcMain.handle(IPC.FILE_WRITE, async (_event, relativePath: string, content: string) => {
-    await vault.writeFile(relativePath, content);
-  });
+  ipcMain.handle(
+    IPC.FILE_WRITE,
+    async (_event, relativePath: string, content: string, base?: string) => {
+      return vault.writeFile(relativePath, content, base);
+    }
+  );
 
   ipcMain.handle(IPC.FILE_CREATE, async (_event, title: string) => {
     return vault.createFile(title);
   });
 
   ipcMain.handle(IPC.FILE_RENAME, async (_event, relativePath: string, newTitle: string) => {
-    const { renamed, propagated } = await vault.renameFile(relativePath, newTitle);
-    return { renamed, propagated };
+    return vault.renameFile(relativePath, newTitle);
   });
 
   ipcMain.handle(IPC.FILE_DELETE, async (_event, relativePath: string) => {
@@ -97,8 +99,14 @@ export function registerIpcHandlers() {
   // ─── Sync / conflict resolution ──────────────────────────────────────────
   ipcMain.handle(
     IPC.SYNC_RESOLVE_CONFLICT,
-    async (_event, notePath: string, conflictFilePath: string, mergedContent: string) => {
-      return vault.resolveConflict(notePath, conflictFilePath, mergedContent);
+    async (
+      _event,
+      notePath: string,
+      conflictFilePath: string,
+      mergedContent: string,
+      base?: string
+    ) => {
+      return vault.resolveConflict(notePath, conflictFilePath, mergedContent, base);
     }
   );
 

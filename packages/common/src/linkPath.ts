@@ -1,4 +1,5 @@
-import { posixDirname } from './posixPath.js';
+import { posixBasename, posixDirname } from './posixPath.js';
+import { replaceWikiLinkTarget } from './wikilinks.js';
 
 /** Where a Markdown link or image destination points, seen from the note that contains it. */
 export type LinkTarget =
@@ -78,5 +79,75 @@ export function rewriteLinkDestinations(
       const next = rewrite(angled ? dest.slice(1, -1) : dest);
       return next === null ? match : prefix + next;
     },
+  );
+}
+
+/** Folder next to a note that holds its attachments (ADR-0005). */
+export function attachmentDir(notePath: string): string {
+  return notePath.replace(/\.md$/, '');
+}
+
+/** Path of a vault file as seen from the folder of a note. */
+export function relativeTo(notePath: string, target: string): string {
+  const dir = posixDirname(notePath);
+  const from = dir === '.' ? [] : dir.split('/');
+  const to = target.split('/');
+  while (from.length > 0 && to.length > 1 && from[0] === to[0]) {
+    from.shift();
+    to.shift();
+  }
+  return '../'.repeat(from.length) + to.join('/');
+}
+
+/** Points the links of the note at `notePath` into `oldDir` to `newDir` instead. */
+export function relinkMovedFolder(
+  content: string,
+  notePath: string,
+  oldDir: string,
+  newDir: string,
+): string {
+  const movedLink = (path: string) =>
+    encodeLinkPath(relativeTo(notePath, newDir + path.slice(oldDir.length)));
+  return (
+    rewriteLinkDestinations(content, (href) => {
+      // Like readImage: earlier versions wrote vault-relative links.
+      for (const base of [notePath, '']) {
+        const target = resolveLinkTarget(base, href);
+        if (target.kind !== 'vault' || !target.path.startsWith(`${oldDir}/`)) continue;
+        return movedLink(target.path) + (/[?#].*$/s.exec(href)?.[0] ?? '');
+      }
+      return null;
+    })
+      // They also left spaces unencoded, which does not read as a link.
+      .split(`](${oldDir}/`)
+      .map((part, i) => {
+        const file = i > 0 && /\s/.test(oldDir) ? /^[^\s()]+(?=\))/.exec(part)?.[0] : undefined;
+        if (file) return `](${movedLink(`${oldDir}/${file}`)}${part.slice(file.length)}`;
+        return i > 0 ? `](${oldDir}/${part}` : part;
+      })
+      .join('')
+  );
+}
+
+export interface NoteRename {
+  oldPath: string;
+  newPath: string;
+  /** Whether the attachment folder was renamed along with the note. */
+  attachmentsMoved: boolean;
+}
+
+/**
+ * Applies to a text what renaming a note did to the files on disk. Used for text that was
+ * still in the editor at that time; `notePath` is the note the text belongs to.
+ */
+export function relinkAfterRename(content: string, notePath: string, rename: NoteRename): string {
+  const { oldPath, newPath, attachmentsMoved } = rename;
+  const relinked = attachmentsMoved
+    ? relinkMovedFolder(content, notePath, attachmentDir(oldPath), attachmentDir(newPath))
+    : content;
+  return replaceWikiLinkTarget(
+    relinked,
+    posixBasename(oldPath, '.md'),
+    posixBasename(newPath, '.md'),
   );
 }

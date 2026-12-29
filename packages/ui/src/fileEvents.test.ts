@@ -54,6 +54,7 @@ describe('handleFileChanged', () => {
       notes: [record],
       activeNoteId: 'n',
       activeNoteContent: 'old body',
+      diskBody: 'old body',
       isDirty: false,
       conflicts: [],
     });
@@ -88,6 +89,14 @@ describe('handleFileChanged', () => {
     await handled;
     expect(useStore.getState().activeNoteContent).toBe('old body');
     expect(disk.get('copy.md')).toContain('remote edit');
+  });
+
+  it('makes no copy when only the frontmatter changed or the text is our own', async () => {
+    disk.set('note.md', '---\nid: n\ntags: [new]\n---\nold body');
+    useStore.setState({ isDirty: true });
+    await handleFileChanged(pulled);
+    expect(disk.has('copy.md')).toBe(false);
+    expect(useStore.getState().isDirty).toBe(true);
   });
 
   it('ignores echoes of our own writes and changes to other notes', async () => {

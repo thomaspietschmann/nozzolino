@@ -78,8 +78,10 @@ A modal interrupt while the user is typing is disruptive. The conflict banner is
 **Timing edge case:**
 The 1-second auto-save debounce means there is a 1-second window where local changes
 exist but have not been written to disk. If an external change arrives within that window,
-Case 2 applies. If the auto-save fires before the external change is detected, Case 1 applies
-(no local changes outstanding, safe to reload).
+Case 2 applies. If the auto-save fires before the external change is detected, the save itself
+notices it: every save names the text it was based on, and when the file has another body by
+then, that version is written to a conflict file first. The sync engine follows the same rule in
+the other direction and never overwrites a save that happened after it read the file.
 
 ---
 
@@ -89,9 +91,5 @@ Case 2 applies. If the auto-save fires before the external change is detected, C
   is a `.sync-conflict-` file) and "conflict from external edit during session" (the conflict
   file was created by the app). Both use the same resolution UI; the banner copy can be generic.
 - On Android, the mtime poller fires on a 30-second interval. The collision window for Case 2
-  is wider than on desktop (where `chokidar` detects changes within milliseconds). This means
-  it is possible on Android for the user to save their edit before the poller detects the external
-  change, causing the auto-save to overwrite the external version. In this case, the next poll
-  cycle will detect the discrepancy via ETag comparison (in server mode) or by detecting a
-  Syncthing conflict file (in Syncthing mode). The conflict is not silently lost — it surfaces
-  on the next poll.
+  is wider than on desktop (where `chokidar` reports changes after about 300 ms). The check at
+  save time (see "Timing edge case") covers this window on both platforms.

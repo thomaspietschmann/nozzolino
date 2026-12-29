@@ -8,10 +8,14 @@ import { MemoryVaultFS } from './MemoryVaultFS.js';
 import { NodeVaultFS } from './NodeVaultFS.js';
 import { buildVaultIndex } from './VaultIndex.js';
 import {
+  acceptServerVersion,
   createNote,
+  deleteSyncedFile,
   renameNote,
   updateFrontmatter,
   writeNote,
+  writeSyncedNote,
+  NoteChangedError,
   NoteExistsError,
   type VaultOpsContext,
 } from './vaultOps.js';
@@ -166,5 +170,139 @@ describe('unusual files', () => {
     await index.addOrRefresh(fs, 'New.md');
     index.removeByPath('Old.md');
     expect(index.getNoteById('id-1')?.path).toBe('New.md');
+  });
+});
+
+describe.each([
+  ['MemoryVaultFS', () => new MemoryVaultFS()],
+  ['NodeVaultFS', () => new NodeVaultFS(dir)],
+] as [string, () => VaultFS][])('saves based on an outdated version on %s', (_name, makeFS) => {
+  const names = async (fs: VaultFS) => (await fs.listDirectory('')).map((e) => e.name).sort();
+  const bodyOf = async (fs: VaultFS, path: string) =>
+    parseFrontmatter(await fs.readFile(path)).body;
+
+  async function setup() {
+    const fs = makeFS();
+    await fs.writeFile('n.md', note('id-1', 'base'));
+    return { fs, ctx: await makeCtx(fs) };
+  }
+
+  it('keep a version the editor has not seen as a conflict copy', async () => {
+    const { fs, ctx } = await setup();
+    await fs.writeFile('n.md', note('id-1', 'pulled'));
+
+    const conflict = await writeNote(ctx, 'n.md', 'typed', 'base');
+    expect(conflict).toMatchObject({ noteId: 'id-1', notePath: 'n.md' });
+    expect(await fs.readFile(conflict!.conflictFilePath)).toBe(note('id-1', 'pulled'));
+    expect(await bodyOf(fs, 'n.md')).toBe('typed');
+
+    // The next save is based on the text just written.
+    expect(await writeNote(ctx, 'n.md', 'typed more', 'typed')).toBeNull();
+    expect(await names(fs)).toHaveLength(2);
+  });
+
+  it('overwrite silently when nothing would be lost', async () => {
+    const { fs, ctx } = await setup();
+    expect(await writeNote(ctx, 'n.md', 'one', 'base')).toBeNull();
+    await updateFrontmatter(ctx, 'n.md', { tags: ['t'] }); // body unchanged
+    expect(await writeNote(ctx, 'n.md', 'two', 'one')).toBeNull();
+    expect(await writeNote(ctx, 'n.md', 'two', 'outdated')).toBeNull(); // same text already there
+    expect(parseFrontmatter(await fs.readFile('n.md')).frontmatter.tags).toEqual(['t']);
+    expect(await names(fs)).toEqual(['n.md']);
+  });
+
+  it('restore a file that was deleted meanwhile', async () => {
+    const { fs, ctx } = await setup();
+    await fs.deleteFile('n.md');
+    expect(await writeNote(ctx, 'n.md', 'typed', 'base')).toBeNull();
+    expect(await bodyOf(fs, 'n.md')).toBe('typed');
+  });
+
+  it('are not overwritten or deleted by a sync pass that looked at the file earlier', async () => {
+    const { fs, ctx } = await setup();
+    const seen = await fs.readFile('n.md');
+    const save = writeNote(ctx, 'n.md', 'typed', 'base');
+    await expect(writeSyncedNote(ctx, 'n.md', 'remote', seen)).rejects.toThrow(NoteChangedError);
+    await expect(deleteSyncedFile(ctx, 'n.md', seen)).rejects.toThrow(NoteChangedError);
+    await expect(writeSyncedNote(ctx, 'n.md', 'remote', null)).rejects.toThrow(NoteChangedError);
+    await save;
+    expect(await bodyOf(fs, 'n.md')).toBe('typed');
+  });
+
+  it('are kept as a conflict copy when the server version replaces them', async () => {
+    const { fs, ctx } = await setup();
+    const save = writeNote(ctx, 'n.md', 'typed', 'base');
+    const { conflict } = await acceptServerVersion(ctx, 'n.md', note('id-1', 'remote'));
+    await save;
+    expect(await bodyOf(fs, 'n.md')).toBe('remote');
+    expect(await bodyOf(fs, conflict.conflictFilePath)).toBe('typed');
+  });
+});
+
+describe.each([
+  ['MemoryVaultFS', () => new MemoryVaultFS()],
+  ['NodeVaultFS', () => new NodeVaultFS(dir)],
+] as [string, () => VaultFS][])('files with the same frontmatter id on %s', (_name, makeFS) => {
+  const original = note('id-1', 'original');
+  const copy = note('id-1', 'copy');
+
+  it('are separate notes, and scanning rewrites neither', async () => {
+    const fs = makeFS();
+    await fs.writeFile('Note copy.md', copy);
+    await fs.writeFile('Note.md', original);
+    const { index } = await makeCtx(fs);
+    expect(index.getAllNotes().map((n) => n.path).sort()).toEqual(['Note copy.md', 'Note.md']);
+    expect(index.getNoteById('id-1')?.path).toBe('Note.md');
+    expect(await fs.readFile('Note copy.md')).toBe(copy);
+    expect(await fs.readFile('Note.md')).toBe(original);
+  });
+
+  it('stay separate when the copy appears later, is refreshed and is saved', async () => {
+    const fs = makeFS();
+    await fs.writeFile('Note.md', original);
+    const ctx = await makeCtx(fs);
+    await fs.writeFile('A.md', copy);
+    const { id } = await ctx.index.addOrRefresh(fs, 'A.md');
+    expect(id).not.toBe('id-1');
+    expect((await ctx.index.addOrRefresh(fs, 'A.md')).id).toBe(id);
+    expect((await ctx.index.addOrRefresh(fs, 'Note.md')).id).toBe('id-1');
+
+    await writeNote(ctx, 'A.md', 'edited copy', 'copy');
+    expect(parseFrontmatter(await fs.readFile('A.md')).frontmatter.id).toBe(id);
+    expect(ctx.index.getNoteByPath('A.md')?.id).toBe(id);
+    expect(await fs.readFile('Note.md')).toBe(original);
+  });
+
+  it('get their own id when the tags of the copy change, and keep it across a rename', async () => {
+    const fs = makeFS();
+    await fs.writeFile('Note.md', original);
+    await fs.writeFile('Note copy.md', copy);
+    const ctx = await makeCtx(fs);
+    const { id } = ctx.index.getNoteByPath('Note copy.md')!;
+    expect((await renameNote(ctx, 'Note copy.md', 'Other')).renamed.id).toBe(id);
+    expect((await updateFrontmatter(ctx, 'Other.md', { tags: ['t'] })).id).toBe(id);
+    expect(ctx.index.getNoteById('id-1')?.path).toBe('Note.md');
+  });
+
+  it('an external rename, even of the case only, is not taken for a copy', async () => {
+    const fs = makeFS();
+    await fs.writeFile('note.md', original);
+    const { index } = await makeCtx(fs);
+    await fs.renameFile('note.md', 'Note.md');
+    expect((await index.addOrRefresh(fs, 'Note.md')).id).toBe('id-1');
+  });
+});
+
+describe('case-only rename of a note with attachments', () => {
+  it('moves the folder too, so that the next rename still finds it', async () => {
+    const fs = new NodeVaultFS(dir);
+    await fs.writeFile('trip.md', note('id-1', '![](trip/1.png)\n'));
+    await fs.mkdir('trip');
+    await fs.writeBinaryFile('trip/1.png', 'AAAA');
+    const ctx = await makeCtx(fs);
+    expect((await renameNote(ctx, 'trip.md', 'Trip')).renamed.bodyText).toBe('![](Trip/1.png)\n');
+    const { renamed } = await renameNote(ctx, 'Trip.md', 'Journey');
+    expect(renamed.bodyText).toBe('![](Journey/1.png)\n');
+    expect(await fs.readBinaryFile('Journey/1.png')).toBe('AAAA');
   });
 });

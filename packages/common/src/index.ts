@@ -34,8 +34,12 @@ export {
   decodeLinkPath,
   resolveLinkTarget,
   rewriteLinkDestinations,
+  attachmentDir,
+  relativeTo,
+  relinkMovedFolder,
+  relinkAfterRename,
 } from './linkPath.js';
-export type { LinkTarget } from './linkPath.js';
+export type { LinkTarget, NoteRename } from './linkPath.js';
 
 export { sha1Hex } from './sha1.js';
 

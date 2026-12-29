@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { IPC, sha256Hex16 } from '@notes-app/common';
+import { NodeVaultFS } from '@notes-app/vault';
 
 let userData = '';
 const handlers = new Map<string, unknown>();
@@ -215,6 +216,43 @@ describe('desktop sync', () => {
     const copy = (await readdir(vaultDir)).find((n) => n.includes('.sync-conflict-'));
     expect(await readFile(join(vaultDir, copy!), 'utf8')).toBe('mine');
     expect([...server.files.keys()]).toEqual(['a.md']);
+  });
+
+  it('keeps a pulled version that a late save has not seen as a conflict copy', async () => {
+    await writeFile(join(vaultDir, 'a.md'), 'base');
+    await useServer(server.url);
+    await vault.openVault(vaultDir);
+    await forceSync();
+    server.files.set('a.md', 'pulled');
+    await forceSync();
+
+    const conflict = await vault.writeFile('a.md', 'typed', 'base');
+    expect(await readFile(join(vaultDir, conflict!.conflictFilePath), 'utf8')).toBe('pulled');
+    expect(await readFile(join(vaultDir, 'a.md'), 'utf8')).toContain('typed');
+  });
+
+  it('does not report a note as deleted that a save has restored meanwhile', async () => {
+    await writeFile(join(vaultDir, 'a.md'), 'a');
+    await writeFile(join(vaultDir, 'b.md'), 'b');
+    await useServer(server.url);
+    await vault.openVault(vaultDir);
+    await forceSync();
+    server.files.delete('a.md');
+    // The editor saves right after the engine has deleted the file.
+    const removed = vi.spyOn(NodeVaultFS.prototype, 'deleteFile').mockImplementationOnce(
+      async function (this: InstanceType<typeof NodeVaultFS>, path: string) {
+        await rm(join(vaultDir, path));
+        void vault.writeFile(path, 'typed', 'a');
+      },
+    );
+    sent = [];
+    await forceSync();
+    removed.mockRestore();
+    await vi.waitFor(async () =>
+      expect(await readFile(join(vaultDir, 'a.md'), 'utf8')).toContain('typed'),
+    );
+    expect(sent.filter((e) => (e.payload as { event?: string }).event === 'unlink')).toEqual([]);
+    expect(vault.getIndex()?.getNoteByPath('a.md')).toBeDefined();
   });
 
   it('survives closing the window and uses the next one', async () => {

@@ -57,11 +57,11 @@ export function ConflictResolver() {
     if (!activeConflict) return;
     setSaving(true);
     try {
-      await resolveConflict(activeConflict, mergeText);
+      await resolveConflict(activeConflict, mergeText, currentContent);
     } finally {
       setSaving(false);
     }
-  }, [activeConflict, mergeText, resolveConflict]);
+  }, [activeConflict, mergeText, currentContent, resolveConflict]);
 
   if (!activeConflict) return null;
 

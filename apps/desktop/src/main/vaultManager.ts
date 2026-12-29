@@ -23,7 +23,7 @@ import {
   createConflictFromExternal as createConflictFromExternalOp,
   propagateRename,
 } from '@notes-app/vault';
-import type { VaultImage, VaultIndex, VaultWatcher, VaultOpsContext } from '@notes-app/vault';
+import type { RenameResult, VaultImage, VaultIndex, VaultWatcher, VaultOpsContext } from '@notes-app/vault';
 import { isConflictFile, primaryPathForConflict } from '@notes-app/sync';
 import archiver from 'archiver';
 import { startSync, stopSync } from './syncManager.js';
@@ -186,8 +186,12 @@ export async function readFile(relativePath: string): Promise<string> {
   return vaultFS.readFile(relativePath);
 }
 
-export async function writeFile(relativePath: string, body: string): Promise<void> {
-  await writeNote(getCtx(), relativePath, body);
+export async function writeFile(
+  relativePath: string,
+  body: string,
+  baseBody?: string,
+): Promise<ConflictRecord | null> {
+  return writeNote(getCtx(), relativePath, body, baseBody);
 }
 
 export async function createFile(title: string): Promise<NoteRecord> {
@@ -197,7 +201,7 @@ export async function createFile(title: string): Promise<NoteRecord> {
 export async function renameFile(
   relativePath: string,
   newTitle: string,
-): Promise<{ renamed: NoteRecord; propagated: NoteRecord[] }> {
+): Promise<RenameResult> {
   return renameNote(getCtx(), relativePath, newTitle);
 }
 
@@ -290,8 +294,9 @@ export async function resolveConflict(
   notePath: string,
   conflictFilePath: string,
   mergedContent: string,
+  base?: string,
 ): Promise<NoteRecord> {
-  return resolveConflictOp(getCtx(), notePath, conflictFilePath, mergedContent);
+  return resolveConflictOp(getCtx(), notePath, conflictFilePath, mergedContent, base);
 }
 
 export async function createConflictFromExternal(

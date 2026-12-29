@@ -4,7 +4,7 @@ import { IPC, sha256Hex16 } from '@notes-app/common';
 import type { SyncSettings, SyncStatus } from '@notes-app/common';
 import { SyncClient, SyncEngine } from '@notes-app/sync';
 import type { HeldDeletes, SyncFS } from '@notes-app/sync';
-import { atomicWrite, createConflictFromExternal as createConflictFromExternalOp } from '@notes-app/vault';
+import { acceptServerVersion, deleteSyncedFile, forgetDeletedNote, writeSyncedNote } from '@notes-app/vault';
 import type { VaultOpsContext } from '@notes-app/vault';
 import { FileEtagCache } from './etagCacheStore.js';
 import { getMainWindow, sendToRenderer } from './mainWindow.js';
@@ -44,11 +44,9 @@ export function startSync(deps: StartSyncDeps): void {
   // the chokidar echo that would otherwise look like an external change).
   const fs: SyncFS = {
     readFile: (p) => vaultFS.readFile(p),
-    writeFile: async (p, c) => {
-      ctx.onDidWrite?.(p, c);
-      await atomicWrite(vaultFS, p, c);
-    },
-    deleteFile: (p) => vaultFS.deleteFile(p),
+    // Both take turns with the editor's saves and fail if one of them came in between.
+    writeFile: (p, c, expected) => writeSyncedNote(ctx, p, c, expected),
+    deleteFile: (p, expected) => deleteSyncedFile(ctx, p, expected),
     listDirectory: (p) => vaultFS.listDirectory(p),
     exists: (p) => vaultFS.exists(p),
     readBinaryFile: (p) => vaultFS.readBinaryFile(p),
@@ -70,11 +68,8 @@ export function startSync(deps: StartSyncDeps): void {
     onConflict: async (path, serverContent) => {
       // Snapshot the current local version into a conflict copy (reuses M5),
       // then write the server version onto the primary path.
-      const record = await createConflictFromExternalOp(ctx, path, new Date().toISOString());
-      ctx.onDidWrite?.(path, serverContent);
-      await atomicWrite(vaultFS, path, serverContent);
-      const rec = await ctx.index.addOrRefresh(vaultFS, path);
-      sendToRenderer(IPC.VAULT_CONFLICT_DETECTED, record);
+      const { conflict, record: rec } = await acceptServerVersion(ctx, path, serverContent);
+      sendToRenderer(IPC.VAULT_CONFLICT_DETECTED, conflict);
       sendToRenderer(IPC.VAULT_FILE_CHANGED, {
         event: 'change',
         relativePath: path,
@@ -95,7 +90,7 @@ export function startSync(deps: StartSyncDeps): void {
       });
     },
     onLocalDelete: async (path) => {
-      ctx.index.removeByPath(path);
+      if (!(await forgetDeletedNote(ctx, path))) return;
       sendToRenderer(IPC.VAULT_FILE_CHANGED, { event: 'unlink', relativePath: path });
     },
     onHeldDeletes: (held) => void askAboutHeldDeletes(created, held),

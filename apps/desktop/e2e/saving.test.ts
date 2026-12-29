@@ -2,7 +2,7 @@
  * User story B8: no edit is lost, even when it is younger than the autosave delay.
  */
 import { test, expect } from '@playwright/test';
-import { readFile, rename, rm, writeFile } from 'fs/promises';
+import { copyFile, readFile, readdir, rename, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { launch, cleanup, sidebar } from './helpers.js';
 import type { TestCtx } from './helpers.js';
@@ -68,4 +68,32 @@ test('an open note stays open when its file is replaced or renamed externally', 
   await sidebar(ctx.page).getByText('Second').click();
   await expect(editor).toContainText('second body');
   expect(await read('Moved.md')).toContain('after-move');
+});
+
+test('an external edit just before the autosave survives as a conflict copy', async () => {
+  await ctx.page.keyboard.type(' typed-here');
+  // The autosave runs 1 s after typing, the watcher reports changes 300 ms late.
+  await ctx.page.waitForTimeout(850);
+  expect(await read('First.md')).toBe(VAULT['First.md']);
+  await writeFile(
+    join(ctx.vaultDir, 'First.md'),
+    VAULT['First.md'].replace('first body', 'external body')
+  );
+  await expect.poll(() => read('First.md')).toContain('typed-here');
+  await ctx.page.waitForTimeout(1_500); // let late watcher events arrive
+
+  const copies = (await readdir(ctx.vaultDir)).filter((n) => n.includes('.sync-conflict-'));
+  expect(copies).toHaveLength(1);
+  expect(await read(copies[0]!)).toContain('external body');
+  await expect(ctx.page.locator('.ProseMirror')).toContainText('first body typed-here');
+});
+
+test('a copy of the open note does not receive its edits', async () => {
+  const file = (name: string) => join(ctx.vaultDir, name);
+  await copyFile(file('First.md'), file('Copy of First.md'));
+  await expect(sidebar(ctx.page).getByText('Copy of First')).toBeVisible();
+  await expect(sidebar(ctx.page).getByText('First', { exact: true })).toBeVisible();
+  await ctx.page.keyboard.type(' only-original');
+  await expect.poll(() => read('First.md')).toContain('only-original');
+  expect(await read('Copy of First.md')).toBe(VAULT['First.md']);
 });

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { sha256Hex16, sha256Hex16Bytes, bytesToBase64, base64ToBytes } from '@notes-app/common';
 import { SyncEngine } from './SyncEngine.js';
 import { InMemoryEtagCache, etagCacheScope } from './EtagCache.js';
@@ -684,6 +684,22 @@ describe('SyncEngine safety', () => {
     expect(res.pulled).toEqual([]);
     expect(conflicts).toEqual([{ path: 'a.md', serverContent: 'server edit' }]);
     expect(await fs.readFile('a.md')).toBe('typed during download');
+  });
+
+  it('names the text it compared with, so that a save right before the write is not lost', async () => {
+    await seedSynced(server, fs, cache, 'a.md');
+    await seedSynced(server, fs, cache, 'b.md');
+    await seedSynced(server, fs, cache, 'c.md');
+    const [a, b] = [await fs.readFile('a.md'), await fs.readFile('b.md')];
+    server.files.set('a.md', 'server edit');
+    server.files.delete('b.md');
+    server.files.set('new.md', 'new');
+    const write = vi.spyOn(fs, 'writeFile');
+    const del = vi.spyOn(fs, 'deleteFile');
+    await makeEngine(server, fs, cache).engine.syncOnce();
+    expect(write).toHaveBeenCalledWith('a.md', 'server edit', a);
+    expect(write).toHaveBeenCalledWith('new.md', 'new', null);
+    expect(del).toHaveBeenCalledWith('b.md', b);
   });
 
   it('reports a conflict when a new server note appears locally while it downloads', async () => {

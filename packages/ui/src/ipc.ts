@@ -19,6 +19,13 @@ export interface ImportSummary {
   missingAttachments: string[];
 }
 
+/** Mirror of @notes-app/vault's RenameResult. */
+export interface RenameResult {
+  renamed: NoteRecord;
+  propagated: NoteRecord[];
+  attachmentsMoved: boolean;
+}
+
 export interface RecentVault {
   path: string;
   name: string;
@@ -56,17 +63,30 @@ export const ipc = {
     return window.electronAPI.invoke<string>(IPC.FILE_READ, relativePath);
   },
 
-  async writeFile(relativePath: string, content: string): Promise<void> {
+  /**
+   * Saves a note body. `base` is the body the edit started from; if the file has changed
+   * since, that version is kept as a conflict copy, which is returned.
+   */
+  async writeFile(
+    relativePath: string,
+    content: string,
+    base?: string
+  ): Promise<ConflictRecord | null> {
     await pendingConflictCopies.get(relativePath)?.catch(() => undefined);
-    return window.electronAPI.invoke<void>(IPC.FILE_WRITE, relativePath, content);
+    return window.electronAPI.invoke<ConflictRecord | null>(
+      IPC.FILE_WRITE,
+      relativePath,
+      content,
+      base
+    );
   },
 
   createFile(title: string): Promise<NoteRecord> {
     return window.electronAPI.invoke<NoteRecord>(IPC.FILE_CREATE, title);
   },
 
-  renameFile(relativePath: string, newTitle: string): Promise<{ renamed: NoteRecord; propagated: NoteRecord[] }> {
-    return window.electronAPI.invoke<{ renamed: NoteRecord; propagated: NoteRecord[] }>(IPC.FILE_RENAME, relativePath, newTitle);
+  renameFile(relativePath: string, newTitle: string): Promise<RenameResult> {
+    return window.electronAPI.invoke<RenameResult>(IPC.FILE_RENAME, relativePath, newTitle);
   },
 
   deleteFile(relativePath: string): Promise<void> {
@@ -125,8 +145,20 @@ export const ipc = {
     return window.electronAPI.on(IPC.VAULT_CONFLICT_REMOVED, handler as (...args: unknown[]) => void);
   },
 
-  resolveConflict(notePath: string, conflictFilePath: string, mergedContent: string): Promise<NoteRecord> {
-    return window.electronAPI.invoke<NoteRecord>(IPC.SYNC_RESOLVE_CONFLICT, notePath, conflictFilePath, mergedContent);
+  /** `base` is the file content the merge started from; a newer version is kept as a copy. */
+  resolveConflict(
+    notePath: string,
+    conflictFilePath: string,
+    mergedContent: string,
+    base?: string
+  ): Promise<NoteRecord> {
+    return window.electronAPI.invoke<NoteRecord>(
+      IPC.SYNC_RESOLVE_CONFLICT,
+      notePath,
+      conflictFilePath,
+      mergedContent,
+      base
+    );
   },
 
   async createConflictFromExternal(notePath: string, timestamp: string): Promise<ConflictRecord> {
