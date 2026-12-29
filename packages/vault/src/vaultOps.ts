@@ -145,7 +145,7 @@ export async function createNote(ctx: VaultOpsContext, title: string): Promise<N
     const fileName = `${sanitizeTitle(freeTitle)}.md`;
     const now = new Date().toISOString();
     const fm: Frontmatter = { id: generateId(), tags: [], created: now, modified: now };
-    const content = serializeFrontmatter(fm, `# ${freeTitle}\n\n`);
+    const content = serializeFrontmatter(fm, '');
     await writeAttributed(ctx, fileName, content);
     return index.addOrRefresh(vaultFS, fileName);
   });

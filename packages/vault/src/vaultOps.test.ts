@@ -60,7 +60,7 @@ describe('writeNote', () => {
 });
 
 describe('createNote', () => {
-  it('creates a .md file with frontmatter and a heading', async () => {
+  it('creates a .md file with frontmatter and a blank body', async () => {
     const fs = new MemoryVaultFS();
     const ctx = await makeCtx(fs);
     const record = await createNote(ctx, 'My Note');
@@ -69,7 +69,7 @@ describe('createNote', () => {
     const { frontmatter, body } = parseFrontmatter(content);
     expect(frontmatter.id).toBeDefined();
     expect(frontmatter.tags).toEqual([]);
-    expect(body).toContain('# My Note');
+    expect(body).toBe('');
     expect(record.title).toBe('My Note');
   });
 

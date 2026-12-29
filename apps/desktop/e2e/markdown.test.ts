@@ -131,6 +131,6 @@ test('Ctrl+click opens a linked file, a click on an unresolved wikilink creates 
     .toEqual([join(ctx.vaultDir, 'docs/a b.pdf')]);
 
   await editor.locator('.wikilink').click();
-  await expect(ctx.page.locator('.ProseMirror h1')).toHaveText('Brand New');
-  expect(await body('Brand New.md')).toContain('# Brand New');
+  await expect(ctx.page.locator('main h1.cursor-text')).toHaveText('Brand New');
+  expect(await body('Brand New.md')).toBe('');
 });

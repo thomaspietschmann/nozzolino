@@ -130,10 +130,12 @@ Blocks you do not edit are saved exactly as they were. Syntax without a visual f
 
 ## Wikilinks
 
-Type `[[` anywhere in the editor to open the **wikilink autocomplete**. Start typing a note title to filter results; press `Enter` or click a result to insert the link.
+Type `[[` anywhere in the editor to open the **wikilink autocomplete**. Start typing a note title to filter results; press `Enter` or `Tab`, or click a result, to insert the link.
 
-- **Resolved link** (note exists) — hover over it to see a preview peek; **click it to open the linked note**.
-- **Unresolved link** (note does not exist yet) — shown in amber. Click it to create the note immediately.
+Add `||` to name the relationship: `[[Acme||client of]]`. Types used anywhere in the vault are suggested, and any new text becomes a new type. `||` right behind an existing link adds a type to it. **Add relationship…** in the command palette and the **⇄** button above the editor ask for the note and the type and insert the link at the cursor.
+
+- **Resolved link** (note exists) — hover over it (long-press on a phone) to read the whole note in a preview, click anywhere else to close it; **click it to open the linked note**.
+- **Unresolved link** (note does not exist yet) — shown in red. Right after you typed it, a warning offers **Create note** (`Ctrl+Enter` / `⌘Enter`), which creates the note while you keep writing. Hovering or long-pressing the link offers the same. Click the link to create the note and open it.
 
 All wikilinks are stored as plain Markdown `[[Title]]` syntax, compatible with Obsidian, Logseq, and other tools.
 

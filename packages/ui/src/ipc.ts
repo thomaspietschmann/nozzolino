@@ -140,10 +140,6 @@ export const ipc = {
     return window.electronAPI.invoke<NoteRecord>(IPC.FILE_UPDATE_FRONTMATTER, relativePath, patch);
   },
 
-  getRelationshipTypes(): Promise<string[]> {
-    return window.electronAPI.invoke<string[]>(IPC.VAULT_GET_RELATIONSHIP_TYPES);
-  },
-
   getBacklinks(noteId: string): Promise<NoteRecord[]> {
     return window.electronAPI.invoke<NoteRecord[]>(IPC.VAULT_GET_BACKLINKS, noteId);
   },

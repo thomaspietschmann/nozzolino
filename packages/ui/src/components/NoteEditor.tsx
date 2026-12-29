@@ -4,6 +4,7 @@ import {
   TextSelection,
   createEditorState,
   refreshWikilinks,
+  showMarkdown,
   toMarkdown,
 } from '@notes-app/editor';
 import type { CreateEditorStateOptions, SaveImageFn } from '@notes-app/editor';
@@ -11,6 +12,7 @@ import { AUTOSAVE_DEBOUNCE_MS, base64ToBytes, resolveLinkTarget } from '@notes-a
 import { useStore } from '../store.js';
 import { ipc } from '../ipc.js';
 import { setActiveEditor } from '../activeEditor.js';
+import { createLinkedNote, getRelationshipTypes, matchTexts, suggestNotes } from '../links.js';
 
 interface NoteEditorProps {
   content: string;
@@ -37,9 +39,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     saveNote,
     setDirty,
     notes,
-    createNote,
     selectNote,
-    relationshipTypes,
     registerEditorFlush,
     registerEditorRewrite,
     pendingScrollTerm,
@@ -119,34 +119,22 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
 
   const linkForFile = useCallback((file: File) => ipc.linkForFile(notePath, file), [notePath]);
 
-  const getSuggestions = useCallback(
-    (query: string) => {
-      const lower = query.toLowerCase();
-      return notes
-        .filter((n) => n.title.toLowerCase().includes(lower))
-        .slice(0, 8)
-        .map((n) => ({ title: n.title, emoji: n.emoji }));
-    },
-    [notes]
-  );
+  const getSuggestions = useCallback((query: string) => suggestNotes(notes, query), [notes]);
 
   const isResolved = useCallback(
     (title: string) => notes.some((n) => n.title.toLowerCase() === title.toLowerCase()),
     [notes]
   );
 
+  const relationshipTypes = useMemo(() => getRelationshipTypes(notes), [notes]);
   const getTypeSuggestions = useCallback(
-    (query: string) => {
-      const lower = query.toLowerCase();
-      return relationshipTypes.filter((t) => t.toLowerCase().includes(lower));
-    },
+    (query: string) => matchTexts(relationshipTypes, query, (type) => type),
     [relationshipTypes]
   );
 
-  const onCreateNote = useCallback(
-    (title: string) => void createNote(title),
-    [createNote]
-  );
+  const onCreateNote = useCallback((title: string, options?: { background: boolean }) => {
+    void createLinkedNote(title, { open: !options?.background });
+  }, []);
 
   const onNavigate = useCallback(
     (title: string) => {
@@ -205,13 +193,13 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
       try {
         const before = toMarkdown(view.state.doc);
         const after = rewrite(before);
-        if (after !== before) replaceContent(view, after, editorOptions);
+        if (after !== before) showMarkdown(view, after);
       } catch (err) {
         reportSaveError(err);
       }
     });
     return () => registerEditorRewrite(null);
-  }, [registerEditorRewrite, editorOptions, reportSaveError]);
+  }, [registerEditorRewrite, reportSaveError]);
 
   // Create the view on mount, destroy it on unmount
   useEffect(() => {
@@ -276,8 +264,6 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
   // Update content if it changes from outside (e.g. watcher reload), signalled by
   // contentRevision. `content` alone also changes after the editor's own saves,
   // which must not reset the editor to the older saved text.
-  // V2 fix: rebuild with the full plugin set so autocomplete/image/validation
-  // are preserved, and try to keep the cursor position.
   useEffect(() => {
     if (appliedRevision.current === contentRevision) return;
     appliedRevision.current = contentRevision;
@@ -289,32 +275,18 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     } catch {
       // The current document cannot be serialized — replace it.
     }
-    replaceContent(view, content, editorOptions);
-  }, [content, contentRevision, cancelTimer, editorOptions]);
+    showMarkdown(view, content);
+  }, [content, contentRevision, cancelTimer]);
 
   return (
     <div
       ref={mountRef}
-      className="prose-editor relative flex-1 px-12 py-8 text-zinc-900 dark:text-zinc-100 overflow-y-auto"
+      className="prose-editor relative flex-1 px-4 md:px-8 py-3 text-zinc-900 dark:text-zinc-100 overflow-y-auto"
     />
   );
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-/** Shows `content` with the full plugin set, keeping the cursor position where possible. */
-function replaceContent(view: EditorView, content: string, options: EditorCallbacks): void {
-  const prevAnchor = view.state.selection.anchor;
-  const newState = createEditorState({ content, ...options });
-  // Remap selection — clamp to new doc size to avoid out-of-range errors
-  try {
-    const safeAnchor = Math.min(prevAnchor, newState.doc.content.size);
-    const sel = TextSelection.create(newState.doc, safeAnchor);
-    view.updateState(newState.apply(newState.tr.setSelection(sel)));
-  } catch {
-    view.updateState(newState);
-  }
-}
 
 /** Scroll the view to the first text occurrence of `term` using PM doc walk. */
 function scrollToTerm(view: EditorView, term: string): void {

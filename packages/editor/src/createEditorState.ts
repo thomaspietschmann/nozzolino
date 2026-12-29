@@ -16,8 +16,10 @@ import { buildLinkPlugin } from './plugins/links.js';
 import { buildTableControlsPlugin } from './plugins/tableControls.js';
 import { buildTableShapePlugin } from './plugins/tables.js';
 import { buildTaskPlugin } from './plugins/tasks.js';
-import type { GetSuggestions, GetTypeSuggestions } from './plugins/wikilink.js';
-import { buildWikilinkPlugin, buildWikilinkValidationPlugin } from './plugins/wikilink.js';
+import type { CreateNoteFn } from './plugins/wikilink.js';
+import { buildWikilinkValidationPlugin } from './plugins/wikilink.js';
+import type { GetSuggestions, GetTypeSuggestions } from './plugins/wikilinkAutocomplete.js';
+import { buildWikilinkPlugin } from './plugins/wikilinkAutocomplete.js';
 
 export interface CreateEditorStateOptions {
   content?: string;
@@ -28,7 +30,7 @@ export interface CreateEditorStateOptions {
   getSuggestions?: GetSuggestions;
   getTypeSuggestions?: GetTypeSuggestions;
   isResolved?: (title: string) => boolean;
-  onCreateNote?: (title: string) => void;
+  onCreateNote?: CreateNoteFn;
   onNavigate?: (title: string) => void;
 }
 
@@ -65,7 +67,7 @@ export function createEditorState(options: CreateEditorStateOptions = {}): Edito
 
   if (getSuggestions) {
     // In front of the keymaps, which would consume Enter and Tab otherwise.
-    plugins.unshift(buildWikilinkPlugin(getSuggestions, schema, onCreateNote, getTypeSuggestions));
+    plugins.unshift(buildWikilinkPlugin(getSuggestions, getTypeSuggestions, onCreateNote));
   }
 
   if (isResolved) {
@@ -81,4 +83,15 @@ export function createEditorState(options: CreateEditorStateOptions = {}): Edito
   }
 
   return EditorState.create({ doc, schema, plugins });
+}
+
+/** State for a view that only shows a note: rendered like in the editor, without any controls. */
+export function createReadOnlyState(
+  options: Pick<CreateEditorStateOptions, 'content' | 'resolveImageSrc' | 'isResolved'> = {},
+): EditorState {
+  const { content = '', resolveImageSrc, isResolved } = options;
+  const plugins = [buildSyntaxHighlightPlugin()];
+  if (resolveImageSrc) plugins.push(buildImageViewPlugin(resolveImageSrc));
+  const validation = isResolved ? [buildWikilinkValidationPlugin(isResolved)] : [];
+  return EditorState.create({ doc: fromMarkdown(content), schema, plugins: [...plugins, ...validation] });
 }

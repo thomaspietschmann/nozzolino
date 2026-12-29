@@ -1,55 +1,88 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { EditorView, createReadOnlyState } from '@notes-app/editor';
+import { base64ToBytes, parseFrontmatter } from '@notes-app/common';
 import { useStore } from '../store.js';
 import { ipc } from '../ipc.js';
+import { createLinkedNote, findNote } from '../links.js';
 
 /**
  * Listens for mouseover events (desktop) and long-press touch events (mobile)
- * on .wikilink elements and shows a read-only preview of the target note.
+ * on .wikilink elements and shows the target note, rendered and read-only. For a
+ * missing note it offers to create it.
  */
-// Estimated max height of the preview panel (px). Used to decide above/below.
-const PANEL_HEIGHT = 240;
+/** Size of the panel in px where the window has room for it. */
+const PANEL_HEIGHT = 320;
+const PANEL_WIDTH = 512;
+/** Distance to the window edges and to the link. */
+const MARGIN = 8;
 // Long-press duration in ms — just under Android's native callout (~500ms).
 const LONG_PRESS_MS = 450;
 // Touch move slop in px — cancel long-press if finger moves more than this.
 const TOUCH_SLOP = 10;
+/** A click caused by lifting the finger after a long press arrives within this time. */
+const GHOST_CLICK_MS = 400;
+const PANEL = '[data-testid="wikilink-peek"]';
+
+interface Peek {
+  title: string;
+  /** Null if there is no such note. */
+  note: { path: string; body: string } | null;
+  x: number;
+  linkTop: number;
+  linkBottom: number;
+}
 
 export function WikilinkPeek() {
   const notes = useStore((s) => s.notes);
-  const [peek, setPeek] = useState<{
-    title: string;
-    content: string;
-    x: number;
-    linkTop: number;
-    linkBottom: number;
-  } | null>(null);
+  const activeNoteId = useStore((s) => s.activeNoteId);
+  const [peek, setPeek] = useState<Peek | null>(null);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressFired = useRef(false);
   const touchStartX = useRef(0);
   const touchStartY = useRef(0);
+  /** Incremented per request; a note that was read too late must not pop up. */
+  const request = useRef(0);
+
+  const cancelHide = () => {
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = null;
+  };
+  const hide = () => {
+    cancelHide();
+    request.current++;
+    setPeek(null);
+  };
+  const hideSoon = () => {
+    cancelHide();
+    hideTimer.current = setTimeout(hide, 500);
+  };
 
   // Shared show logic for both mouse hover and long-press touch.
-  const showPeekFor = (target: Element) => {
-    const title = target.getAttribute('data-title') ?? '';
-    const note = notes.find((n) => n.title.toLowerCase() === title.toLowerCase());
-    if (!note) return;
-
-    if (hideTimer.current) clearTimeout(hideTimer.current);
-
+  const showPeekFor = (link: Element) => {
+    if (link.closest(PANEL)) return;
+    cancelHide();
+    const current = ++request.current;
+    const title = link.getAttribute('data-title') ?? '';
+    const show = (note: Peek['note']) => {
+      if (current !== request.current || !link.isConnected) return;
+      const { left, top, bottom } = link.getBoundingClientRect();
+      setPeek({ title, note, x: left, linkTop: top, linkBottom: bottom });
+    };
+    const note = findNote(notes, title);
+    if (!note) {
+      show(null);
+      return;
+    }
     ipc
       .readFile(note.path)
-      .then((content) => {
-        const rect = target.getBoundingClientRect();
-        setPeek({
-          title,
-          content: excerpt(content),
-          x: rect.left,
-          linkTop: rect.top,
-          linkBottom: rect.bottom,
-        });
-      })
+      .then((content) => show({ path: note.path, body: parseFrontmatter(content).body }))
       .catch(() => null);
   };
+
+  // Another note was opened: the link is gone.
+  useEffect(() => hide, [activeNoteId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Desktop: mouseover / mouseout ────────────────────────────────────────
   useEffect(() => {
@@ -63,8 +96,8 @@ export function WikilinkPeek() {
       const wikilink = (e.target as HTMLElement).closest('.wikilink');
       if (!wikilink) return;
       const to = e.relatedTarget as HTMLElement | null;
-      if (to && wikilink.contains(to)) return;
-      hideTimer.current = setTimeout(() => setPeek(null), 500);
+      if (to && (wikilink.contains(to) || to.closest(PANEL))) return;
+      hideSoon();
     };
 
     document.addEventListener('mouseover', handleOver);
@@ -114,14 +147,13 @@ export function WikilinkPeek() {
       // navigation action doesn't trigger immediately after the peek.
       if (longPressFired.current) {
         longPressFired.current = false;
-        document.addEventListener(
-          'click',
-          (e) => {
-            e.stopPropagation();
-            e.preventDefault();
-          },
-          { capture: true, once: true },
-        );
+        const swallow = (e: Event) => {
+          e.stopPropagation();
+          e.preventDefault();
+        };
+        document.addEventListener('click', swallow, { capture: true, once: true });
+        // Without a click from this touch, the next real one must get through.
+        setTimeout(() => document.removeEventListener('click', swallow, true), GHOST_CLICK_MS);
       }
     };
 
@@ -145,61 +177,98 @@ export function WikilinkPeek() {
     };
   }, [notes]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // ── Touch-outside dismissal ───────────────────────────────────────────────
+  // ── Click-away dismissal, mouse and touch ─────────────────────────────────
   useEffect(() => {
-    if (!peek) return;
-    const handleTouchOutside = (e: TouchEvent) => {
-      const target = e.target as HTMLElement;
-      if (
-        !target.closest('[data-testid="wikilink-peek"]') &&
-        !target.closest('.wikilink')
-      ) {
-        setPeek(null);
-      }
+    const handlePointerDown = (e: Event) => {
+      if (!(e.target as Element).closest(PANEL)) hide();
     };
-    document.addEventListener('touchstart', handleTouchOutside, { passive: true });
-    return () => document.removeEventListener('touchstart', handleTouchOutside);
-  }, [peek]);
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    return () => document.removeEventListener('pointerdown', handlePointerDown, true);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Dismiss on Escape ─────────────────────────────────────────────────────
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPeek(null);
+      if (e.key === 'Escape') hide();
     };
     document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!peek) return null;
 
   // Flip above the wikilink when there's not enough space below.
-  const spaceBelow = window.innerHeight - peek.linkBottom - 8;
-  const above = spaceBelow < PANEL_HEIGHT && peek.linkTop > spaceBelow;
-  const top = above ? undefined : peek.linkBottom + 8;
-  const bottom = above ? window.innerHeight - peek.linkTop + 8 : undefined;
-  const left = Math.min(Math.max(8, peek.x), window.innerWidth - 520);
+  const spaceBelow = window.innerHeight - peek.linkBottom - 2 * MARGIN;
+  const spaceAbove = peek.linkTop - 2 * MARGIN;
+  const above = spaceBelow < PANEL_HEIGHT && spaceAbove > spaceBelow;
+  const width = Math.min(PANEL_WIDTH, window.innerWidth - 2 * MARGIN);
+  const style = {
+    width,
+    left: Math.max(MARGIN, Math.min(peek.x, window.innerWidth - width - MARGIN)),
+    top: above ? undefined : peek.linkBottom + MARGIN,
+    bottom: above ? window.innerHeight - peek.linkTop + MARGIN : undefined,
+    maxHeight: Math.min(PANEL_HEIGHT, above ? spaceAbove : spaceBelow),
+  };
 
-  return (
+  // Behind the app in the document, so that its editor stays the first one.
+  return createPortal(
     <div
       data-testid="wikilink-peek"
-      className="fixed z-50 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-2xl p-4 max-w-lg text-sm text-zinc-700 dark:text-zinc-300"
-      style={{ left, top, bottom }}
-      onMouseEnter={() => { if (hideTimer.current) clearTimeout(hideTimer.current); }}
-      onMouseLeave={() => { hideTimer.current = setTimeout(() => setPeek(null), 500); }}
+      className="wikilink-peek fixed z-50 overflow-y-auto overscroll-contain bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl shadow-2xl p-3 text-sm text-zinc-700 dark:text-zinc-300"
+      style={style}
+      onMouseEnter={cancelHide}
+      onMouseLeave={hideSoon}
+      // Links are for reading only here.
+      onClickCapture={(e) => {
+        if ((e.target as Element).closest('a')) e.preventDefault();
+      }}
     >
-      <p className="font-semibold text-zinc-900 dark:text-white mb-2">{peek.title}</p>
-      <p className="text-zinc-500 dark:text-zinc-400 leading-relaxed whitespace-pre-wrap">{peek.content}</p>
-    </div>
+      {peek.note ? (
+        <>
+          <p className="font-semibold text-zinc-900 dark:text-white mb-1">{peek.title}</p>
+          <RenderedNote key={peek.note.path} {...peek.note} />
+        </>
+      ) : (
+        <div className="flex items-center justify-between gap-3">
+          <span className="min-w-0 break-words">No note called “{peek.title}”</span>
+          <button
+            className="shrink-0 text-accent font-medium hover:underline"
+            onClick={() => {
+              hide();
+              void createLinkedNote(peek.title);
+            }}
+          >
+            Create note
+          </button>
+        </div>
+      )}
+    </div>,
+    document.body
   );
 }
 
-function excerpt(content: string): string {
-  // Strip frontmatter
-  let body = content;
-  if (content.startsWith('---\n')) {
-    const end = content.indexOf('\n---', 4);
-    if (end !== -1) body = content.slice(end + 4);
-  }
-  // First 300 chars of body
-  return body.trim().slice(0, 300) + (body.trim().length > 300 ? '…' : '');
+/** The body of a note as the editor shows it, but not editable. */
+function RenderedNote({ path, body }: { path: string; body: string }) {
+  const mountRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!mountRef.current) return;
+    const view = new EditorView(mountRef.current, {
+      editable: () => false,
+      state: createReadOnlyState({
+        content: body,
+        isResolved: (title) => findNote(useStore.getState().notes, title) !== undefined,
+        resolveImageSrc: async (src) => {
+          const image = await ipc.readImage(path, src);
+          if (!image) return null;
+          const bytes = base64ToBytes(image.base64) as BlobPart;
+          return URL.createObjectURL(new Blob([bytes], { type: image.mime }));
+        },
+      }),
+    });
+    return () => view.destroy();
+  }, [path, body]);
+
+  if (!body.trim()) return <p className="italic text-zinc-400 dark:text-zinc-500">Empty note</p>;
+  return <div ref={mountRef} />;
 }

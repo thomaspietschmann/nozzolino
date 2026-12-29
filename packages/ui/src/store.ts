@@ -18,8 +18,6 @@ export interface AppState {
   // Vault
   vaultRoot: string | null;
   notes: NoteRecord[];
-  /** Distinct relationship types used across the vault — for autocomplete. */
-  relationshipTypes: string[];
   activeNoteId: string | null;
   activeNoteContent: string | null;
   /**
@@ -81,7 +79,11 @@ export interface AppState {
   /** Drops unsaved changes of the active note and reloads it from disk. */
   discardPendingEdits: () => Promise<void>;
   exportVault: () => Promise<string | null>;
-  createNote: (title: string) => Promise<void>;
+  /**
+   * Creates a note and opens it, unless `open` is false. The record may have another title,
+   * e.g. if a file with that name exists. Null if unsaved text prevented it.
+   */
+  createNote: (title: string, options?: { open?: boolean }) => Promise<NoteRecord | null>;
   renameNote: (id: string, newTitle: string) => Promise<void>;
   deleteNote: (id: string) => Promise<void>;
   setDirty: (dirty: boolean) => void;
@@ -199,7 +201,6 @@ const savedAccent = (localStorage.getItem('accent') as AccentPresetKey | null) ?
 export const useStore = create<AppState>((set, get) => ({
   vaultRoot: null,
   notes: [],
-  relationshipTypes: [],
   activeNoteId: null,
   activeNoteContent: null,
   diskBody: null,
@@ -251,13 +252,11 @@ export const useStore = create<AppState>((set, get) => ({
       set({ vaultRoot: null });
       throw err;
     }
-    const relTypes = await ipc.getRelationshipTypes();
     // Clear stale index immediately — runSearch returns [] until the new one is ready.
     searchIdx = null;
     set({
       vaultRoot: path,
       notes: records,
-      relationshipTypes: relTypes,
       ...CLOSED_NOTE,
       searchQuery: '',
       selectedTags: [],
@@ -386,9 +385,14 @@ export const useStore = create<AppState>((set, get) => ({
     return ipc.exportZip();
   },
 
-  async createNote(title: string) {
+  async createNote(title: string, { open = true } = {}) {
+    if (!open) {
+      const created = await ipc.createFile(title);
+      get().upsertNoteRecord(created);
+      return created;
+    }
     const nav = ++navigation;
-    if (!(await get().flushPendingEdits())) return;
+    if (!(await get().flushPendingEdits())) return null;
     const record = await ipc.createFile(title);
     // Read body only — same contract as selectNote.
     const raw = await ipc.readFile(record.path);
@@ -396,9 +400,10 @@ export const useStore = create<AppState>((set, get) => ({
     // Use the shared dedup path so that a synchronous synthesizeChanged('add') event
     // emitted by the mobile bridge before this return doesn't produce a duplicate.
     get().upsertNoteRecord(record);
-    // Second flush: the wikilink menu inserts its link right after calling createNote.
-    if (nav !== navigation || !(await get().flushPendingEdits()) || nav !== navigation) return;
+    // Second flush: text typed while the note was being created.
+    if (nav !== navigation || !(await get().flushPendingEdits()) || nav !== navigation) return record;
     set((s) => ({ activeNoteId: record.id, ...openedContent(s, body) }));
+    return record;
   },
 
   async renameNote(id: string, newTitle: string) {
