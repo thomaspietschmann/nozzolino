@@ -1,5 +1,6 @@
 import type { ServerFileEntry, SyncTransport } from './syncTypes.js';
 
+/** A failed request. `status` is unset when no complete HTTP response was received. */
 export class SyncError extends Error {
   constructor(
     message: string,
@@ -30,6 +31,34 @@ export class SyncClient implements SyncTransport {
       fetchImpl ?? ((input, init) => fetch(input, init));
   }
 
+  /** Runs a request step, turning network failures into a SyncError without status. */
+  private async net<T>(step: Promise<T>): Promise<T> {
+    try {
+      return await step;
+    } catch (err) {
+      throw new SyncError(err instanceof Error ? err.message : String(err));
+    }
+  }
+
+  private request(url: string, init?: RequestInit): Promise<Response> {
+    return this.net(this.fetchImpl(url, init));
+  }
+
+  /** Reads a body as UTF-8, keeping a BOM so the text still hashes to its ETag. */
+  private async readText(res: Response): Promise<string> {
+    const bytes = await this.net(res.arrayBuffer());
+    return new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
+  }
+
+  /** The bare ETag; proxies may quote it or mark it weak. */
+  private etagOf(res: Response): string {
+    return (res.headers.get('ETag') ?? '').replace(/^W\//, '').replace(/^"(.*)"$/, '$1');
+  }
+
+  private preconditions(ifMatch?: string): Record<string, string> {
+    return ifMatch ? { 'If-Match': ifMatch } : { 'If-None-Match': '*' };
+  }
+
   private authHeaders(extra?: Record<string, string>): Record<string, string> {
     return { Authorization: `Bearer ${this.token}`, ...extra };
   }
@@ -43,27 +72,31 @@ export class SyncClient implements SyncTransport {
   }
 
   async health(): Promise<{ ok: boolean; version: string }> {
-    const res = await this.fetchImpl(`${this.base}/api/health`);
+    const res = await this.request(`${this.base}/api/health`);
     if (!res.ok) throw new SyncError(`health failed: ${res.status}`, res.status);
     return (await res.json()) as { ok: boolean; version: string };
   }
 
   async listFiles(): Promise<ServerFileEntry[]> {
-    const res = await this.fetchImpl(`${this.base}/api/files`, {
+    const res = await this.request(`${this.base}/api/files`, {
       headers: this.authHeaders(),
     });
     if (!res.ok) throw new SyncError(`listFiles failed: ${res.status}`, res.status);
-    return (await res.json()) as ServerFileEntry[];
+    const list: unknown = await this.net(res.json());
+    // Anything but a well-formed list must not be mistaken for missing files.
+    const valid =
+      Array.isArray(list) &&
+      list.every((e) => typeof e?.path === 'string' && typeof e?.etag === 'string');
+    if (!valid) throw new SyncError('listFiles returned an unexpected response', res.status);
+    return list as ServerFileEntry[];
   }
 
   async getFile(path: string): Promise<{ content: string; etag: string }> {
-    const res = await this.fetchImpl(`${this.base}/api/files/${this.encodePath(path)}`, {
+    const res = await this.request(`${this.base}/api/files/${this.encodePath(path)}`, {
       headers: this.authHeaders(),
     });
     if (!res.ok) throw new SyncError(`getFile ${path} failed: ${res.status}`, res.status);
-    const content = await res.text();
-    const etag = res.headers.get('ETag') ?? '';
-    return { content, etag };
+    return { content: await this.readText(res), etag: this.etagOf(res) };
   }
 
   async putFile(
@@ -74,35 +107,34 @@ export class SyncClient implements SyncTransport {
     | { ok: true; etag: string }
     | { ok: false; conflict: true; serverContent: string; etag: string }
   > {
-    const headers = this.authHeaders({ 'Content-Type': 'application/octet-stream' });
-    if (ifMatch) headers['If-Match'] = ifMatch;
-    const res = await this.fetchImpl(`${this.base}/api/files/${this.encodePath(path)}`, {
+    const headers = this.authHeaders({
+      'Content-Type': 'application/octet-stream',
+      ...this.preconditions(ifMatch),
+    });
+    const res = await this.request(`${this.base}/api/files/${this.encodePath(path)}`, {
       method: 'PUT',
       headers,
       body: content,
     });
     if (res.status === 409) {
-      const serverContent = await res.text();
       return {
         ok: false,
         conflict: true,
-        serverContent,
-        etag: res.headers.get('ETag') ?? '',
+        serverContent: await this.readText(res),
+        etag: this.etagOf(res),
       };
     }
     if (!res.ok) throw new SyncError(`putFile ${path} failed: ${res.status}`, res.status);
-    const body = (await res.json()) as { etag: string };
+    const body = (await this.net(res.json())) as { etag: string };
     return { ok: true, etag: body.etag };
   }
 
   async getBinary(path: string): Promise<{ bytes: Uint8Array; etag: string }> {
-    const res = await this.fetchImpl(`${this.base}/api/files/${this.encodePath(path)}`, {
+    const res = await this.request(`${this.base}/api/files/${this.encodePath(path)}`, {
       headers: this.authHeaders(),
     });
     if (!res.ok) throw new SyncError(`getBinary ${path} failed: ${res.status}`, res.status);
-    const bytes = new Uint8Array(await res.arrayBuffer());
-    const etag = res.headers.get('ETag') ?? '';
-    return { bytes, etag };
+    return { bytes: new Uint8Array(await this.net(res.arrayBuffer())), etag: this.etagOf(res) };
   }
 
   async putBinary(
@@ -110,29 +142,31 @@ export class SyncClient implements SyncTransport {
     bytes: Uint8Array,
     ifMatch?: string,
   ): Promise<{ ok: true; etag: string } | { ok: false; conflict: true; etag: string }> {
-    const headers = this.authHeaders({ 'Content-Type': 'application/octet-stream' });
-    if (ifMatch) headers['If-Match'] = ifMatch;
-    const res = await this.fetchImpl(`${this.base}/api/files/${this.encodePath(path)}`, {
+    const headers = this.authHeaders({
+      'Content-Type': 'application/octet-stream',
+      ...this.preconditions(ifMatch),
+    });
+    const res = await this.request(`${this.base}/api/files/${this.encodePath(path)}`, {
       method: 'PUT',
       headers,
-      body: bytes,
+      body: bytes as Uint8Array<ArrayBuffer>,
     });
     if (res.status === 409) {
-      return { ok: false, conflict: true, etag: res.headers.get('ETag') ?? '' };
+      return { ok: false, conflict: true, etag: this.etagOf(res) };
     }
     if (!res.ok) throw new SyncError(`putBinary ${path} failed: ${res.status}`, res.status);
-    const body = (await res.json()) as { etag: string };
+    const body = (await this.net(res.json())) as { etag: string };
     return { ok: true, etag: body.etag };
   }
 
   async deleteFile(path: string, ifMatch?: string): Promise<void> {
     const headers = this.authHeaders();
     if (ifMatch) headers['If-Match'] = ifMatch;
-    const res = await this.fetchImpl(`${this.base}/api/files/${this.encodePath(path)}`, {
+    const res = await this.request(`${this.base}/api/files/${this.encodePath(path)}`, {
       method: 'DELETE',
       headers,
     });
-    // 404 is acceptable for an idempotent delete.
+    // 404 is acceptable for an idempotent delete. A 409 (edited since) is thrown.
     if (!res.ok && res.status !== 404) {
       throw new SyncError(`deleteFile ${path} failed: ${res.status}`, res.status);
     }
