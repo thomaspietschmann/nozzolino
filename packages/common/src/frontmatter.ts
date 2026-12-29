@@ -15,7 +15,8 @@ import type { Frontmatter } from './types.js';
  * - `created` / `modified` are always kept as ISO 8601 strings, never Date objects.
  *   (We use CORE_SCHEMA to disable js-yaml's automatic timestamp coercion.)
  * - Unknown frontmatter fields are preserved (externally edited files may add fields).
- * - If frontmatter is absent or malformed, returns empty/default values.
+ * - If frontmatter is absent or malformed (invalid YAML, or not a mapping — e.g. a
+ *   note starting with a horizontal rule), the whole content is returned as body.
  */
 export function parseFrontmatter(content: string): { frontmatter: Frontmatter; body: string } {
   if (!content.startsWith('---\n') && !content.startsWith('---\r\n')) {
@@ -25,23 +26,21 @@ export function parseFrontmatter(content: string): { frontmatter: Frontmatter; b
   // Opening delimiter is '---' on the first line. Find where that line ends.
   const startLen = content.indexOf('\n') + 1;
 
-  // Find the closing '---' delimiter (must begin at the start of a line, i.e. after '\n').
-  const closeIndex = content.indexOf('\n---', startLen);
-  if (closeIndex === -1) {
+  // Find the closing delimiter: a line that is exactly '---' (trailing blanks allowed).
+  const closing = /\n---[ \t]*(?:\r?\n|$)/g;
+  closing.lastIndex = startLen;
+  const match = closing.exec(content);
+  if (!match) {
     return { frontmatter: { tags: [] }, body: content };
   }
 
-  const yamlStr = content.slice(startLen, closeIndex);
+  const yamlStr = content.slice(startLen, match.index);
+  const body = content.slice(match.index + match[0].length);
 
-  // Advance past '\n---' and the line ending that follows it.
-  let bodyStart = closeIndex + 4; // '\n---' is 4 chars
-  if (content[bodyStart] === '\r') bodyStart++;
-  if (content[bodyStart] === '\n') bodyStart++;
-
-  const body = content.slice(bodyStart);
-
-  // CORE_SCHEMA prevents js-yaml from auto-converting ISO timestamps to Date objects.
-  const raw = (load(yamlStr, { schema: CORE_SCHEMA }) ?? {}) as Record<string, unknown>;
+  const raw = loadMapping(yamlStr);
+  if (!raw) {
+    return { frontmatter: { tags: [] }, body: content };
+  }
 
   const frontmatter: Frontmatter = {
     ...raw,
@@ -72,6 +71,21 @@ export function serializeFrontmatter(frontmatter: Frontmatter, body: string): st
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+/**
+ * Loads YAML that must be a mapping. A blank block is an empty mapping; anything else is
+ * null — also a block of comments only, which is a Markdown heading between two rules.
+ */
+function loadMapping(yamlStr: string): Record<string, unknown> | null {
+  if (yamlStr.trim() === '') return {};
+  try {
+    // CORE_SCHEMA prevents js-yaml from auto-converting ISO timestamps to Date objects.
+    const raw: unknown = load(yamlStr, { schema: CORE_SCHEMA });
+    return typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Normalises a raw frontmatter `tags` value to a string array.

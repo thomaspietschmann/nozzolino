@@ -43,6 +43,7 @@ vi.mock('electron', () => ({
       if (channels.has(channel)) throw new Error(`second handler for '${channel}'`);
       channels.add(channel);
     },
+    removeHandler: (channel: string) => void channels.delete(channel),
   },
 }));
 

@@ -119,6 +119,15 @@ export const ipc = {
     }
   },
 
+  /** The app is about to quit or be suspended: save now, then report the result. */
+  onFlushRequest(handler: () => Promise<boolean>): () => void {
+    return window.electronAPI.on(IPC.APP_FLUSH_REQUEST, () => {
+      void handler()
+        .catch(() => false)
+        .then((saved) => window.electronAPI.invoke<void>(IPC.APP_FLUSH_DONE, saved));
+    });
+  },
+
   exportZip(): Promise<string | null> {
     return window.electronAPI.invoke<string | null>(IPC.EXPORT_ZIP);
   },

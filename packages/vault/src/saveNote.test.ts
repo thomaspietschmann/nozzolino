@@ -54,4 +54,12 @@ describe('mergeForSave', () => {
     const { frontmatter } = parseFrontmatter(out);
     expect(frontmatter.id).toBe(FIXED_ID);
   });
+
+  it('keeps all text of a note that starts with a horizontal rule', () => {
+    const raw = '---\n\nSome intro text\n\n---\n\nrest\n';
+    const { body: loaded } = parseFrontmatter(raw);
+    const out = mergeForSave(raw, loaded, { id: FIXED_ID });
+    expect(parseFrontmatter(out)).toMatchObject({ frontmatter: { id: FIXED_ID }, body: raw });
+    expect(out).not.toContain("'0'");
+  });
 });

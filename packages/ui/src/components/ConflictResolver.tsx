@@ -5,7 +5,7 @@ import { lineDiff } from '@notes-app/sync';
 import type { DiffSegment } from '@notes-app/sync';
 
 export function ConflictResolver() {
-  const { activeConflict, notes, resolveConflict, setActiveConflict } = useStore();
+  const { activeConflict, notes, resolveConflict, setActiveConflict, flushPendingEdits } = useStore();
 
   const [currentContent, setCurrentContent] = useState<string>('');
   const [conflictContent, setConflictContent] = useState<string>('');
@@ -16,11 +16,22 @@ export function ConflictResolver() {
   useEffect(() => {
     if (!activeConflict) return;
     setLoading(true);
-    Promise.all([
-      ipc.readFile(activeConflict.notePath),
-      ipc.readFile(activeConflict.conflictFilePath),
-    ])
-      .then(([current, conflict]) => {
+    // Save pending edits first so that they are part of the "current" version.
+    flushPendingEdits()
+      .then((saved) => {
+        // Resolving would drop the unsaved text; the save error banner explains why.
+        if (!saved) {
+          setActiveConflict(null);
+          return null;
+        }
+        return Promise.all([
+          ipc.readFile(activeConflict.notePath),
+          ipc.readFile(activeConflict.conflictFilePath),
+        ]);
+      })
+      .then((contents) => {
+        if (!contents) return;
+        const [current, conflict] = contents;
         setCurrentContent(current);
         setConflictContent(conflict);
         setMergeText(current);
@@ -31,7 +42,7 @@ export function ConflictResolver() {
         setMergeText('');
       })
       .finally(() => setLoading(false));
-  }, [activeConflict]);
+  }, [activeConflict, flushPendingEdits, setActiveConflict]);
 
   // Close on Escape
   useEffect(() => {

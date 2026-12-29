@@ -9,17 +9,29 @@ import type { VaultFS } from './VaultFS.js';
  * frontmatter, we generate one in memory but do NOT write it back to disk
  * here. The caller (VaultIndex) persists the UUID only on the first
  * explicit user save.
+ *
+ * @param getFallbackId - Supplies the id for a file without one (e.g. the id it
+ *   is already indexed under). Evaluated after the file was read.
  */
-export async function parseNote(vaultFS: VaultFS, relativePath: string): Promise<NoteRecord> {
+export async function parseNote(
+  vaultFS: VaultFS,
+  relativePath: string,
+  getFallbackId?: () => string | undefined,
+): Promise<NoteRecord> {
   const raw = await vaultFS.readFile(relativePath);
   const { mtime } = await vaultFS.stat(relativePath);
-  return parseNoteContent(raw, relativePath, mtime);
+  return parseNoteContent(raw, relativePath, mtime, getFallbackId?.());
 }
 
-export function parseNoteContent(content: string, relativePath: string, mtime: Date): NoteRecord {
+export function parseNoteContent(
+  content: string,
+  relativePath: string,
+  mtime: Date,
+  fallbackId?: string,
+): NoteRecord {
   const { frontmatter, body } = parseFrontmatter(content);
 
-  const id = frontmatter.id ?? generateId();
+  const id = frontmatter.id ?? fallbackId ?? generateId();
   const title = posixBasename(relativePath, '.md');
 
   return {

@@ -9,6 +9,7 @@ import { GraphView } from './GraphView.js';
 import { WikilinkPeek } from './WikilinkPeek.js';
 import { CommandPalette } from './CommandPalette.js';
 import { ConflictBanner } from './ConflictBanner.js';
+import { SaveErrorBanner } from './SaveErrorBanner.js';
 import { ConflictResolver } from './ConflictResolver.js';
 import { ConflictsPanel } from './ConflictsPanel.js';
 import { HelpOverlay } from './HelpOverlay.js';
@@ -26,6 +27,7 @@ export function AppShell() {
     showConflictsPanel,
     conflicts,
     notes,
+    editorSession,
     removeNoteRecord,
     addConflict,
     removeConflict,
@@ -144,6 +146,7 @@ export function AppShell() {
             ☰
           </button>
         </div>
+        <SaveErrorBanner />
         {activeNoteId && activeNoteContent !== null ? (
           <>
             <NoteHeader noteId={activeNoteId} />
@@ -153,7 +156,7 @@ export function AppShell() {
             ) : (
               <div className="flex flex-1 overflow-hidden">
                 <div className="flex-1 overflow-y-auto">
-                  <NoteEditor content={activeNoteContent} noteId={activeNoteId} />
+                  <NoteEditor key={editorSession} content={activeNoteContent} noteId={activeNoteId} />
                 </div>
                 {showFrontmatterPanel && <FrontmatterPanel noteId={activeNoteId} />}
                 {showConflictsPanel && <ConflictsPanel />}

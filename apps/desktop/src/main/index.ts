@@ -1,8 +1,9 @@
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { join } from 'path';
 import { registerIpcHandlers } from './ipc';
 import { setMainWindow } from './mainWindow';
 import { closeVault } from './vaultManager';
+import { installFlushOnClose } from './flushOnClose.js';
 
 // In E2E mode hide the window so it does not pop up on the user's screen.
 // Playwright can still interact with hidden windows via webContents.
@@ -35,6 +36,26 @@ function createWindow() {
   setMainWindow(win);
   // Without a window nobody can see sync problems; a new window reopens the vault.
   win.on('closed', () => void closeVault());
+  installFlushOnClose(win, {
+    app,
+    ipcMain,
+    confirmDiscard: async () => {
+      if (isE2E) {
+        // Nobody can answer a dialog of a hidden window.
+        console.error('[flush] pending changes could not be saved');
+        return true;
+      }
+      const { response } = await dialog.showMessageBox(win, {
+        type: 'warning',
+        message: 'Your latest changes could not be saved.',
+        detail: 'If you close the window now, they are lost.',
+        buttons: ['Keep editing', 'Close without saving'],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      return response === 1;
+    },
+  });
 
   // Open external links in default browser, not inside Electron
   win.webContents.setWindowOpenHandler(({ url }) => {

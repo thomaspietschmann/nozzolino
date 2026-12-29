@@ -83,7 +83,7 @@ export default defineWorkspace([
     },
     test: {
       name: 'desktop',
-      include: ['apps/desktop/src/main/**/*.test.ts'],
+      include: ['apps/desktop/src/**/*.test.ts'],
       environment: 'node',
     },
   },

@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { useStore } from '../store.js';
+import { useStore, errorMessage } from '../store.js';
 
 interface NoteHeaderProps {
   noteId: string;
@@ -10,6 +10,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
   const { renameNote, isDirty, graphOpen, toggleGraph } = useStore();
   const [editing, setEditing] = useState(false);
   const [title, setTitle] = useState(note?.title ?? '');
+  const [renameError, setRenameError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -17,17 +18,27 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
   }, [note?.title]);
 
   useEffect(() => {
+    setRenameError(null);
+  }, [noteId]);
+
+  useEffect(() => {
     if (editing) inputRef.current?.select();
   }, [editing]);
 
-  const commit = () => {
+  const commit = async () => {
     setEditing(false);
+    setRenameError(null);
     const trimmed = title.trim();
     if (!trimmed || trimmed === note?.title) {
       setTitle(note?.title ?? '');
       return;
     }
-    void renameNote(noteId, trimmed);
+    try {
+      await renameNote(noteId, trimmed);
+    } catch (err) {
+      setTitle(note?.title ?? '');
+      setRenameError(errorMessage(err));
+    }
   };
 
   if (!note) return null;
@@ -40,9 +51,9 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
           ref={inputRef}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          onBlur={commit}
+          onBlur={() => void commit()}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') commit();
+            if (e.key === 'Enter') void commit();
             if (e.key === 'Escape') {
               setTitle(note.title);
               setEditing(false);
@@ -58,12 +69,17 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
           {note.title}
         </h1>
       )}
+      {renameError && (
+        <span role="alert" data-testid="rename-error" className="text-xs text-rose-500 shrink-0">
+          {renameError}
+        </span>
+      )}
       {isDirty && (
         <span className="text-xs text-zinc-400 dark:text-zinc-500 shrink-0">unsaved</span>
       )}
       <button
         title={graphOpen ? 'Show editor (Ctrl+G)' : 'Show graph (Ctrl+G)'}
-        onClick={() => toggleGraph()}
+        onClick={() => void toggleGraph()}
         className={`p-1.5 rounded transition-colors text-sm leading-none shrink-0 ${
           graphOpen
             ? 'bg-accent/20 text-white border border-accent'

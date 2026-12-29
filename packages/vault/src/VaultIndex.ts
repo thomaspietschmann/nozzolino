@@ -15,7 +15,11 @@ export interface VaultIndex {
   getRelationshipTypes(): string[];
   updateNote(record: NoteRecord): void;
   removeByPath(relativePath: string): void;
-  addOrRefresh(vaultFS: VaultFS, relativePath: string): Promise<NoteRecord>;
+  /**
+   * Re-parses a file. A file without a frontmatter id keeps the id it is already
+   * indexed under; `fallbackId` is used when the path is not indexed yet.
+   */
+  addOrRefresh(vaultFS: VaultFS, relativePath: string, fallbackId?: string): Promise<NoteRecord>;
 }
 
 export async function buildVaultIndex(vaultFS: VaultFS): Promise<VaultIndex> {
@@ -93,17 +97,27 @@ export async function buildVaultIndex(vaultFS: VaultFS): Promise<VaultIndex> {
     removeByPath(relativePath: string): void {
       const record = byPath.get(relativePath);
       if (!record) return;
-      byId.delete(record.id);
-      byTitle.delete(record.title.toLowerCase());
+      // The same id/title may already be indexed under a new path (external rename).
+      const titleKey = record.title.toLowerCase();
+      if (byId.get(record.id) === record) byId.delete(record.id);
+      if (byTitle.get(titleKey) === record) byTitle.delete(titleKey);
       byPath.delete(relativePath);
     },
 
-    async addOrRefresh(vaultFS: VaultFS, relativePath: string): Promise<NoteRecord> {
+    async addOrRefresh(
+      vaultFS: VaultFS,
+      relativePath: string,
+      fallbackId?: string,
+    ): Promise<NoteRecord> {
       // Conflict copies must never enter the note index
       if (posixBasename(relativePath).includes(SYNCTHING_CONFLICT_INFIX)) {
         throw new Error(`Refusing to index conflict file: ${relativePath}`);
       }
-      const record = await parseNote(vaultFS, relativePath);
+      const record = await parseNote(
+        vaultFS,
+        relativePath,
+        () => byPath.get(relativePath)?.id ?? fallbackId,
+      );
       const existing = byPath.get(record.path);
       if (existing && existing.id !== record.id) {
         byId.delete(existing.id);
