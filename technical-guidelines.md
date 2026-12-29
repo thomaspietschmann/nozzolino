@@ -422,10 +422,11 @@ Tailwind's `darkMode: 'class'` strategy is used. A `data-theme` attribute on `<h
 
 ### Accent Color Presets
 
-Accent colors are **not** user-defined hex values. The app ships exactly six presets:
+Accent colors are **not** user-defined hex values. The app ships exactly seven presets, with Magenta as the default:
 
 | Name | Hue |
 |---|---|
+| Magenta | #d946ef |
 | Indigo | #6366f1 |
 | Teal | #14b8a6 |
 | Rose | #f43f5e |

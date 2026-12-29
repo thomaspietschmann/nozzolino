@@ -602,12 +602,12 @@ Acceptance criteria:
 - The user's explicit choice overrides system preference and is persisted in `localStorage`
 - Switching theme is instant (no page reload, no flash)
 
-### I2 — 6 accent colour presets
+### I2 — 7 accent colour presets
 **M1** | As the user, I want to choose my accent colour from a small set of presets so that
 I can personalise the app without the complexity of a hex colour picker.
 
 Acceptance criteria:
-- Settings → Appearance shows exactly 6 colour swatches: Indigo, Teal, Rose, Amber, Violet, Slate
+- Settings → Appearance shows exactly 7 colour swatches: Magenta (default), Indigo, Teal, Rose, Amber, Violet, Slate
 - Clicking a swatch immediately applies the accent colour to all interactive elements (links, focus rings, active sidebar item, graph focal node)
 - The selected preset is persisted in `localStorage`
 - There is no free hex colour input

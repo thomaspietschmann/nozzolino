@@ -63,7 +63,7 @@ operation works. This milestone makes the project real.
 - `packages/ui`: App shell (sidebar + editor pane), file tree (expand/collapse, context menu, keyboard nav), note header with editable title, frontmatter panel (tags, emoji, uuid, created/modified), auto-save (1s debounce) with dirty indicator
 - Vault open: folder picker dialog, recent vaults list, persisted in Electron `app.getPath('userData')`
 - Onboarding: empty vault → single "create your first note" hint; non-empty vault → confirmation before indexing
-- Theming: dark mode primary, 6 accent presets, localStorage persistence ([ADR-0001](adr/0001-tech-stack.md))
+- Theming: dark mode primary, 7 accent presets, localStorage persistence ([ADR-0001](adr/0001-tech-stack.md))
 - `electron-builder` config: AppImage + .deb targets, .md file association
 
 **Done when:** Can open a vault, create a note, write formatted text, paste images,
@@ -267,7 +267,7 @@ Every functional requirement from `requirements.md` mapped to its milestone.
 | Direct image paste | M1 |
 | Auto-save | M1 |
 | Dense information layout | M1 |
-| Dark mode primary, 6 accent presets (no hex picker) | M1 |
+| Dark mode primary, 7 accent presets (no hex picker) | M1 |
 | Onboarding — empty vault hint | M1 |
 | Onboarding — confirmation before indexing existing vault | M1 |
 | Sidebar hidden while writing, on-demand | M1 |
