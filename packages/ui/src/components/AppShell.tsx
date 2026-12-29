@@ -198,6 +198,8 @@ export function AppShell() {
               </div>
             )}
           </>
+        ) : graphOpen ? (
+          <GraphView />
         ) : (
           <EmptyState
             onNewNote={() => createNote('Untitled')}

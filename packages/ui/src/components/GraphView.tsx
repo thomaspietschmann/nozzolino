@@ -9,6 +9,9 @@ import type { GraphElement } from '@notes-app/graph';
 // Register fcose once at module load
 cytoscape.use(fcose);
 
+/** In the full-vault view edge labels appear from this zoom level on, to limit clutter. */
+const EDGE_LABEL_MIN_ZOOM = 1;
+
 interface TooltipState {
   x: number;
   y: number;
@@ -23,9 +26,28 @@ export function GraphView() {
   const cyRef = useRef<cytoscape.Core | null>(null);
 
   const [focalId, setFocalId] = useState<string | null>(activeNoteId);
+  // Notes whose neighbourhood is shown; grows by one hop per tapped node.
+  const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(
+    () => new Set(activeNoteId !== null ? [activeNoteId] : [])
+  );
+  // Tapped notes whose navigation is still in flight
+  const tappedRef = useRef(new Set<string>());
   const [showFull, setShowFull] = useState(false);
   const [selectedRelTypes, setSelectedRelTypes] = useState<string[]>([]);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+
+  // A note opened from elsewhere (sidebar, palette) restarts the expansion there.
+  const previousActiveRef = useRef(activeNoteId);
+  useEffect(() => {
+    if (activeNoteId === previousActiveRef.current) return;
+    previousActiveRef.current = activeNoteId;
+    if (activeNoteId === null || tappedRef.current.delete(activeNoteId)) return;
+    setFocalId(activeNoteId);
+    setExpandedIds(new Set([activeNoteId]));
+  }, [activeNoteId]);
+
+  // Without a note to centre on, only the full view makes sense
+  const fullView = showFull || focalId === null;
 
   // Derive the accent colour directly from the store preset
   const accentRgb = useMemo((): string => {
@@ -47,14 +69,14 @@ export function GraphView() {
   // Compute the elements to display after depth + rel-type filtering
   const displayElements = useMemo((): GraphElement[] => {
     let els = allElements;
-    if (!showFull && focalId !== null) {
-      els = neighbourhood(els, focalId, 1);
+    if (!fullView) {
+      els = neighbourhood(els, expandedIds, 1);
     }
     if (selectedRelTypes.length > 0) {
       els = filterByRelTypes(els, selectedRelTypes);
     }
     return els;
-  }, [allElements, focalId, showFull, selectedRelTypes]);
+  }, [allElements, expandedIds, fullView, selectedRelTypes]);
 
   // Mount / reinit Cytoscape whenever the displayed elements or focal style change.
   // The entire instance is destroyed and recreated so fcose can re-lay out cleanly.
@@ -112,8 +134,13 @@ export function GraphView() {
             'label': 'data(label)',
             'font-size': 10,
             'color': edgeLabelColor,
-            'text-opacity': 0,                // hidden by default; visible at high zoom
+            'text-rotation': 'autorotate',
+            'text-opacity': 0,
           },
+        },
+        {
+          selector: 'edge.show-label',
+          style: { 'text-opacity': 1 },
         },
       ],
       layout: { name: 'fcose', animate: false } as cytoscape.LayoutOptions,
@@ -124,10 +151,19 @@ export function GraphView() {
 
     cyRef.current = cy;
 
-    // Single tap: refocus the graph and navigate to the note
+    // The neighbour view has few edges, so labels stay on; the full view depends on zoom.
+    const updateEdgeLabels = () => {
+      cy.edges().toggleClass('show-label', !fullView || cy.zoom() >= EDGE_LABEL_MIN_ZOOM);
+    };
+    updateEdgeLabels();
+    cy.on('zoom', updateEdgeLabels);
+
+    // Single tap: add the node's neighbours and navigate to the note
     cy.on('tap', 'node', (evt) => {
       const id = evt.target.data('id') as string;
+      if (id !== previousActiveRef.current) tappedRef.current.add(id);
       setFocalId(id);
+      setExpandedIds((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
       void selectNote(id);
     });
 
@@ -150,7 +186,7 @@ export function GraphView() {
       cy.destroy();
       cyRef.current = null;
     };
-  }, [displayElements, focalId, accentRgb, theme, selectNote]);
+  }, [displayElements, focalId, fullView, accentRgb, theme, selectNote]);
 
   const toggleRelType = useCallback((type: string) => {
     setSelectedRelTypes((prev) =>
@@ -180,12 +216,12 @@ export function GraphView() {
         <button
           onClick={() => setShowFull((v) => !v)}
           className={`px-2 py-1 text-xs rounded border transition-colors ${
-            showFull
+            fullView
               ? 'border-accent bg-accent/20 text-white'
               : 'border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'
           }`}
         >
-          {showFull ? 'Full graph' : 'Neighbours'}
+          {fullView ? 'Full graph' : 'Neighbours'}
         </button>
 
         {/* Rel-type filter chips */}

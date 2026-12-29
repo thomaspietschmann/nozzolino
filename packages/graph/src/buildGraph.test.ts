@@ -150,6 +150,12 @@ describe('neighbourhood()', () => {
     expect(ids).not.toContain('D');
   });
 
+  it('several focal ids yield the union of their neighbourhoods', () => {
+    const sub = neighbourhood(all, new Set(['A', 'B']), 1);
+    const ids = sub.filter((e) => e.group === 'nodes').map((e) => e.data.id);
+    expect(ids.sort()).toEqual(['A', 'B', 'C', 'E']);
+  });
+
   it('only includes edges between visible nodes', () => {
     const sub = neighbourhood(all, 'A', 1);
     const edgeTargets = sub.filter((e) => e.group === 'edges').map((e) => e.data.target);
