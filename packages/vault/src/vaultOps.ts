@@ -11,7 +11,7 @@ import {
   relinkMovedFolder,
   resolveLinkTarget,
 } from '@notes-app/common';
-import type { Frontmatter, NoteRecord, ConflictRecord } from '@notes-app/common';
+import type { ConflictResolution, Frontmatter, NoteRecord, ConflictRecord } from '@notes-app/common';
 import { isConflictFile, primaryPathForConflict, freeConflictPath } from '@notes-app/sync';
 import type { VaultFS } from './VaultFS.js';
 import type { VaultIndex } from './VaultIndex.js';
@@ -390,18 +390,20 @@ export async function resolveConflict(
   mergedContent: string,
   /** File content the merge was based on; a newer version is kept as another conflict copy. */
   base?: string,
-): Promise<NoteRecord> {
+): Promise<ConflictResolution> {
   const { vaultFS, index } = ctx;
-  const record = await noteLock(vaultFS, notePath, async () => {
+  const resolution = await noteLock(vaultFS, notePath, async () => {
     const current = base === undefined ? null : await readIfExists(vaultFS, notePath);
-    if (current !== null && current !== base && current !== mergedContent) {
-      await keepAsConflict(ctx, notePath, current);
-    }
+    const conflict =
+      current !== null && current !== base && current !== mergedContent
+        ? await keepAsConflict(ctx, notePath, current)
+        : null;
     await writeAttributed(ctx, notePath, mergedContent);
-    return index.addOrRefresh(vaultFS, notePath);
+    return { record: await index.addOrRefresh(vaultFS, notePath), conflict };
   });
-  await vaultFS.deleteFile(conflictFilePath);
-  return record;
+  // Another device may have resolved the conflict meanwhile; its copy is gone then.
+  if (await vaultFS.exists(conflictFilePath)) await vaultFS.deleteFile(conflictFilePath);
+  return resolution;
 }
 
 export async function createConflictFromExternal(

@@ -58,6 +58,23 @@ export interface NoteRecord {
 /** Four possible sync states shown by the status dot. */
 export type SyncStatus = 'synced' | 'syncing' | 'error' | 'offline';
 
+/** Deletions a sync pass wanted to make but held back because they look like data loss. */
+export interface HeldDeletes {
+  /** Files that would have been deleted from the local vault. */
+  local: string[];
+  /** Files that would have been deleted from the server. */
+  remote: string[];
+}
+
+/** What the sync engine tells the UI (server mode only). */
+export interface SyncReport {
+  status: SyncStatus;
+  /** Why the pass failed, in words for the user. */
+  detail?: string;
+  /** Waits for an answer through SYNC_RESOLVE_HELD_DELETES; sync is paused until then. */
+  heldDeletes?: HeldDeletes;
+}
+
 /** A detected conflict between two versions of the same note. */
 export interface ConflictRecord {
   /** ID of the note that has a conflict. */
@@ -68,6 +85,14 @@ export interface ConflictRecord {
   conflictFilePath: string;
   /** When the conflict was first detected. */
   detectedAt: Date;
+}
+
+/** Result of marking a conflict as resolved. */
+export interface ConflictResolution {
+  /** The note with the merged text. */
+  record: NoteRecord;
+  /** A version that arrived during the merge and was kept as another conflict, if any. */
+  conflict: ConflictRecord | null;
 }
 
 /** Persistent vault settings stored in app user data (not in the vault). */

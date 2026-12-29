@@ -1,4 +1,4 @@
-import type { SyncStatus } from '@notes-app/common';
+import type { SyncReport, SyncStatus } from '@notes-app/common';
 import { base64ToBytes, bytesToBase64, sha256Hex16Bytes } from '@notes-app/common';
 import { freeConflictPath, isConflictFile } from './conflicts.js';
 import { SyncError } from './SyncClient.js';
@@ -10,6 +10,9 @@ import type {
   SyncResult,
   SyncTransport,
 } from './syncTypes.js';
+
+/** An mtime younger than this may be shared by a later write in the same clock tick. */
+const MTIME_SETTLED_MS = 5_000;
 
 /** Up to this many deletions per pass are always considered intentional. */
 const MASS_DELETE_MIN = 3;
@@ -33,6 +36,25 @@ const isSafePath = (path: string): boolean =>
 
 /** Equal for names that macOS, Windows and Android storage treat as the same file. */
 const foldPath = (path: string): string => path.normalize('NFC').toLowerCase();
+
+/** Explains a failed request to the user. */
+function describeRequestError(err: unknown): string {
+  const reason = err instanceof Error ? err.message : String(err);
+  const status = err instanceof SyncError ? err.status : undefined;
+  if (status === undefined) return `The sync server cannot be reached (${reason}).`;
+  if (status === 401 || status === 403) return 'The sync server rejected the token.';
+  if (status < 400) return `${reason}. Is the server address correct?`;
+  return `The sync server reported an error (${status}).`;
+}
+
+/** Names a few of the files that failed, with their reasons. */
+function describeFailures(failed: SyncResult['failed']): string {
+  const lines = failed
+    .slice(0, 3)
+    .map(({ path, error }) => `${path}: ${error instanceof Error ? error.message : String(error)}`);
+  if (failed.length > lines.length) lines.push('…');
+  return `${failed.length} file(s) could not be synced.\n${lines.join('\n')}`;
+}
 
 /** Thrown inside a pass once {@link SyncEngine.stop} was called. */
 class StoppedError extends Error {}
@@ -107,6 +129,13 @@ export class SyncEngine {
   private approvedDeletes = new Set<string>();
   private pathsToRestore: string[] = [];
 
+  /** True while a local change is not covered by the last or the running pass. */
+  private unsynced = false;
+  private lastStatus: SyncStatus | null = null;
+  /** Modification times from the last listing, and etags known to belong to one. */
+  private mtimes = new Map<string, number>();
+  private readonly hashed = new Map<string, { mtime: number; etag: string }>();
+
   private readonly fs: SyncFS;
   private readonly client: SyncTransport;
 
@@ -128,6 +157,7 @@ export class SyncEngine {
    */
   private async listLocalFiles(): Promise<Set<string>> {
     const out = new Set<string>();
+    this.mtimes = new Map();
     const walk = async (dir: string): Promise<void> => {
       for (const ent of await this.fs.listDirectory(dir)) {
         const base = ent.path.split('/').pop() ?? ent.path;
@@ -136,6 +166,7 @@ export class SyncEngine {
           await walk(ent.path);
         } else if (this.shouldSync(ent.path)) {
           out.add(ent.path);
+          if (ent.mtime !== undefined) this.mtimes.set(ent.path, ent.mtime);
         }
       }
     };
@@ -153,6 +184,24 @@ export class SyncEngine {
       this.current = null;
     });
     return this.current;
+  }
+
+  /** The app changed a file of the vault (`path`: only this one). */
+  noteLocalChange(path?: string): void {
+    this.unsynced = true;
+    if (path === undefined) this.hashed.clear();
+    else this.hashed.delete(path);
+    // Not "synced" any more. An error stays visible until a pass has succeeded.
+    if (this.lastStatus === 'synced') this.report('syncing');
+  }
+
+  /**
+   * Syncs the changes noted so far. A running pass may have read older versions, so this
+   * waits for it and then runs another one, unless there is nothing left to do.
+   */
+  async syncChanges(run: () => Promise<unknown> = () => this.syncOnce()): Promise<void> {
+    await this.current;
+    if (this.unsynced && !this.stopped) await run();
   }
 
   /**
@@ -185,10 +234,11 @@ export class SyncEngine {
   }
 
   /** Status callbacks reach into the UI; a failure there must not affect syncing. */
-  private report(status: SyncStatus): void {
+  private report(status: SyncStatus, info: Omit<SyncReport, 'status'> = {}): void {
     if (this.stopped) return;
+    this.lastStatus = status;
     try {
-      this.deps.onStatus(status);
+      this.deps.onStatus(status, info);
     } catch {
       /* ignore */
     }
@@ -206,6 +256,7 @@ export class SyncEngine {
       status: 'synced',
     };
     const { cache } = this.deps;
+    this.unsynced = false;
     this.report('syncing');
 
     try {
@@ -218,10 +269,16 @@ export class SyncEngine {
         // Also after a failure, so the work done so far is remembered.
         await cache.persist();
       }
-    } catch {
+    } catch (err) {
       result.status = 'error';
+      result.detail = `Sync failed: ${err instanceof Error ? err.message : String(err)}`;
     }
-    this.report(result.status);
+    if (result.status === 'synced') {
+      // A file changed during the pass is not on the server yet; another pass follows.
+      this.report(this.unsynced ? 'syncing' : 'synced');
+    } else {
+      this.report(result.status, { detail: result.detail, heldDeletes: result.heldDeletes });
+    }
     return result;
   }
 
@@ -231,8 +288,8 @@ export class SyncEngine {
     try {
       serverList = await this.client.listFiles();
     } catch (err) {
-      // Distinguish auth/other errors (error) from connectivity (offline).
-      return err instanceof SyncError && err.status ? 'error' : 'offline';
+      result.detail = describeRequestError(err);
+      return err instanceof SyncError && err.status ? 'error' : this.unreachableStatus();
     }
     const local = await this.listLocalFiles();
     const server = new Map(
@@ -247,6 +304,9 @@ export class SyncEngine {
     const held = this.checkMassDelete(planned, server, local);
     if (held) {
       result.heldDeletes = held;
+      result.detail =
+        `Sync is paused: it would delete ${held.local.length + held.remote.length} file(s), ` +
+        'an unusually large part of your notes.';
       return 'error';
     }
 
@@ -269,10 +329,22 @@ export class SyncEngine {
         if (error instanceof StoppedError) return 'error';
         result.failed.push({ path, error });
         const abort = await this.abortStatus(error);
-        if (abort) return abort;
+        if (abort) {
+          result.detail = describeRequestError(error);
+          return abort;
+        }
       }
     }
-    return result.conflicted.length > 0 || result.failed.length > 0 ? 'error' : 'synced';
+    if (result.failed.length > 0) {
+      result.detail = describeFailures(result.failed);
+      return 'error';
+    }
+    return result.conflicted.length > 0 ? 'error' : 'synced';
+  }
+
+  /** Requirements: hollow red means "no network connection", solid red "server unreachable". */
+  private unreachableStatus(): SyncStatus {
+    return this.deps.isOnline?.() === false ? 'offline' : 'error';
   }
 
   /**
@@ -319,7 +391,7 @@ export class SyncEngine {
       await this.client.health();
       return null;
     } catch {
-      return 'offline';
+      return this.unreachableStatus();
     }
   }
 
@@ -415,7 +487,17 @@ export class SyncEngine {
 
     // ── Both exist ────────────────────────────────────────────────────
     if (s && hasLocal) {
+      const mtime = this.mtimes.get(path);
+      const hashed = this.hashed.get(path);
+      if (hashed && hashed.mtime === mtime && hashed.etag === s.etag) {
+        cache.set(path, s.etag);
+        return;
+      }
+      const readAt = Date.now();
       const local = await io.readLocal(path);
+      if (mtime !== undefined && readAt - mtime > MTIME_SETTLED_MS) {
+        this.hashed.set(path, { mtime, etag: local.etag });
+      }
       if (local.etag === s.etag) {
         cache.set(path, s.etag);
       } else if (known !== undefined && s.etag === known) {

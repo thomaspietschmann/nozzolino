@@ -235,11 +235,24 @@ describe.each([
     await fs.writeFile('c.sync-conflict-1.md', 'other');
     const read = await fs.readFile('n.md');
     await fs.writeFile('n.md', note('id-1', 'newer'));
-    await resolveConflict(ctx, 'n.md', 'c.sync-conflict-1.md', note('id-1', 'merged'), read);
+    const res = await resolveConflict(
+      ctx, 'n.md', 'c.sync-conflict-1.md', note('id-1', 'merged'), read,
+    );
     expect(await bodyOf(fs, 'n.md')).toBe('merged');
     const copies = (await names(fs)).filter((n) => n !== 'n.md');
     expect(copies).toHaveLength(1);
     expect(await bodyOf(fs, copies[0]!)).toBe('newer');
+    // Reported, so that the UI can tell the user about it.
+    expect(res.conflict).toMatchObject({ notePath: 'n.md', conflictFilePath: copies[0] });
+    expect(res.record.path).toBe('n.md');
+  });
+
+  it('of a merge are saved although the conflict copy has vanished', async () => {
+    const { fs, ctx } = await setup();
+    const read = await fs.readFile('n.md');
+    const res = await resolveConflict(ctx, 'n.md', 'gone.md', note('id-1', 'merged'), read);
+    expect(await bodyOf(fs, 'n.md')).toBe('merged');
+    expect(res.conflict).toBeNull();
   });
 
   it('are kept as a conflict copy when the server version replaces them', async () => {
