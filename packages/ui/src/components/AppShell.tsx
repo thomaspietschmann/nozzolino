@@ -41,6 +41,7 @@ export function AppShell() {
     sidebarOpen,
     setSidebarOpen,
     toggleSidebar,
+    createNote,
   } = useStore();
 
   // Edge-swipe: right-from-edge opens drawer, left swipe closes — mobile only.
@@ -102,6 +103,10 @@ export function AppShell() {
         e.preventDefault();
         toggleGraph();
       }
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key === 'n') {
+        e.preventDefault();
+        void createNote();
+      }
       // The physical key too: many layouts have the backslash behind AltGr.
       if ((e.ctrlKey || e.metaKey) && (e.key === '\\' || e.code === 'Backslash')) {
         e.preventDefault();
@@ -114,7 +119,7 @@ export function AppShell() {
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [toggleSearch, setSearchOpen, toggleGraph, setHelpOpen, toggleSidebar]);
+  }, [toggleSearch, setSearchOpen, toggleGraph, setHelpOpen, toggleSidebar, createNote]);
 
   // Derive the active note's conflict record (if any)
   const activeNote = notes.find((n) => n.id === activeNoteId);

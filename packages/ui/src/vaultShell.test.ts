@@ -288,6 +288,13 @@ describe('new note', () => {
     expect($('main h1')!.textContent).toBe('Untitled');
   });
 
+  it('Ctrl+N creates one', async () => {
+    await start();
+    await key(document, { key: 'n', ctrlKey: true });
+    expect(called('file:create')).toHaveLength(1);
+    expect(document.activeElement).toBe($('input[aria-label="Note title"]'));
+  });
+
   it('a note whose title is already given starts in the body', async () => {
     await start();
     await act(() => state().createNote('Given'));
