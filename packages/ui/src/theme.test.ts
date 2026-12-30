@@ -11,8 +11,11 @@ describe('light theme', () => {
       .flatMap((file) =>
         readFileSync(join(COMPONENTS, file), 'utf8')
           .split('\n')
-          .filter((line) => /(?<![\w:-])bg-accent\/[1-5]0/.test(line) && /(?<![\w:-])text-white/.test(line))
-          .map((line) => `${file}: ${line.trim()}`),
+          .filter(
+            (line) =>
+              /(?<![\w:-])bg-accent\/[1-5]0/.test(line) && /(?<![\w:-])text-white/.test(line)
+          )
+          .map((line) => `${file}: ${line.trim()}`)
       );
     expect(unreadable).toEqual([]);
   });
