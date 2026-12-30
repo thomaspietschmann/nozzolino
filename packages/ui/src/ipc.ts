@@ -158,6 +158,11 @@ export const ipc = {
     return window.electronAPI.invoke<string>(IPC.LINK_FOR_FILE, notePath, absolutePath);
   },
 
+  /** Lets the user choose a file to link; null if cancelled. */
+  pickFileLink(notePath: string): Promise<{ name: string; href: string } | null> {
+    return window.electronAPI.invoke(IPC.LINK_PICK_FILE, notePath);
+  },
+
   updateFrontmatter(
     relativePath: string,
     patch: Partial<{ tags: string[]; emoji: string | null }>

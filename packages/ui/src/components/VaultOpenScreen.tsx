@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { FolderOverview } from '@notes-app/common';
+import { useBack } from '../back.js';
 import { useStore, errorMessage } from '../store.js';
 import { ipc } from '../ipc.js';
 import type { RecentVault } from '../ipc.js';
@@ -18,6 +19,8 @@ export function VaultOpenScreen({ onClose }: { onClose?: () => void }) {
   useEffect(() => {
     ipc.getRecentVaults().then((list) => setRecent(list ?? [])).catch(() => setRecent([]));
   }, []);
+
+  useBack(onClose !== undefined && !loading, () => onClose?.());
 
   const run = async (task: () => Promise<void>) => {
     setLoading(true);

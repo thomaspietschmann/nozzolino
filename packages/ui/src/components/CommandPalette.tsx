@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { useBack } from '../back.js';
 import { useStore } from '../store.js';
 import { getAllTags } from '@notes-app/search';
 import { SEARCH_DEBOUNCE_MS } from '@notes-app/common';
-import { insertTableInActiveEditor } from '../activeEditor.js';
+import { insertTableInActiveEditor, linkPickedFile, pickImages } from '../activeEditor.js';
 import { openRelationshipDialog } from './AddRelationshipDialog.js';
 import { useVaultUi } from '../vaultUi.js';
 import { TagResultRow, tagEntriesFor } from './TagResults.js';
@@ -59,6 +60,7 @@ export function CommandPalette() {
   const close = useCallback(() => {
     setSearchOpen(false);
   }, [setSearchOpen]);
+  useBack(searchOpen, close);
 
   const allTags = getAllTags(notes);
 
@@ -108,6 +110,22 @@ export function CommandPalette() {
             run: () => {
               close();
               insertTableInActiveEditor();
+            },
+          },
+          {
+            label: 'Insert image…',
+            icon: '▣',
+            run: () => {
+              close();
+              void pickImages();
+            },
+          },
+          {
+            label: 'Link file…',
+            icon: '📎',
+            run: () => {
+              close();
+              void linkPickedFile();
             },
           },
         ]

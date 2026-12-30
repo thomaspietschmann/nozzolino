@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { ReactNode } from 'react';
+import { useBack } from '../back.js';
 
 /** Small modal dialog. Esc and a click next to it close it. */
 export function Dialog({ title, onClose, children }: {
@@ -7,6 +8,7 @@ export function Dialog({ title, onClose, children }: {
   onClose: () => void;
   children: ReactNode;
 }) {
+  useBack(true, onClose);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();

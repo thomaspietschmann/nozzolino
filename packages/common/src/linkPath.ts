@@ -32,6 +32,11 @@ export function decodeLinkPath(href: string): string {
   }
 }
 
+/** A file outside the vault that was linked on Android. Only that device can open it. */
+export function isAndroidFileLink(href: string): boolean {
+  return /^\s*content:\/\//i.test(href);
+}
+
 /** Resolves a link destination against the folder of the note that contains it. */
 export function resolveLinkTarget(notePath: string, href: string): LinkTarget {
   const trimmed = href.trim();

@@ -1,4 +1,5 @@
-import { Plugin } from 'prosemirror-state';
+import { Plugin, TextSelection } from 'prosemirror-state';
+import type { Command } from 'prosemirror-state';
 import type { EditorView } from 'prosemirror-view';
 import { schema } from '../schema.js';
 
@@ -47,6 +48,21 @@ export function buildLinkPlugin(options: { openLink?: OpenLinkFn; linkForFile?: 
       },
     },
   });
+}
+
+/** Links the selected text to `href`, or inserts `text` as a link. False inside code. */
+export function insertLink(text: string, href: string): Command {
+  return (state, dispatch) => {
+    const { selection, tr } = state;
+    const { from, to, empty, $from, $to } = selection;
+    const mark = schema.marks.link.create({ href });
+    const isText = selection instanceof TextSelection;
+    if (isText && !$from.parent.type.allowsMarkType(mark.type)) return false;
+    if (isText && !empty && $from.sameParent($to)) tr.addMark(from, to, mark);
+    else tr.insert(to, schema.text(text, [mark]));
+    dispatch?.(tr.scrollIntoView());
+    return true;
+  };
 }
 
 async function insertFileLinks(

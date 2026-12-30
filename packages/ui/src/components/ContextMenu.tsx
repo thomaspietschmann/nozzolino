@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import { useBack } from '../back.js';
 import { useStore } from '../store.js';
 import { useVaultUi } from '../vaultUi.js';
 
@@ -19,6 +20,7 @@ const MENU_WIDTH = 180;
 
 /** Menu at the pointer; also opened by a long press on touch screens. */
 export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose: () => void }) {
+  useBack(menu !== null, onClose);
   if (!menu) return null;
   const left = Math.max(0, Math.min(menu.x, window.innerWidth - MENU_WIDTH));
   const top = Math.max(0, Math.min(menu.y, window.innerHeight - menu.items.length * ITEM_HEIGHT - 8));

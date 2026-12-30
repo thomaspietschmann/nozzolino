@@ -25,7 +25,14 @@ export function usePullToSync(onSync: () => void): number | null {
   useEffect(() => {
     let start: { x: number; y: number } | null = null;
     let pulled = 0;
+    let selected = '';
 
+    /** Changes when the finger selects text. */
+    const selection = () => {
+      const current = window.getSelection();
+      if (!current || current.isCollapsed) return '';
+      return `${current.anchorOffset}-${current.focusOffset}-${current}`;
+    };
     const cancel = () => {
       start = null;
       pulled = 0;
@@ -38,6 +45,7 @@ export function usePullToSync(onSync: () => void): number | null {
       if (!touch || e.touches.length > 1 || !target) return;
       if (target.closest(EXCLUDED) || canScrollUp(target)) return;
       start = { x: touch.clientX, y: touch.clientY };
+      selected = selection();
     };
     const onMove = (e: TouchEvent) => {
       const touch = e.touches[0];
@@ -45,7 +53,7 @@ export function usePullToSync(onSync: () => void): number | null {
       const dx = touch.clientX - start.x;
       const dy = touch.clientY - start.y;
       // Another finger, scrolling, a swipe, or text that is being selected.
-      const selecting = window.getSelection()?.isCollapsed === false;
+      const selecting = selection() !== selected;
       if (e.touches.length > 1 || dy < -10 || Math.abs(dx) > Math.max(30, dy) || selecting) {
         cancel();
         return;

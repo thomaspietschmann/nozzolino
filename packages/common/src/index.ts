@@ -44,6 +44,7 @@ export {
   attachmentDir,
   relativeTo,
   relinkMovedFolder,
+  isAndroidFileLink,
   relinkMovedNote,
   relinkAfterRename,
 } from './linkPath.js';

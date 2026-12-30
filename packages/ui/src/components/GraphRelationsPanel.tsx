@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import type { ReactNode } from 'react';
 import { relationshipsOf } from '@notes-app/graph';
 import type { Relationship } from '@notes-app/graph';
 import type { NoteRecord } from '@notes-app/common';
@@ -10,10 +11,12 @@ interface GraphRelationsPanelProps {
   onFocus: (id: string) => void;
   onOpen: () => void;
   onClose: () => void;
+  /** The text of the note. */
+  children: ReactNode;
 }
 
-/** Outgoing relationships and incoming back-references of the clicked graph node. */
-export function GraphRelationsPanel({ notes, noteId, onFocus, onOpen, onClose }: GraphRelationsPanelProps) {
+/** The clicked graph node: its relationships in both directions and the note itself. */
+export function GraphRelationsPanel({ notes, noteId, onFocus, onOpen, onClose, children }: GraphRelationsPanelProps) {
   const { outgoing, incoming } = useMemo(() => relationshipsOf(notes, noteId), [notes, noteId]);
   const note = notes.find((n) => n.id === noteId);
   if (!note) return null;
@@ -41,7 +44,7 @@ export function GraphRelationsPanel({ notes, noteId, onFocus, onOpen, onClose }:
   return (
     <aside
       data-testid="graph-relations"
-      className="shrink-0 max-h-[40%] md:max-h-none md:w-64 overflow-y-auto border-t md:border-t-0 md:border-l border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-3 space-y-3"
+      className="shrink-0 h-1/2 md:h-auto md:w-96 overflow-y-auto border-t md:border-t-0 md:border-l border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 p-3 space-y-3"
     >
       <div className="flex items-start gap-2">
         <h3 className="flex-1 text-sm font-semibold break-words">
@@ -60,6 +63,9 @@ export function GraphRelationsPanel({ notes, noteId, onFocus, onOpen, onClose }:
       </div>
       {list('Links to', 'graph-outgoing', outgoing)}
       {list('Referenced by', 'graph-incoming', incoming)}
+      <div data-testid="graph-note" className="-mx-3 border-t border-zinc-200 dark:border-zinc-800">
+        {children}
+      </div>
     </aside>
   );
 }

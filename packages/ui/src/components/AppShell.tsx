@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useStore } from '../store.js';
+import { useBack } from '../back.js';
 import { useEdgeSwipe } from '../hooks/useEdgeSwipe.js';
 import { Sidebar } from './Sidebar.js';
 import { NoteHeader } from './NoteHeader.js';
@@ -35,6 +36,7 @@ export function AppShell() {
     toggleFrontmatterPanel,
     sidebarOpen,
     setSidebarOpen,
+    setGraphOpen,
     toggleSidebar,
     createNote,
   } = useStore();
@@ -45,6 +47,10 @@ export function AppShell() {
     onOpen: () => setSidebarOpen(true),
     onClose: () => setSidebarOpen(false),
   });
+
+  useBack(graphOpen, () => void setGraphOpen(false));
+  useBack(sidebarOpen, () => setSidebarOpen(false));
+  useBack(showFrontmatterPanel && !graphOpen && activeNoteId !== null, toggleFrontmatterPanel);
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -110,7 +116,8 @@ export function AppShell() {
         )}
         {activeNoteId && activeNoteContent !== null && (
           <>
-            <NoteHeader noteId={activeNoteId} />
+            {/* Per note, so that a new note starts with its own title selected. */}
+            <NoteHeader key={activeNoteId} noteId={activeNoteId} />
             {activeNoteConflict && <ConflictBanner conflict={activeNoteConflict} />}
           </>
         )}

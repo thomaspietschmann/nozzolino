@@ -4,8 +4,8 @@ import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { readdir, readFile as readFileNode, realpath } from 'node:fs/promises';
 import { dialog, shell } from 'electron';
-import type { MessageBoxOptions } from 'electron';
-import { IPC, encodeLinkPath, resolveLinkTarget } from '@notes-app/common';
+import type { MessageBoxOptions, OpenDialogOptions } from 'electron';
+import { IPC, encodeLinkPath, isAndroidFileLink, resolveLinkTarget } from '@notes-app/common';
 import type { ConflictResolution, FolderOverview, NoteRecord, ConflictRecord } from '@notes-app/common';
 import {
   buildVaultIndex,
@@ -290,6 +290,7 @@ const EXECUTABLE_EXTENSIONS = new Set([
 export async function openLink(notePath: string, href: string): Promise<void> {
   if (!currentVaultRoot) throw new Error('No vault open');
   const target = resolveLinkTarget(notePath, href);
+  if (isAndroidFileLink(href)) throw new Error('this file is on the phone where it was linked.');
   if (target.kind === 'blocked') return;
   if (target.kind === 'external') {
     await shell.openExternal(target.url);
@@ -323,6 +324,23 @@ export function linkForFile(notePath: string, absolutePath: string): string {
   // Another drive on Windows: there is no relative path.
   if (isAbsolute(path)) return pathToFileURL(absolutePath).href;
   return encodeLinkPath(sep === '\\' ? path.replaceAll(sep, '/') : path);
+}
+
+/** Lets the user choose a file; returns its name and link destination, or null if cancelled. */
+export async function pickFileLink(notePath: string): Promise<{ name: string; href: string } | null> {
+  if (!currentVaultRoot) throw new Error('No vault open');
+  const options: OpenDialogOptions = {
+    title: 'Link file',
+    buttonLabel: 'Link',
+    defaultPath: currentVaultRoot,
+    properties: ['openFile'],
+  };
+  const win = getMainWindow();
+  const { filePaths } = await (win
+    ? dialog.showOpenDialog(win, options)
+    : dialog.showOpenDialog(options));
+  const file = filePaths[0];
+  return file ? { name: basename(file), href: linkForFile(notePath, file) } : null;
 }
 
 /** The record of a note that may be newer than the watcher has reported. */

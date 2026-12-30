@@ -28,14 +28,6 @@ export function Sidebar() {
       + ' md:static md:z-auto md:w-60 md:max-w-none md:translate-x-0'
       + ' shrink-0 flex flex-col bg-zinc-50 dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 select-none'
     } aria-label="Sidebar" data-open={sidebarOpen ? 'true' : 'false'} onClick={(e) => e.stopPropagation()}>
-      {/* Mobile: close button in the header area */}
-      <button
-        className="absolute top-3 right-3 p-1 rounded text-zinc-400 dark:text-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200 md:hidden"
-        aria-label="Close sidebar"
-        onClick={() => setSidebarOpen(false)}
-      >
-        ✕
-      </button>
       {/* macOS: thin drag strip at the top — gives traffic lights a clean home */}
       {isMacOS && (
         <div
@@ -82,6 +74,14 @@ export function Sidebar() {
             className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none"
           >
             ⚙
+          </button>
+          {/* A phone shows the sidebar above the note. */}
+          <button
+            aria-label="Close sidebar"
+            onClick={() => setSidebarOpen(false)}
+            className="p-1.5 rounded text-sm leading-none text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white md:hidden"
+          >
+            ✕
           </button>
         </div>
       </div>

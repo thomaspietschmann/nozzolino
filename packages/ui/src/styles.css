@@ -9,7 +9,7 @@
 
 /* ─── ProseMirror editor ─────────────────────────────────────────────── */
 .ProseMirror {
-  @apply outline-none min-h-full;
+  @apply outline-none grow;
   position: relative;
   white-space: pre-wrap;
   white-space: break-spaces;
@@ -111,41 +111,38 @@
   @apply inline-block border border-dashed border-red-400 px-2 py-1 text-sm text-red-400;
 }
 
-/* ─── Cursor-reveal pseudo-element styles ─────────────────────────────── */
-.reveal-strong { font-weight: bold; }
-.reveal-strong::before,
-.reveal-strong::after {
-  content: "**";
+/* ─── Markdown syntax at the cursor (cursorReveal.ts) ─────────────────── */
+.ProseMirror-focused [data-reveal-open]::before,
+.ProseMirror-focused [data-reveal-close]::after,
+.ProseMirror-focused [data-reveal-heading]::before,
+.ProseMirror-focused [data-reveal-quote]::after {
   color: rgb(var(--accent) / 0.6);
-  font-weight: normal;
+  @apply font-mono font-normal not-italic;
   font-size: 0.85em;
+}
+.ProseMirror-focused [data-reveal-open]::before { content: attr(data-reveal-open); }
+.ProseMirror-focused [data-reveal-close]::after {
+  content: attr(data-reveal-close);
+  overflow-wrap: anywhere;
+}
+[data-reveal-heading],
+[data-reveal-quote] { position: relative; }
+/* Out of the flow: the text must not move under the pointer. */
+.ProseMirror-focused [data-reveal-heading]::before {
+  content: attr(data-reveal-heading);
+  @apply absolute left-0 leading-none;
+  bottom: 100%;
+  font-size: 10px;
+}
+.ProseMirror-focused [data-reveal-quote]::after {
+  content: attr(data-reveal-quote);
+  @apply absolute top-0;
+  left: -0.8rem;
+  font-size: 0.8rem;
 }
 
-.reveal-em { font-style: italic; }
-.reveal-em::before,
-.reveal-em::after {
-  content: "_";
-  color: rgb(var(--accent) / 0.6);
-  font-style: normal;
-  font-size: 0.85em;
-}
-
-.reveal-code { }
-.reveal-code::before,
-.reveal-code::after {
-  content: "`";
-  color: rgb(var(--accent) / 0.6);
-  font-size: 0.85em;
-}
-
-.reveal-strikethrough { text-decoration: line-through; }
-.reveal-strikethrough::before,
-.reveal-strikethrough::after {
-  content: "~~";
-  color: rgb(var(--accent) / 0.6);
-  text-decoration: none;
-  font-size: 0.85em;
-}
+/* ─── Search hit ─────────────────────────────────────────────────────── */
+.search-match { @apply rounded-sm; background: rgb(var(--accent) / 0.35); }
 
 /* ─── Wikilinks ──────────────────────────────────────────────────────── */
 .wikilink {
@@ -198,7 +195,6 @@
 .wikilink-missing button { @apply shrink-0 text-accent font-medium hover:underline; }
 
 /* ─── Quick-peek ─────────────────────────────────────────────────────── */
-.wikilink-peek .ProseMirror { @apply min-h-0; }
 .wikilink-peek input { @apply pointer-events-none; }
 
 /* ─── highlight.js token colours (dark theme) ───────────────────────── */

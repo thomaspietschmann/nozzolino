@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
+import { useBack } from '../back.js';
 import { useStore } from '../store.js';
 import { syncIndicator } from '../syncIndicator.js';
 import type { DotState } from '../syncIndicator.js';
@@ -22,6 +23,7 @@ export function SyncIndicator() {
   const { dot, title } = syncIndicator(store);
   const { showSyncPanel, setSyncPanelOpen } = store;
   const ref = useRef<HTMLDivElement>(null);
+  useBack(showSyncPanel, () => setSyncPanelOpen(false));
 
   useEffect(() => {
     if (!showSyncPanel) return;

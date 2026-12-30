@@ -12,6 +12,8 @@ import {
   pinchDepthStep,
 } from '@notes-app/graph';
 import type { GraphElement } from '@notes-app/graph';
+import { useBack } from '../back.js';
+import { NoteEditor } from './NoteEditor.js';
 import { GraphRelationsPanel } from './GraphRelationsPanel.js';
 
 // Register fcose once at module load
@@ -28,7 +30,8 @@ interface TooltipState {
 }
 
 export function GraphView() {
-  const { notes, activeNoteId, accent, theme, selectNote, setGraphOpen } = useStore();
+  const { notes, activeNoteId, activeNoteContent, editorSession, accent, theme } = useStore();
+  const { selectNote, setGraphOpen } = useStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<cytoscape.Core | null>(null);
@@ -50,7 +53,11 @@ export function GraphView() {
   // Zoom at which the current layout was first shown, the reference for pinching
   const overviewZoomRef = useRef(1);
   const pinchedRef = useRef(false);
+  /** The user has zoomed, panned or tapped, so the view must not jump any more. */
+  const touchedRef = useRef(false);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
+
+  useBack(panelId !== null, () => setPanelId(null));
 
   // A note opened from elsewhere (sidebar, palette) restarts the expansion there.
   const previousActiveRef = useRef(activeNoteId);
@@ -196,6 +203,16 @@ export function GraphView() {
 
     cyRef.current = cy;
     overviewZoomRef.current = cy.zoom();
+    touchedRef.current = false;
+    cy.on('tapstart scrollzoom', () => {
+      touchedRef.current = true;
+    });
+    // E.g. the keyboard of a phone was still closing when the graph was opened.
+    cy.on('resize', () => {
+      if (touchedRef.current) return;
+      cy.fit();
+      overviewZoomRef.current = cy.zoom();
+    });
     cy.on('pinchzoom', () => {
       pinchedRef.current = true;
     });
@@ -257,11 +274,13 @@ export function GraphView() {
 
   const zoomIn = useCallback(() => {
     const cy = cyRef.current;
+    touchedRef.current = true;
     if (cy) cy.zoom(cy.zoom() * 1.25);
   }, []);
 
   const zoomOut = useCallback(() => {
     const cy = cyRef.current;
+    touchedRef.current = true;
     if (cy) cy.zoom(cy.zoom() / 1.25);
   }, []);
 
@@ -412,7 +431,17 @@ export function GraphView() {
               void setGraphOpen(false);
             }}
             onClose={() => setPanelId(null)}
-          />
+          >
+            {panelId === activeNoteId && activeNoteContent !== null && (
+              // No focus: it would open the keyboard of a phone with every tapped node.
+              <NoteEditor
+                key={editorSession}
+                content={activeNoteContent}
+                noteId={activeNoteId}
+                autoFocus={false}
+              />
+            )}
+          </GraphRelationsPanel>
         )}
       </div>
     </div>

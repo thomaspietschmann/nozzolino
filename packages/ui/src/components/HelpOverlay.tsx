@@ -1,3 +1,4 @@
+import { useBack } from '../back.js';
 import { useStore } from '../store.js';
 import { SHORTCUT_GROUPS, MOD } from '../help/shortcuts.js';
 
@@ -13,9 +14,10 @@ import { SHORTCUT_GROUPS, MOD } from '../help/shortcuts.js';
 export function HelpOverlay() {
   const { helpOpen, setHelpOpen } = useStore();
 
-  if (!helpOpen) return null;
-
   const close = () => setHelpOpen(false);
+  useBack(helpOpen, close);
+
+  if (!helpOpen) return null;
 
   return (
     <>

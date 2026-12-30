@@ -8,6 +8,7 @@ import { fromMarkdown } from './serialization/fromMarkdown.js';
 import { buildInputRules } from './plugins/inputRules.js';
 import { buildKeymaps } from './plugins/keymaps.js';
 import { buildCursorRevealPlugin } from './plugins/cursorReveal.js';
+import { buildMatchHighlightPlugin } from './plugins/matchHighlight.js';
 import { buildSyntaxHighlightPlugin } from './plugins/syntaxHighlight.js';
 import type { ResolveImageSrcFn, SaveImageFn } from './plugins/images.js';
 import { buildImagePastePlugin, buildImageViewPlugin } from './plugins/images.js';
@@ -55,6 +56,7 @@ export function createEditorState(options: CreateEditorStateOptions = {}): Edito
     ...buildKeymaps(),
     history(),
     buildCursorRevealPlugin(),
+    buildMatchHighlightPlugin(),
     buildSyntaxHighlightPlugin(),
     tableEditing(),
     buildTableShapePlugin(),

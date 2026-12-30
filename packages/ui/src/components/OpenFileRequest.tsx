@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OpenFileRequest as Request } from '@notes-app/common';
 import { ipc } from '../ipc.js';
+import { useBack } from '../back.js';
 import { errorMessage, useStore } from '../store.js';
 
 type NoteRequest = Extract<Request, { kind: 'note' }>;
@@ -54,6 +55,11 @@ export function OpenFileRequest() {
     take();
     return unsubscribe;
   }, [run]);
+
+  useBack(question !== null || notice !== null, () => {
+    setQuestion(null);
+    setNotice(null);
+  });
 
   if (!question && !notice) return null;
 

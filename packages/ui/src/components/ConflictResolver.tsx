@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConflictRecord } from '@notes-app/common';
+import { useBack } from '../back.js';
 import { errorMessage, useStore } from '../store.js';
 import { ipc } from '../ipc.js';
 import { getMergeDraft, setMergeDraft } from '../mergeDrafts.js';
@@ -85,6 +86,8 @@ export function ConflictResolver({ conflict }: { conflict: ConflictRecord }) {
   useEffect(() => {
     if (loaded) textRef.current?.focus();
   }, [loaded]);
+
+  useBack(true, close);
 
   // Capture phase: decide before Escape closes the palette or panel that it was meant for.
   useEffect(() => {

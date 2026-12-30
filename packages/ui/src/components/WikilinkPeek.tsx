@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { EditorView, createReadOnlyState } from '@notes-app/editor';
 import { base64ToBytes, parseFrontmatter } from '@notes-app/common';
+import { useBack } from '../back.js';
 import { useStore } from '../store.js';
 import { ipc } from '../ipc.js';
 import { createLinkedNote, findNote } from '../links.js';
@@ -54,6 +55,7 @@ export function WikilinkPeek() {
     request.current++;
     setPeek(null);
   };
+  useBack(peek !== null, hide);
   const hideSoon = () => {
     cancelHide();
     hideTimer.current = setTimeout(hide, 500);

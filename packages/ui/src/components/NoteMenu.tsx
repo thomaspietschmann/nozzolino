@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useBack } from '../back.js';
 import { useStore } from '../store.js';
 import { confirmDeleteNote } from './ContextMenu.js';
 
@@ -7,6 +8,7 @@ export function NoteMenu({ buttonClass }: { buttonClass: string }) {
   const { activeNoteId, notes } = useStore();
   const [menuOpen, setMenuOpen] = useState(false);
   const note = notes.find((n) => n.id === activeNoteId);
+  useBack(menuOpen, () => setMenuOpen(false));
 
   const onDetails = async () => {
     setMenuOpen(false);

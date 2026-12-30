@@ -126,6 +126,10 @@ export function registerIpcHandlers() {
     await vault.openLink(notePath, href);
   });
 
+  ipcMain.handle(IPC.LINK_PICK_FILE, async (_event, notePath: string) => {
+    return vault.pickFileLink(notePath);
+  });
+
   ipcMain.handle(IPC.LINK_FOR_FILE, async (_event, notePath: string, absolutePath: string) => {
     return vault.linkForFile(notePath, absolutePath);
   });

@@ -5,11 +5,12 @@ import {
   createEditorState,
   refreshWikilinks,
   showMarkdown,
+  showMatch,
   toMarkdown,
 } from '@notes-app/editor';
 import type { CreateEditorStateOptions, SaveImageFn } from '@notes-app/editor';
 import { AUTOSAVE_DEBOUNCE_MS, base64ToBytes, resolveLinkTarget } from '@notes-app/common';
-import { useStore } from '../store.js';
+import { errorMessage, useStore } from '../store.js';
 import { ipc } from '../ipc.js';
 import { setActiveEditor } from '../activeEditor.js';
 import { createLinkedNote, getRelationshipTypes, matchTexts, suggestNotes } from '../links.js';
@@ -17,11 +18,13 @@ import { createLinkedNote, getRelationshipTypes, matchTexts, suggestNotes } from
 interface NoteEditorProps {
   content: string;
   noteId: string;
+  /** Puts the cursor into the text at once (default). */
+  autoFocus?: boolean;
 }
 
 type EditorCallbacks = Required<Omit<CreateEditorStateOptions, 'content'>>;
 
-export function NoteEditor({ content, noteId }: NoteEditorProps) {
+export function NoteEditor({ content, noteId, autoFocus = true }: NoteEditorProps) {
   const mountRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -46,6 +49,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     setPendingScrollTerm,
     contentRevision,
     reportSaveError,
+    setNotice,
   } = useStore();
   const appliedRevision = useRef(contentRevision);
 
@@ -111,10 +115,12 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     (href: string) => {
       const target = resolveLinkTarget(notePath, href);
       const note = target.kind === 'vault' ? notes.find((n) => n.path === target.path) : undefined;
-      if (note) void selectNote(note.id);
-      else ipc.openLink(notePath, href).catch(console.error);
+      if (note) return void selectNote(note.id);
+      ipc.openLink(notePath, href).catch((err: unknown) => {
+        setNotice({ text: `Could not open the link: ${errorMessage(err)}`, isError: true });
+      });
     },
-    [notes, notePath, selectNote]
+    [notes, notePath, selectNote, setNotice]
   );
 
   const linkForFile = useCallback((file: File) => ipc.linkForFile(notePath, file), [notePath]);
@@ -226,7 +232,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
     viewRef.current = view;
     setActiveEditor(view);
     // A new note starts in its title field.
-    if (useStore.getState().titleFocusNoteId !== noteIdRef.current) view.focus();
+    if (autoFocus && useStore.getState().titleFocusNoteId !== noteIdRef.current) view.focus();
 
     // Position cursor at the start of the body content (the block after the
     // title heading) so typing begins below the title rather than inside it.
@@ -245,7 +251,7 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
 
     // Scroll to first search match if we arrived here via the command palette
     if (pendingScrollTerm) {
-      scrollToTerm(view, pendingScrollTerm);
+      showMatch(view, pendingScrollTerm);
       setPendingScrollTerm(null);
     }
 
@@ -282,37 +288,8 @@ export function NoteEditor({ content, noteId }: NoteEditorProps) {
   return (
     <div
       ref={mountRef}
-      className="prose-editor relative flex-1 px-4 md:px-8 py-3 text-zinc-900 dark:text-zinc-100 overflow-y-auto"
+      // As high as the space for the note, so that a tap below a short text reaches it.
+      className="prose-editor relative flex flex-col min-h-full px-4 md:px-8 py-3 text-zinc-900 dark:text-zinc-100 overflow-y-auto"
     />
   );
-}
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-/** Scroll the view to the first text occurrence of `term` using PM doc walk. */
-function scrollToTerm(view: EditorView, term: string): void {
-  const termLower = term.toLowerCase();
-  let found: { from: number; to: number } | null = null;
-
-  view.state.doc.descendants((node, pos) => {
-    if (found) return false;
-    if (node.isText && node.text) {
-      const idx = node.text.toLowerCase().indexOf(termLower);
-      if (idx !== -1) {
-        found = { from: pos + idx, to: pos + idx + term.length };
-        return false;
-      }
-    }
-    return undefined;
-  });
-
-  if (!found) return;
-  const { from, to } = found;
-  try {
-    const sel = TextSelection.create(view.state.doc, from, to);
-    view.dispatch(view.state.tr.setSelection(sel).scrollIntoView());
-    view.focus();
-  } catch {
-    // Position out of range — skip scroll
-  }
 }

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useStore, errorMessage } from '../store.js';
 import { AddRelationshipButton } from './AddRelationshipDialog.js';
 import { focusActiveEditor, insertTableInActiveEditor } from '../activeEditor.js';
+import { AttachButton } from './AttachButton.js';
 import { EmojiPicker } from './EmojiPicker.js';
 
 interface NoteHeaderProps {
@@ -24,14 +25,10 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
   }, [note?.title]);
 
   useEffect(() => {
-    setRenameError(null);
-  }, [noteId]);
-
-  useEffect(() => {
     if (!editing) return;
     inputRef.current?.focus();
     inputRef.current?.select();
-  }, [editing, noteId]);
+  }, [editing]);
 
   /** Leaves the title, which commits it, and continues in the text. */
   const leaveTitle = () => {
@@ -106,6 +103,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
           ▦
         </button>
       )}
+      {!graphOpen && <AttachButton />}
       <button
         title={graphOpen ? 'Show editor (Ctrl+G)' : 'Show graph (Ctrl+G)'}
         onClick={() => void toggleGraph()}

@@ -4,6 +4,7 @@ import { create } from 'zustand';
 import { isLinkable } from '@notes-app/editor';
 import { getSelectedText, insertLinkInActiveEditor } from '../activeEditor.js';
 import { createLinkedNote, findNote, getRelationshipTypes, matchTexts, suggestNotes } from '../links.js';
+import { useBack } from '../back.js';
 import { useStore } from '../store.js';
 
 const useDialog = create<{ open: boolean }>(() => ({ open: false }));
@@ -58,6 +59,7 @@ function Dialog() {
   }, []);
 
   const close = () => useDialog.setState({ open: false });
+  useBack(true, close);
   const target = findNote(notes, title.trim());
   const name = target?.title ?? title.trim();
   const isMissing = name !== '' && !target;

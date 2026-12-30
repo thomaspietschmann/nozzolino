@@ -1,4 +1,4 @@
-import { Plugin } from 'prosemirror-state';
+import { Plugin, PluginKey } from 'prosemirror-state';
 import type { Node } from 'prosemirror-model';
 import type { EditorView, NodeView } from 'prosemirror-view';
 import { schema } from '../schema.js';
@@ -12,27 +12,37 @@ export type SaveImageFn = (blob: Blob, ext: string) => Promise<string>;
  */
 export type ResolveImageSrcFn = (src: string) => Promise<string | null>;
 
+const key = new PluginKey('images');
+
+/** Stores image files like pasted ones and inserts them at the cursor. Rejects if that fails. */
+export async function insertImages(view: EditorView, files: File[]): Promise<void> {
+  await (key.get(view.state)?.spec['insertFiles'] as InsertFiles | undefined)?.(view, files, null);
+}
+
+/** `pos` null: in place of the selection. */
+type InsertFiles = (view: EditorView, files: File[], pos: number | null) => Promise<void>;
+
 /**
  * Stores pasted and dropped image files through `saveImage` and inserts an
  * image node that refers to them.
  */
 export function buildImagePastePlugin(saveImage: SaveImageFn): Plugin {
-  const insert = (view: EditorView, files: File[], pos: number | null) => {
-    void (async () => {
-      for (const file of files) {
-        const ext = file.type.slice('image/'.length).split('+')[0] || 'png';
-        const src = await saveImage(file, ext);
-        if (view.isDestroyed) return;
-        const node = schema.nodes['image']!.create({ src });
-        const { tr } = view.state;
-        view.dispatch(
-          pos === null
-            ? tr.replaceSelectionWith(node)
-            : tr.insert(Math.min(pos, tr.doc.content.size), node),
-        );
-      }
-    })().catch(console.error);
+  const insertFiles: InsertFiles = async (view, files, pos) => {
+    for (const file of files) {
+      const ext = file.type.slice('image/'.length).split('+')[0] || 'png';
+      const src = await saveImage(file, ext);
+      if (view.isDestroyed) return;
+      const node = schema.nodes['image']!.create({ src });
+      const { tr } = view.state;
+      view.dispatch(
+        pos === null
+          ? tr.replaceSelectionWith(node)
+          : tr.insert(Math.min(pos, tr.doc.content.size), node),
+      );
+    }
   };
+  const insert: (...args: Parameters<InsertFiles>) => void = (...args) =>
+    void insertFiles(...args).catch(console.error);
   const imagesIn = (data: DataTransfer | null) =>
     [...(data?.items ?? [])]
       .filter((item) => item.kind !== 'string' && item.type.startsWith('image/'))
@@ -40,6 +50,8 @@ export function buildImagePastePlugin(saveImage: SaveImageFn): Plugin {
       .filter((file): file is File => file !== null);
 
   return new Plugin({
+    key,
+    insertFiles,
     props: {
       handlePaste(view: EditorView, event: ClipboardEvent): boolean {
         // Spreadsheets offer a picture of the copied cells next to the table itself.

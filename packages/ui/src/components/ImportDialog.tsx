@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useBack } from '../back.js';
 import { ipc, type ImportSummary } from '../ipc.js';
 
 type Phase = 'idle' | 'previewing' | 'preview' | 'importing' | 'done' | 'error';
@@ -41,6 +42,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const mobile = isMobilePlatform();
+
+  useBack(true, onClose);
 
   useEffect(() => {
     return ipc.onImportProgress((p) => setProgress(p));
