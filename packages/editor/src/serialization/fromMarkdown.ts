@@ -8,7 +8,7 @@ import { setBlockSource, setDocSource } from './sourceMap.js';
 import type { SourceLayout } from './sourceMap.js';
 
 const cellAttrs = (tok: Token) => ({
-  align: /text-align:\s*(\w+)/.exec(tok.attrGet('style') ?? '')?.[1] ?? null,
+  align: /text-align:\s*(\w+)/.exec(String(tok.attrGet('style') ?? ''))?.[1] ?? null,
 });
 
 const tokenSpecs: Record<string, ParseSpec> = {

@@ -420,7 +420,7 @@ describe('images and files', () => {
     files.get('A.md')!.body = '[x](../x.pdf)';
     await act(() => state().discardPendingEdits());
     $('.ProseMirror a')!.dispatchEvent(
-      new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }),
+      Object.assign(new MouseEvent('click', { bubbles: true, cancelable: true }), { pointerType: 'touch' }),
     );
     await settle();
     expect(state().notice?.text).toBe('Could not open the link: no access');

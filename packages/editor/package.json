@@ -15,22 +15,23 @@
   },
   "dependencies": {
     "@notes-app/common": "workspace:*",
-    "highlight.js": "^11.11.1",
-    "prosemirror-commands": "^1.6.5",
-    "prosemirror-dropcursor": "^1.8.2",
+    "highlight.js": "^11.13.0",
+    "markdown-it": "^15.2.2",
+    "prosemirror-commands": "^1.7.3",
+    "prosemirror-dropcursor": "^1.8.4",
     "prosemirror-gapcursor": "^1.4.1",
-    "prosemirror-history": "^1.4.1",
-    "prosemirror-inputrules": "^1.4.0",
-    "prosemirror-keymap": "^1.2.2",
-    "prosemirror-markdown": "^1.13.1",
-    "prosemirror-model": "^1.24.1",
-    "prosemirror-schema-basic": "^1.2.3",
-    "prosemirror-schema-list": "^1.4.1",
-    "prosemirror-state": "^1.4.3",
-    "prosemirror-tables": "^1.6.0",
-    "prosemirror-view": "^1.38.1"
+    "prosemirror-history": "^1.5.3",
+    "prosemirror-inputrules": "^1.7.0",
+    "prosemirror-keymap": "^1.2.3",
+    "prosemirror-markdown": "^1.14.3",
+    "prosemirror-model": "^1.26.0",
+    "prosemirror-schema-basic": "^1.2.5",
+    "prosemirror-schema-list": "^1.6.1",
+    "prosemirror-state": "^1.4.4",
+    "prosemirror-tables": "^1.8.5",
+    "prosemirror-view": "^1.45.0"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.20.8"
   }
 }

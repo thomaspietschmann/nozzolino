@@ -57,9 +57,11 @@ describe('NoteEditor', () => {
       useStore.getState().upsertNoteRecord(record('l', 'Late'));
     });
     const [pdf, note] = [...host.querySelectorAll('a')];
-    const click = () => new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true });
-    pdf!.dispatchEvent(click());
-    note!.dispatchEvent(click());
+    // Ctrl+click needs a layout; the tests of the editor package and the e2e tests cover it.
+    const tap = () =>
+      Object.assign(new MouseEvent('click', { bubbles: true, cancelable: true }), { pointerType: 'touch' });
+    pdf!.dispatchEvent(tap());
+    note!.dispatchEvent(tap());
     expect(invoke).toHaveBeenCalledWith('link:open', 'Renamed.md', 'x.pdf');
     expect(selectNote).toHaveBeenCalledWith('l');
   });

@@ -16,9 +16,9 @@
   "dependencies": {
     "@notes-app/common": "workspace:*",
     "@notes-app/vault": "workspace:*",
-    "jszip": "^3.10.1"
+    "jszip": "^3.10.2"
   },
   "devDependencies": {
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.20.8"
   }
 }

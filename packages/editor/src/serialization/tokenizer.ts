@@ -1,12 +1,12 @@
-import { defaultMarkdownParser } from 'prosemirror-markdown';
+import MarkdownIt from 'markdown-it';
+import type { Env, ParserBlock, StateBlock, Token } from 'markdown-it';
 import { WIKILINK_REGEX } from '@notes-app/common';
 
-type MarkdownIt = typeof defaultMarkdownParser.tokenizer;
-export type Token = ReturnType<MarkdownIt['parse']>[number];
-type BlockRule = Parameters<MarkdownIt['block']['ruler']['at']>[1];
-type StateBlock = Parameters<BlockRule>[0];
+export type { Token };
+type Tokenizer = InstanceType<typeof MarkdownIt>;
+type BlockRule = Parameters<ParserBlock['ruler']['at']>[1];
 /** markdown-it environment; carries the link reference definitions. */
-export type MarkdownEnv = Record<string, unknown>;
+export type MarkdownEnv = Env;
 
 // The pipes of [[Title||TYPE]] would split a table cell. They are swapped for
 // these noncharacters while markdown-it runs and restored in the tokens.
@@ -18,13 +18,8 @@ const FOOTNOTE_DEF = /^\[\^([^\]\s]+)\]:/;
 
 const md = createTokenizer();
 
-function createTokenizer(): MarkdownIt {
-  // A private instance: the tokenizer of defaultMarkdownParser is shared.
-  const MarkdownItClass = defaultMarkdownParser.tokenizer.constructor as new (
-    preset: string,
-    options: { html: boolean },
-  ) => MarkdownIt;
-  const instance = new MarkdownItClass('commonmark', { html: true });
+function createTokenizer(): Tokenizer {
+  const instance = new MarkdownIt('commonmark', { html: true });
   instance.enable(['table', 'strikethrough']);
 
   // Keep destinations exactly as written instead of percent-encoding them.
@@ -45,30 +40,29 @@ function lineAt(state: StateBlock, line: number): string {
   return state.src.slice(state.bMarks[line]! + state.tShift[line]!, state.eMarks[line]);
 }
 
-function blockRule(instance: MarkdownIt, name: string): BlockRule {
-  const { ruler } = instance.block;
-  const rules = (ruler as unknown as { __rules__: { name: string; fn: BlockRule }[] }).__rules__;
-  return rules.find((rule) => rule.name === name)!.fn;
+function blockRule(instance: Tokenizer, name: string): BlockRule {
+  return instance.block.ruler.__rules__.find((rule) => rule.name === name)!.fn;
 }
 
-/** Emits link reference definitions as raw blocks; markdown-it drops them. */
-function keepReferenceDefinitions(instance: MarkdownIt): void {
+/** Turns link reference definitions into raw blocks; markdown-it drops them. */
+function keepReferenceDefinitions(instance: Tokenizer): void {
   const { ruler } = instance.block;
   const original = blockRule(instance, 'reference');
 
   ruler.at('reference', (state, startLine, endLine, silent) => {
     if (!original(state, startLine, endLine, silent)) return false;
     if (!silent) {
-      const token = state.push('raw_block', '', 0);
+      const token = state.tokens[state.tokens.length - 1]!;
+      token.type = 'raw_block';
+      token.hidden = false;
       token.content = state.getLines(startLine, state.line, state.blkIndent, false);
-      token.map = [startLine, state.line];
     }
     return true;
   });
 }
 
 /** GFM drops the cells of rows that are longer than the header; keeps such tables as raw blocks. */
-function keepSurplusCells(instance: MarkdownIt): void {
+function keepSurplusCells(instance: Tokenizer): void {
   const original = blockRule(instance, 'table');
   instance.block.ruler.at(
     'table',
@@ -94,7 +88,7 @@ function keepSurplusCells(instance: MarkdownIt): void {
   );
 }
 
-function addFootnotes(instance: MarkdownIt): void {
+function addFootnotes(instance: Tokenizer): void {
   instance.block.ruler.before(
     'reference',
     'footnote_def',
@@ -123,7 +117,7 @@ function addFootnotes(instance: MarkdownIt): void {
       state.tShift[startLine] = pos - contentStart;
       state.blkIndent += 4;
       state.sCount[startLine] = state.blkIndent;
-      state.parentType = 'footnote' as typeof parentType;
+      state.parentType = 'footnote';
       state.md.block.tokenize(state, startLine, endLine);
       state.parentType = parentType;
       state.blkIndent -= 4;
@@ -148,7 +142,7 @@ function addFootnotes(instance: MarkdownIt): void {
   });
 }
 
-function addWikilinks(instance: MarkdownIt): void {
+function addWikilinks(instance: Tokenizer): void {
   instance.inline.ruler.before('link', 'wikilink', (state, silent) => {
     // `[[[a]]](b)` and `[[^1]](b)` are links around a wikilink or footnote.
     if (!/^\[\[(?![[^])/.test(state.src.slice(state.pos, state.pos + 3))) return false;
@@ -168,7 +162,7 @@ function addWikilinks(instance: MarkdownIt): void {
 }
 
 /** Moves a leading `[ ]` / `[x]` from the text of a list item to its open token. */
-function addTasks(instance: MarkdownIt): void {
+function addTasks(instance: Tokenizer): void {
   instance.core.ruler.after('block', 'task_items', (state) => {
     state.tokens.forEach((token, i) => {
       const inline = state.tokens[i + 2];
@@ -187,7 +181,7 @@ function restorePipes(tokens: Token[]): void {
     if (token.content.includes(PIPES)) token.content = token.content.replaceAll(PIPES, '||');
     if (token.info.includes(PIPES)) token.info = token.info.replaceAll(PIPES, '||');
     for (const attr of token.attrs ?? []) {
-      // `start` of ordered lists is a number despite the typings.
+      // `start` of ordered lists is a number.
       if (typeof attr[1] === 'string') attr[1] = attr[1].replaceAll(PIPES, '||');
     }
     if (token.children) restorePipes(token.children);
@@ -224,8 +218,7 @@ export function tokenize(markdown: string, env: MarkdownEnv = {}): Token[] {
 }
 
 function syntheticToken(like: Token, type: string, nesting: 1 | -1): Token {
-  const TokenClass = like.constructor as new (type: string, tag: string, nesting: number) => Token;
-  const token = new TokenClass(type, 'p', nesting);
+  const token = new MarkdownIt.Token(type, 'p', nesting);
   token.level = like.level + 1;
   return token;
 }

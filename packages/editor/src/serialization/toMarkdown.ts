@@ -138,7 +138,7 @@ function isMultiline(context: InlineContext): boolean {
 
 /** Ends the current source line; trailing spaces would turn into a hard break. */
 function newline(state: State, prefix: string): void {
-  state.out = state.out.replace(/[ \t]+$/, '');
+  state.rewrite((written) => written.replace(/[ \t]+$/, ''));
   state.write(`${prefix}\n`);
 }
 
@@ -240,7 +240,9 @@ function serializeList(
     state.previousList = null;
     state.wrapBlock(indent, first(i) + box, list, () => state.render(item, list, i));
     // Empty item: drop the space behind the marker.
-    state.out = state.out.replace(/((?:^|\n)[ \t>]*(?:[-*+]|\d+[.)])(?: \[[ x]\])?) +$/, '$1');
+    state.rewrite((written) =>
+      written.replace(/((?:^|\n)[ \t>]*(?:[-*+]|\d+[.)])(?: \[[ x]\])?) +$/, '$1'),
+    );
   });
   state.inTightList = outerTight;
   state.previousList = { type: list.type.name, marker: used };
@@ -341,7 +343,8 @@ const blockNodes = {
     const { name } = node.child(first).type;
     if (node.attrs['checked'] !== null && name !== 'paragraph') {
       const canFollow = ['heading', 'code_block', 'blockquote'].includes(name);
-      state.out = `${state.out.trimEnd()}\n${canFollow ? '' : `${state.delim.trimEnd()}\n`}`;
+      const blank = canFollow ? '' : `${state.delim.trimEnd()}\n`;
+      state.rewrite((written) => `${written.trimEnd()}\n${blank}`);
     }
     state.renderContent(node);
   },
@@ -412,11 +415,15 @@ interface InlineOptions {
 // and missing from its typings.
 interface StateInternals {
   out: string;
+  /** Collects the text of a textblock; it is added to `out` when the block is complete. */
+  inlineContext: { text: string } | null;
+  /** Whether `out` is empty or ends with a line break. */
+  startOfLine: boolean;
   delim: string;
   inTightList: boolean;
   inAutolink: boolean | undefined;
   flushClose(size?: number): void;
-  atBlank(): boolean;
+  append(text: string): void;
 }
 const BaseState = MarkdownSerializerState as unknown as new (
   nodes: NodeSerializers,
@@ -439,17 +446,32 @@ class State extends BaseState {
     if (node.isBlock && !isList && !isBlankParagraph(node)) this.previousList = null;
   }
 
+  /** The text of the current textblock so far, outside of one the whole output. */
+  get written(): string {
+    return this.inlineContext?.text ?? this.out;
+  }
+
+  /** Replaces what is `written`. */
+  rewrite(change: (written: string) => string): void {
+    if (this.inlineContext) {
+      this.inlineContext.text = change(this.inlineContext.text);
+      return;
+    }
+    this.out = change(this.out);
+    this.startOfLine = this.out === '' || this.out.endsWith('\n');
+  }
+
   /** Like the original, but blank lines do not get trailing whitespace. */
   override text(text: string, escape = true): void {
     text.split('\n').forEach((line, i, lines) => {
       const last = i === lines.length - 1;
-      if (line === '' && !last && this.atBlank()) {
+      if (line === '' && !last && !this.inlineContext && this.startOfLine) {
         this.flushClose();
-        this.out += `${this.delim.trimEnd()}\n`;
+        this.append(`${this.delim.trimEnd()}\n`);
         return;
       }
       super.text(line, escape);
-      if (!last) this.out += '\n';
+      if (!last) this.append('\n');
     });
   }
 
@@ -468,9 +490,9 @@ class State extends BaseState {
         /[`*\\~[\]_<&|!#]/.test(ch) ||
         (/[-+>=]/.test(ch) && before.trim() === '') ||
         // `[^1]:` at the start of a line would define a footnote.
-        (ch === ':' && i === 0 && /\[\^[^\]\s]+\]$/.test(this.out)) ||
+        (ch === ':' && i === 0 && /\[\^[^\]\s]+\]$/.test(this.written)) ||
         // A link text like `[^a](b)` would be read as a footnote reference.
-        (ch === '^' && i === 0 && this.out.endsWith('[')) ||
+        (ch === '^' && i === 0 && this.written.endsWith('[')) ||
         (/[.)]/.test(ch) && /^\s*\d+$/.test(before));
       if (escapable && this.inline.escape(this.escapable++)) out += '\\';
       out += ch;

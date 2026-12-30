@@ -12,19 +12,32 @@ const URL_PATTERN = /^(?:https?:\/\/|mailto:)\S+$/i;
 
 export function buildLinkPlugin(options: { openLink?: OpenLinkFn; linkForFile?: LinkForFileFn }): Plugin {
   const { openLink, linkForFile } = options;
+  // The link under the mouse when the button went down. The cursor then moves there, which
+  // redraws the link with its Markdown syntax, so the later events may not reach it.
+  let pressed: string | null = null;
   return new Plugin({
     props: {
       handleDOMEvents: {
-        // Ctrl/Cmd+click with the mouse, plain tap on touch screens.
+        mousedown(view, event) {
+          pressed = anchorAt(view, event)?.getAttribute('href') ?? null;
+          return false;
+        },
+        // A plain tap on touch screens.
         click(view, event) {
-          const anchor = (event.target as Element).closest?.('a[href]');
-          if (!anchor || !view.dom.contains(anchor)) return false;
+          const anchor = anchorAt(view, event);
+          if (!anchor) return false;
           event.preventDefault();
-          const isTouch = (event as PointerEvent).pointerType === 'touch';
-          if (!openLink || !(event.ctrlKey || event.metaKey || isTouch)) return false;
+          if (!openLink || (event as PointerEvent).pointerType !== 'touch') return false;
           openLink(anchor.getAttribute('href')!);
           return true;
         },
+      },
+
+      // Ctrl/Cmd+click with the mouse.
+      handleClick(_view, _pos, event) {
+        if (!openLink || pressed === null || !(event.ctrlKey || event.metaKey)) return false;
+        openLink(pressed);
+        return true;
       },
 
       // A URL pasted over selected text links that text.
@@ -48,6 +61,11 @@ export function buildLinkPlugin(options: { openLink?: OpenLinkFn; linkForFile?: 
       },
     },
   });
+}
+
+function anchorAt(view: EditorView, event: MouseEvent): Element | null {
+  const anchor = (event.target as Element).closest?.('a[href]');
+  return anchor && view.dom.contains(anchor) ? anchor : null;
 }
 
 /** Links the selected text to `href`, or inserts `text` as a link. False inside code. */

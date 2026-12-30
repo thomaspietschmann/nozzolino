@@ -236,18 +236,29 @@ describe('links', () => {
   it('opens a link on Ctrl+click and on tap, not on a plain click', () => {
     const openLink = vi.fn();
     open('[a](files/x%20y.pdf)\n', { openLink });
+    editor.view.posAtCoords = () => ({ pos: 1, inside: 0, affinity: 1 });
     const anchor = editor.view.dom.querySelector('a')!;
-    const click = (init: MouseEventInit, pointerType = 'mouse') => {
-      const event = new MouseEvent('click', { bubbles: true, cancelable: true, ...init });
+    const paragraph = editor.view.dom.querySelector('p')!;
+    const fire = (target: Element, type: string, init: MouseEventInit = {}, pointerType = 'mouse') => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
       Object.assign(event, { pointerType });
-      anchor.dispatchEvent(event);
-      expect(event.defaultPrevented).toBe(true);
+      target.dispatchEvent(event);
+      return event;
     };
-    click({});
+    // The cursor redraws the link, so the browser may report the later events for the paragraph.
+    const click = (init: MouseEventInit, later: Element) => {
+      fire(anchor, 'mousedown', init);
+      fire(later, 'mouseup', init);
+      return fire(later, 'click', init);
+    };
+    expect(click({}, anchor).defaultPrevented).toBe(true);
     expect(openLink).not.toHaveBeenCalled();
-    click({ ctrlKey: true });
-    click({}, 'touch');
-    expect(openLink.mock.calls).toEqual([['files/x%20y.pdf'], ['files/x%20y.pdf']]);
+    click({ ctrlKey: true }, anchor);
+    expect(openLink).toHaveBeenCalledTimes(1);
+    click({ ctrlKey: true }, paragraph);
+    expect(openLink).toHaveBeenCalledTimes(2);
+    expect(fire(anchor, 'click', {}, 'touch').defaultPrevented).toBe(true);
+    expect(openLink.mock.calls).toEqual(Array(3).fill(['files/x%20y.pdf']));
   });
 
   it('links the selection when a URL is pasted over it', () => {
@@ -260,7 +271,7 @@ describe('links', () => {
   it('links a dropped file', async () => {
     const linkForFile = vi.fn(async () => '../My%20Files/a.pdf');
     open('', { linkForFile });
-    editor.view.posAtCoords = () => ({ pos: 1, inside: 0 });
+    editor.view.posAtCoords = () => ({ pos: 1, inside: 0, affinity: 1 });
     editor.view.dom.dispatchEvent(
       transferEvent('drop', { files: [new File([''], 'a.pdf', { type: 'application/pdf' })] }),
     );
