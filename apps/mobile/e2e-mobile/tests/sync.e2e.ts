@@ -1,6 +1,6 @@
 /**
  * Sync with the bundled server, in the foreground and in the background. Runs only with
- *   E2E_SYNC_URL    https address of the server as seen from the device
+ *   E2E_SYNC_URL    address of the server as seen from the device, http://10.0.2.2:<port>
  *   E2E_SYNC_TOKEN  its token
  *   E2E_SYNC_VAULT  its data folder on this computer; the tests delete the contents
  * See README.md for a server in Docker. Resets the settings of the app.
@@ -9,9 +9,9 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync
 import { join } from 'path';
 import { expect } from 'expect';
 import {
-  APP, byTestId, clearLog, clickText, cspErrors, editorText, listFiles, openNote,
+  APP, byTestId, centerOf, clearLog, clickText, cspErrors, editorText, listFiles, openNote,
   openVaultFolder, pullDown, readFile, resetApp, setSidebar, sh, startApp, toNative, toWebView,
-  touchEditorEnd, typeOnKeyboard, waitFor, waitForVault, writeFile,
+  touch, touchEditorEnd, typeOnKeyboard, waitFor, waitForVault, writeFile,
 } from '../support/device';
 
 const NAME = 'NotesE2ESync';
@@ -57,8 +57,8 @@ describe('Sync with the server', function () {
     mkdirSync(SERVER, { recursive: true });
     for (const name of readdirSync(SERVER)) rmSync(join(SERVER, name), { recursive: true });
     sh(`rm -rf ${VAULT}`);
-    // Without the titles: the search selects a hit in the text, and then pulling does nothing.
-    NOTES.forEach((name, i) => writeFile(`${VAULT}/${name}.md`, `Text number ${i}.\n`));
+    // With the titles, so that the search marks a hit: pulling has to work then, too.
+    for (const name of NOTES) writeFile(`${VAULT}/${name}.md`, `Text of ${name}.\n`);
     clearLog();
     await resetApp();
     await openVaultFolder(NAME);
@@ -70,8 +70,7 @@ describe('Sync with the server', function () {
 
   it('uploads the vault after the server was set up', async () => {
     await setSidebar(true);
-    // Not a touch: on phones the button to close the sidebar covers this one.
-    await driver.execute(() => document.querySelector<HTMLElement>('aside button[title="Settings"]')?.click());
+    await touch(await centerOf('aside button[title="Settings"]'));
     await byTestId('sync-mode-server').click();
     await byTestId('sync-server-url').setValue(URL!);
     await byTestId('sync-server-token').setValue(TOKEN!);
