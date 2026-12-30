@@ -78,7 +78,8 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await vault.closeVault();
-  await rm(base, { recursive: true, force: true });
+  // A stopped sync pass may still finish writing its cache into this folder.
+  await rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 describe('requests of the page', () => {
