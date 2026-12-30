@@ -1,6 +1,9 @@
 {
   "name": "@notes-app/desktop",
   "version": "0.1.0",
+  "productName": "Notes",
+  "desktopName": "notes-app.desktop",
+  "description": "Note-taking app that keeps plain Markdown files",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -59,7 +62,25 @@
         "AppImage",
         "deb"
       ],
-      "category": "Utility"
+      "category": "Utility",
+      "executableName": "notes-app",
+      "icon": "build/icons"
+    },
+    "deb": {
+      "afterInstall": "build/after-install.tpl",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libsecret-1-0",
+        "libasound2",
+        "libgbm1"
+      ]
     },
     "fileAssociations": [
       {

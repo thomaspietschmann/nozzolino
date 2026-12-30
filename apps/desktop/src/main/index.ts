@@ -7,7 +7,8 @@ import { installFlushOnClose } from './flushOnClose.js';
 import { fileArgument, requestOpenFile } from './openFile.js';
 
 // In E2E mode hide the window so it does not pop up on the user's screen.
-// Playwright can still interact with hidden windows via webContents.
+// Playwright can still interact with hidden windows via webContents. Not on Linux:
+// there the tests have a display of their own, and touch input needs a visible window.
 // E2E_USER_DATA alone starts the app like a user does, without opening a given vault.
 const isE2E = !!(process.env['E2E_VAULT_PATH'] || process.env['E2E_USER_DATA']);
 
@@ -16,6 +17,9 @@ const isE2E = !!(process.env['E2E_VAULT_PATH'] || process.env['E2E_USER_DATA']);
 // app.getPath('userData') call (store.ts / etagCacheStore.ts compute paths at import).
 if (isE2E && process.env['E2E_USER_DATA']) {
   app.setPath('userData', process.env['E2E_USER_DATA']);
+} else {
+  // Where version 0.1.0 kept the settings, before the app had a product name.
+  app.setPath('userData', join(app.getPath('appData'), '@notes-app/desktop'));
 }
 
 function createWindow() {
@@ -26,7 +30,9 @@ function createWindow() {
     minHeight: 480,
     backgroundColor: '#09090b', // zinc-950
     titleBarStyle: 'hiddenInset',
-    show: !isE2E,
+    show: !isE2E || process.platform === 'linux',
+    // Alt shows it; the shortcuts of its entries keep working.
+    autoHideMenuBar: true,
     webPreferences: {
       preload: join(import.meta.dirname, '../preload/index.mjs'),
       contextIsolation: true,

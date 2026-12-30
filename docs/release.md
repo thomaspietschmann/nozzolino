@@ -5,12 +5,8 @@ Releases are driven entirely by Git tags. Pushing a tag that matches `v*`
 
 ## Cutting a release
 
-1. Make sure `main` is green and the versions are consistent. The version
-   `0.1.0` lives in:
-   - `package.json` (root)
-   - `apps/desktop/package.json`
-   - `apps/mobile/package.json`
-   - `apps/mobile/android/app/build.gradle` (`versionName`)
+1. Make sure `main` is green. The version of all artifacts comes from the tag. The
+   `0.1.0` in the `package.json` files and in `build.gradle` is only used for local builds.
 2. Tag and push:
 
    ```bash
@@ -33,8 +29,9 @@ one of them fails.
 | `release-desktop` | Linux desktop `*.AppImage` and `*.deb` attached to the GitHub Release |
 | `release-android` | Signed `notes-<tag>.apk` attached to the GitHub Release |
 
-The APK's `versionCode` is derived from the tag (`v1.2.3` is `1002003`), so the
-tag must have that form.
+The version of the desktop packages, the APK and the server is the tag without the `v`.
+The APK's `versionCode` is derived from it, too (`v1.2.3` is `1002003`), so the tag must
+have that form.
 
 - Desktop artifacts are built with electron-builder (`appId
   com.notes-app.desktop`, targets AppImage + deb) into `apps/desktop/release`.
@@ -84,7 +81,7 @@ docker run -d --restart unless-stopped \
 ```
 
 Replace `<owner>/<repo>` with your GitHub repository (lowercased). The server
-listens on port `8080`, stores the vault in the `/data` volume, and
+runs as root unless you add `--user`, listens on port `8080`, stores the vault in the `/data` volume, and
 authenticates requests with `SYNC_TOKEN`.
 
 `SYNC_TOKEN` is mandatory: the server refuses to start when it is missing, blank or
@@ -102,5 +99,5 @@ unless the server has a private address (home network or VPN).
 
 ## Not yet verified
 
-The workflows have not run on GitHub yet, the AppImage and .deb have not been tried on
-Linux, and nothing has been tested on a real Android device.
+The workflows have not run on GitHub yet. The .deb and the AppImage were only tried in a
+Debian container (arm64) without the Chromium sandbox, not on a real desktop or on Ubuntu, and nothing has been tested on a real Android device.

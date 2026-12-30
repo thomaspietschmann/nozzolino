@@ -2,6 +2,7 @@ import { statSync } from 'node:fs';
 import { buildApp } from './app';
 import { loadConfig } from './config';
 import type { ServerConfig } from './config';
+import { exitOnSignals } from './shutdown';
 import { getVersion } from './version';
 
 function loadConfigOrExit(): ServerConfig {
@@ -20,8 +21,9 @@ function loadConfigOrExit(): ServerConfig {
 const config = loadConfigOrExit();
 const app = buildApp({ vaultDir: config.vaultDir, syncToken: config.syncToken });
 
-app.listen(config.port, () => {
+const server = app.listen(config.port, () => {
   console.log(
     `notes-app sync server v${getVersion()} listening on :${config.port} (vault: ${config.vaultDir})`,
   );
 });
+exitOnSignals(server);

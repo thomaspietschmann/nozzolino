@@ -65,6 +65,10 @@ pnpm build
 pnpm --filter @notes-app/desktop package   # result: apps/desktop/release/
 ```
 
+- **.deb** (Debian, Ubuntu): `sudo apt install ./Notes-*.deb`. The command is `notes-app`.
+- **AppImage**: `chmod +x Notes-*.AppImage`, then start it. It needs FUSE 2: install `libfuse2`
+  (`libfuse2t64` on Ubuntu 24.04), or start it with `--appimage-extract-and-run`.
+
 ---
 
 ## Android app
@@ -105,6 +109,7 @@ openssl rand -hex 32
 
 docker build -t notes-sync-server ./server
 docker run -d --restart unless-stopped \
+  --user "$(id -u):$(id -g)" \
   -e SYNC_TOKEN=paste-your-token-here \
   -p 127.0.0.1:8080:8080 \
   -v /path/to/server-vault:/data \
@@ -112,6 +117,8 @@ docker run -d --restart unless-stopped \
 ```
 
 1. **`SYNC_TOKEN` is required.** The server does not start without it.
+   `--user` makes the files yours, so that you or Syncthing can edit them. The folder must belong
+   to you. If the server ran without `--user` before, run `sudo chown -R "$(id -u):$(id -g)"` on it.
 2. **Use HTTPS.** Put a reverse proxy in front of the server. With
    [Caddy](https://caddyserver.com/) this is the whole config:
 

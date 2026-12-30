@@ -116,8 +116,8 @@ test.describe('Editor keymaps', () => {
   test(`${MOD}+> wraps current block in a blockquote`, async () => {
     const editor = await freshNote('blockquote-test');
     await keymapCtx.page.keyboard.type('Wise words');
-    // Ctrl/Cmd+> = Ctrl/Cmd+Shift+Period (> is Shift+. on QWERTY)
-    await keymapCtx.page.keyboard.press(`${MOD}+Shift+.`);
+    // As a real keyboard reports it: with Shift the key is ">", not ".".
+    await keymapCtx.page.keyboard.press(`${MOD}+Shift+>`);
     await expect(editor.locator('blockquote')).toBeVisible({ timeout: 2_000 });
   });
 

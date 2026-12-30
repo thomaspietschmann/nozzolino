@@ -78,11 +78,15 @@ jobs:
       - name: Package desktop app (AppImage + deb)
         run: pnpm --filter @notes-app/desktop package
 
-      - name: Check the Markdown file association
+      - name: Check the installed names, icons and file association
         working-directory: apps/desktop/release
         run: |
-          dpkg-deb --fsys-tarfile ./*.deb | tar -x --wildcards './usr/share/applications/*.desktop'
-          grep -q '^MimeType=.*text/markdown' usr/share/applications/*.desktop
+          dpkg-deb -x ./*.deb root
+          grep -q '^MimeType=.*text/markdown' root/usr/share/applications/notes-app.desktop
+          grep -q '^Icon=notes-app$' root/usr/share/applications/notes-app.desktop
+          test -x root/opt/Notes/notes-app
+          test -f root/usr/share/icons/hicolor/48x48/apps/notes-app.png
+          dpkg-deb -f ./*.deb Depends | grep -q libasound2
 
   server-image:
     runs-on: ubuntu-latest
@@ -127,11 +131,6 @@ jobs:
 
   e2e-desktop:
     runs-on: ubuntu-latest
-    # Informational: the full Electron e2e run is authoritative locally.
-    # Headless xvfb mishandles some modifier-key shortcuts, so don't block CI on it.
-    continue-on-error: true
-    # A release would wait for it although its result does not count.
-    if: github.ref_type != 'tag'
     steps:
       - uses: actions/checkout@v4
 

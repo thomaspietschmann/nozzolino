@@ -12,6 +12,9 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
+# The release tag; /api/health reports it.
+ARG VERSION=
+RUN if [ -n "$VERSION" ]; then npm pkg set version="$VERSION"; fi
 EXPOSE 8080
 VOLUME ["/data"]
 # SYNC_TOKEN has no default on purpose: the server refuses to start without it.

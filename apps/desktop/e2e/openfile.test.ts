@@ -36,7 +36,9 @@ async function start(...args: string[]) {
 
 /** "Open with" while the app runs: a second process that hands over its argument and exits. */
 async function openWithRunningApp(file: string) {
-  const child = spawn(ELECTRON, [MAIN, file], { env: env(), stdio: 'ignore' });
+  // Playwright adds this for the apps it starts: CI cannot use the SUID sandbox.
+  const sandbox = process.platform === 'linux' ? ['--no-sandbox'] : [];
+  const child = spawn(ELECTRON, [...sandbox, MAIN, file], { env: env(), stdio: 'ignore' });
   const code = await new Promise<number | null>((done, fail) => {
     const timer = setTimeout(() => {
       child.kill();

@@ -283,11 +283,15 @@ After a release the image is on GHCR (or build it with `docker build -t notes-sy
 
 ```bash
 docker run -d --restart unless-stopped \
+  --user "$(id -u):$(id -g)" \
   -e SYNC_TOKEN=your-token \
   -p 127.0.0.1:8080:8080 \
   -v /path/to/server-vault:/data \
   ghcr.io/<owner>/<repo>-server:latest
 ```
+
+With `--user` the files belong to you, so that you or Syncthing can edit them too. The folder must
+belong to you before the first start.
 
 Put **HTTPS** in front of it with a reverse proxy (Caddy, nginx). The server itself speaks
 plain HTTP. In the app, set **Server**, URL = your `https://` address, token = `SYNC_TOKEN`.

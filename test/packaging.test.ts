@@ -8,6 +8,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (path: string) => readFileSync(root + path, 'utf-8');
 
 interface Job {
+  'continue-on-error'?: boolean;
   needs?: string | string[];
   uses?: string;
   if?: string;
@@ -51,17 +52,52 @@ describe('workflows', () => {
     }
   });
 
-  it('pass the versionCode to Gradle', () => {
-    expect(read('.github/workflows/release.yml')).toContain('ANDROID_VERSION_CODE=');
-    expect(read('apps/mobile/android/app/build.gradle')).toContain('System.getenv("ANDROID_VERSION_CODE")');
+  it('let no check fail silently', () => {
+    for (const [name, job] of Object.entries(workflow('ci.yml').jobs)) {
+      expect(job['continue-on-error'], name).toBeUndefined();
+      expect(job.if, name).toBeUndefined();
+    }
+  });
+
+  it('give every artifact the version of the tag', () => {
+    const release = read('.github/workflows/release.yml');
+    const gradle = read('apps/mobile/android/app/build.gradle');
+    for (const name of ['ANDROID_VERSION_CODE', 'ANDROID_VERSION_NAME']) {
+      expect(release).toContain(`${name}=`);
+      expect(gradle).toContain(`System.getenv("${name}")`);
+    }
+    expect(release).toContain('-c.extraMetadata.version="${GITHUB_REF_NAME#v}"');
+    expect(release).toContain('build-args: VERSION=');
+    expect(read('server/Dockerfile')).toContain('ARG VERSION');
   });
 });
 
 describe('desktop package', () => {
   const pkg = JSON.parse(read('apps/desktop/package.json')) as {
     dependencies: Record<string, string>;
-    build: { fileAssociations?: { ext: string; mimeType: string }[] };
+    desktopName: string;
+    build: {
+      fileAssociations?: { ext: string; mimeType: string }[];
+      linux: { executableName: string; icon: string };
+      deb: { depends: string[]; afterInstall: string };
+    };
   };
+
+  it('installs under a plain name with icons in the sizes that desktops look for', () => {
+    const { executableName, icon } = pkg.build.linux;
+    expect(executableName).toBe('notes-app');
+    // Windows are matched to the launcher entry by this name.
+    expect(pkg.desktopName).toBe(`${executableName}.desktop`);
+    for (const size of [16, 32, 48, 64, 128, 256, 512]) {
+      const png = readFileSync(`${root}apps/desktop/${icon}/${size}x${size}.png`);
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+    }
+  });
+
+  it('declares the libraries it does not start without and handles restricted namespaces', () => {
+    expect(pkg.build.deb.depends).toEqual(expect.arrayContaining(['libgtk-3-0', 'libasound2', 'libgbm1']));
+    expect(read(`apps/desktop/${pkg.build.deb.afterInstall}`)).toContain('apparmor_restrict_unprivileged_userns');
+  });
 
   it('is registered for Markdown files', () => {
     expect(pkg.build.fileAssociations).toMatchObject([{ ext: 'md', mimeType: 'text/markdown' }]);
