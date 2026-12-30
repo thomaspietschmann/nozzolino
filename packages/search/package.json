@@ -15,5 +15,8 @@
   },
   "dependencies": {
     "@notes-app/common": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5"
   }
 }

@@ -20,6 +20,6 @@
     "chokidar": "^4.0.3"
   },
   "devDependencies": {
-    "@types/node": "^22.20.8"
+    "@types/node": "^24.19.5"
   }
 }
