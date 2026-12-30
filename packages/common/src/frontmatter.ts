@@ -1,5 +1,11 @@
-import { CORE_SCHEMA, dump, load } from 'js-yaml';
+import { CORE_SCHEMA, DUMP_SCHEMA, Schema, dump, load, timestampTag } from 'js-yaml';
 import type { Frontmatter } from './types.js';
+
+/**
+ * Quotes strings that YAML 1.1 readers take for something else (`no`, `12:30`), but keeps
+ * timestamps plain, as they have always been written.
+ */
+const WRITE_SCHEMA = new Schema(DUMP_SCHEMA.tags.filter((tag) => tag !== timestampTag));
 
 /**
  * Parses a .md file's content into structured frontmatter and body text.
@@ -61,11 +67,10 @@ export function parseFrontmatter(content: string): { frontmatter: Frontmatter; b
  * produces the same frontmatter values and body that were passed in.
  */
 export function serializeFrontmatter(frontmatter: Frontmatter, body: string): string {
-  // CORE_SCHEMA prevents js-yaml from serialising ISO strings as YAML timestamps.
   // dump() always ends with '\n', giving us: ---\n<yaml>---\n<body>
   const yaml = dump(frontmatter as Record<string, unknown>, {
     lineWidth: -1,
-    schema: CORE_SCHEMA,
+    schema: WRITE_SCHEMA,
   });
   return `---\n${yaml}---\n${body}`;
 }

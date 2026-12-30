@@ -15,10 +15,9 @@
   },
   "dependencies": {
     "@notes-app/common": "workspace:*",
-    "diff": "^7.0.0"
+    "diff": "^10.0.1"
   },
   "devDependencies": {
-    "@types/diff": "^7.0.2",
     "@types/node": "^24.19.5"
   }
 }

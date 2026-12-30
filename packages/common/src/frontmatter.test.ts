@@ -112,6 +112,17 @@ Body text here.`;
   });
 });
 
+describe('serializeFrontmatter — other YAML readers', () => {
+  it('quotes what YAML 1.1 takes for a boolean or a number, but no timestamps', () => {
+    const frontmatter = { tags: ['no', '12:30', '1e3'], created: '2024-01-01T10:00:00.000Z', due: '2024-02-03' };
+    const text = serializeFrontmatter(frontmatter, '');
+    expect(text).toBe(
+      "---\ntags:\n  - 'no'\n  - '12:30'\n  - '1e3'\ncreated: 2024-01-01T10:00:00.000Z\ndue: 2024-02-03\n---\n",
+    );
+    expect(parseFrontmatter(text).frontmatter).toMatchObject(frontmatter);
+  });
+});
+
 describe('parseFrontmatter — not a frontmatter block', () => {
   const asBody = (content: string) => {
     expect(parseFrontmatter(content)).toEqual({ frontmatter: { tags: [] }, body: content });

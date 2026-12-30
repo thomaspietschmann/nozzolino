@@ -132,6 +132,7 @@ describe('table editing', () => {
     }
     function drag(axis: 'row' | 'column', from: number, to: number) {
       const grip = document.querySelectorAll(`.table-grip--${axis}`)[from]!;
+      grip.setPointerCapture = () => {}; // Throws for made-up events, as no real pointer is down.
       const at = (i: number) =>
         axis === 'row' ? { clientX: 0, clientY: i * 20 + 10 } : { clientX: i * 100 + 50, clientY: 0 };
       grip.dispatchEvent(new MouseEvent('pointerdown', at(from)));
@@ -236,7 +237,8 @@ describe('links', () => {
   it('opens a link on Ctrl+click and on tap, not on a plain click', () => {
     const openLink = vi.fn();
     open('[a](files/x%20y.pdf)\n', { openLink });
-    editor.view.posAtCoords = () => ({ pos: 1, inside: 0, affinity: 1 });
+    // An affinity would need Selection.modify, which jsdom does not have.
+    editor.view.posAtCoords = () => ({ pos: 1, inside: 0, affinity: 0 });
     const anchor = editor.view.dom.querySelector('a')!;
     const paragraph = editor.view.dom.querySelector('p')!;
     const fire = (target: Element, type: string, init: MouseEventInit = {}, pointerType = 'mouse') => {

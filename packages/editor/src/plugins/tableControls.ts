@@ -166,7 +166,7 @@ class TableControls {
     grip.addEventListener('pointerdown', (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
-      grip.setPointerCapture?.(e.pointerId);
+      grip.setPointerCapture(e.pointerId);
       this.drag = { axis, from: index, to: index, start: coordinate(e), moved: false };
     });
     grip.addEventListener('pointermove', (e) => {

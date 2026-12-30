@@ -29,7 +29,7 @@ import {
 } from '@notes-app/vault';
 import type { RenameResult, VaultImage, VaultIndex, VaultWatcher, VaultOpsContext } from '@notes-app/vault';
 import { isConflictFile, primaryPathForConflict } from '@notes-app/sync';
-import archiver from 'archiver';
+import { ZipArchive } from 'archiver';
 import { noteLocalChange, startSync, stopSync } from './syncManager.js';
 import { getSyncConfig } from './store.js';
 import { getMainWindow, sendToRenderer } from './mainWindow.js';
@@ -438,7 +438,7 @@ export async function exportZip(): Promise<string | null> {
     : [inVault.split(sep).join('/').replace(/[*?[\]{}()!+@|]/g, '\\$&')];
   await new Promise<void>((resolve, reject) => {
     const output = createWriteStream(outputPath);
-    const archive = archiver('zip', { zlib: { level: 9 } });
+    const archive = new ZipArchive({ zlib: { level: 9 } });
 
     output.on('close', resolve);
     archive.on('error', reject);

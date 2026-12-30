@@ -4,6 +4,9 @@ import { createEditorState } from '../createEditorState.js';
 import type { CreateEditorStateOptions } from '../createEditorState.js';
 import { toMarkdown } from '../serialization/toMarkdown.js';
 
+// jsdom has no layout, and no rectangles for ranges at all; scrolling to the cursor asks for them.
+Range.prototype.getClientRects = () => [new DOMRect(0, 0, 1, 1)] as unknown as DOMRectList;
+
 /** Test helper: a mounted editor that is driven like a user would. */
 export function openEditor(content: string, options: CreateEditorStateOptions = {}) {
   const mount = document.createElement('div');

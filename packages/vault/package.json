@@ -17,7 +17,7 @@
   "dependencies": {
     "@notes-app/common": "workspace:*",
     "@notes-app/sync": "workspace:*",
-    "chokidar": "^4.0.3"
+    "chokidar": "^6.0.1"
   },
   "devDependencies": {
     "@types/node": "^24.19.5"
