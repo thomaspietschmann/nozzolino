@@ -1,12 +1,10 @@
 {
   "compilerOptions": {
     "strict": true,
-    "module": "CommonJS",
-    "moduleResolution": "node",
+    "module": "NodeNext",
     "target": "ES2022",
     "lib": ["ES2022"],
     "types": ["node"],
-    "esModuleInterop": true,
     "verbatimModuleSyntax": false,
     "noUncheckedIndexedAccess": true,
     "noUnusedLocals": true,

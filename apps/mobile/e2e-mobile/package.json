@@ -16,7 +16,7 @@
     "@wdio/mocha-framework": "^9.33.1",
     "@wdio/spec-reporter": "^9.33.1",
     "ts-node": "^10.9.2",
-    "typescript": "^5.9.3",
+    "typescript": "^7.1.2",
     "webdriverio": "^9.33.1"
   },
   "dependencies": {
