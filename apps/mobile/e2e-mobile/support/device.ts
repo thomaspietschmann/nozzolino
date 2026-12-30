@@ -221,6 +221,15 @@ async function visibleKeys(): Promise<Map<string, string>> {
 
 export const isKeyboardShown = (): boolean => sh('dumpsys input_method').includes('mInputShown=true');
 
+/** With the keyboard on the screen, "back" only hides the keyboard. */
+export async function hideKeyboard(): Promise<void> {
+  await driver.pause(500); // it may be on its way in
+  if (!isKeyboardShown()) return;
+  sh('input keyevent KEYCODE_BACK');
+  await waitFor(() => !isKeyboardShown(), 'the keyboard to hide');
+  await driver.pause(500);
+}
+
 /** Puts the cursor at the end of the open note by touching its last line. */
 export async function touchEditorEnd(): Promise<void> {
   const point = await driver.execute(() => {
@@ -276,6 +285,17 @@ export async function openVaultFolder(name: string): Promise<void> {
 export async function saveInDownloads(): Promise<void> {
   await goToRoot('Downloads');
   await (await native('resourceId("android:id/button1")')).click();
+  await toWebView();
+}
+
+/** Chooses the newest picture in the photo picker of the system. */
+export async function choosePhoto(): Promise<void> {
+  await toNative();
+  const photo = await native('descriptionStartsWith("Photo taken")');
+  await photo.waitForDisplayed({ timeout: 20_000 });
+  await photo.click();
+  const done = await native('textMatches("(?i)(add|done).*")');
+  if (await done.isExisting()) await done.click();
   await toWebView();
 }
 

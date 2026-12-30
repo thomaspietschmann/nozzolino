@@ -4,7 +4,7 @@
  */
 import { expect } from 'expect';
 import {
-  APP, byTestId, clickText, editorText, isSidebarOpen, listFiles, openFromDownloads, openNote,
+  APP, byTestId, choosePhoto, clickText, editorText, hideKeyboard, isSidebarOpen, listFiles, openFromDownloads, openNote,
   openVaultFolder, paletteAction, readFile, resetApp, setSidebar, sh, toWebView, waitFor,
   waitForVault, writeFile,
 } from '../support/device';
@@ -17,7 +17,7 @@ const PNG = Buffer.from(
   'base64',
 );
 
-const foreground = (): string => sh('dumpsys activity activities | grep -m1 -i resumedactivity');
+const foreground = (): string => sh('dumpsys activity activities | grep topResumedActivity');
 const back = async (): Promise<void> => {
   sh('input keyevent KEYCODE_BACK');
   await driver.pause(500);
@@ -53,6 +53,8 @@ describe('Back, files and other apps', function () {
     expect(await driver.$('canvas').isExisting()).toBe(true);
     await back();
     expect(await driver.$('canvas').isExisting()).toBe(false);
+    // The note has the focus again.
+    await hideKeyboard();
     expect(foreground()).toContain(APP);
     await back();
     await waitFor(() => !foreground().includes(APP), 'the app to leave');
@@ -64,7 +66,7 @@ describe('Back, files and other apps', function () {
   it('stores a chosen image next to the note', async () => {
     await openNote('Start');
     await paletteAction('Insert image…');
-    await openFromDownloads('NotesE2E.png');
+    await choosePhoto();
     await waitFor(() => listFiles(VAULT).some((path) => /^Start\/.+\.png$/.test(path)), 'the image');
     await waitFor(() => readFile(`${VAULT}/Start.md`).includes('](Start/'), 'the link to the image');
   });

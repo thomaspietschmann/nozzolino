@@ -4,7 +4,7 @@
  */
 import { expect } from 'expect';
 import {
-  byTestId, centerOf, clickText, editorText, isKeyboardShown, isSidebarOpen, openNote, openVaultFolder,
+  byTestId, centerOf, clickText, editorText, hideKeyboard, isSidebarOpen, openNote, openVaultFolder,
   paletteAction, resetApp, setSidebar, sh, swipe, toNative, toWebView, touch, waitFor,
   waitForVault, writeFile,
 } from '../support/device';
@@ -31,15 +31,6 @@ describe('M6.3 — Mobile gestures', function () {
     await clickText('button', 'Open vault');
     await waitForVault();
   });
-
-  /** With the keyboard on the screen, "back" only hides the keyboard. */
-  async function hideKeyboard(): Promise<void> {
-    await driver.pause(500); // it may be on its way in
-    if (!isKeyboardShown()) return;
-    sh('input keyevent KEYCODE_BACK');
-    await waitFor(() => !isKeyboardShown(), 'the keyboard to hide');
-    await driver.pause(500);
-  }
 
   it('starts with the sidebar closed and shows the button for it', async () => {
     expect(await byTestId('sidebar-toggle').isDisplayed()).toBe(true);
