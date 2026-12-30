@@ -18,6 +18,22 @@ allowBuilds:
   esbuild: false
   geckodriver: false
 
-# WebdriverIO 10.2 names only Appium 3 as an (optional) peer. The tests on Android pass with 4.
 overrides:
+  # WebdriverIO 10.2 names only Appium 3 as an (optional) peer. The tests on Android pass with 4.
   '@wdio/session>appium:peer': '^3.0.0 || ^4.0.0'
+
+  # Fixed versions of vulnerable packages whose parents still ask for an older one. Remove an
+  # entry once `pnpm why -r <package>` shows that the parent has moved on.
+  # electron-builder 26.18 (and node-gyp in it)
+  tar@7: ^8.2.2
+  semver@7: ^7.8.6
+  # electron-builder, archiver 8 (readdir-glob), mocha 12
+  minimatch@9: ^11.0.28
+  minimatch@10: ^11.0.28
+  glob@13: ^15.0.16
+  # cheerio 1.2 (WebdriverIO, tests on Android only). domutils 3 has to stay: css-select 5
+  # does not work with 4, and cheerio uses internals of css-select that 7 no longer has.
+  parse5@7: ^8.1.1
+  parse5-htmlparser2-tree-adapter@7: ^8.0.2
+  parse5-parser-stream@7: ^8.1.1
+  css-what@6: ^8.1.0
