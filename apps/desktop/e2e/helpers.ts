@@ -1,5 +1,5 @@
-import { _electron as electron } from 'playwright';
-import type { ElectronApplication, Page } from 'playwright';
+import { _electron as electron } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { mkdtemp, writeFile, mkdir, rm, utimes } from 'fs/promises';
 import { join, dirname, resolve } from 'path';
 import { tmpdir } from 'os';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'url';
 function frontmatterModified(content: string): Date | null {
   const m = /^modified:\s*(\S+)/m.exec(content);
   if (!m) return null;
-  const d = new Date(m[1]);
+  const d = new Date(m[1]!);
   return isNaN(d.getTime()) ? null : d;
 }
 

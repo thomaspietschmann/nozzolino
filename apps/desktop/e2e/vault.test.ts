@@ -2,8 +2,8 @@
  * User stories A1–A5, B2: start-up, onboarding, sidebar, folders and new notes.
  */
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
-import type { ElectronApplication, Page } from 'playwright';
+import { _electron as electron } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { basename, join } from 'path';

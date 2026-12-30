@@ -188,12 +188,6 @@ importers:
       '@types/js-yaml':
         specifier: ^4.0.9
         version: 4.0.9
-      '@typescript-eslint/eslint-plugin':
-        specifier: ^8.77.0
-        version: 8.77.0(@typescript-eslint/parser@8.77.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3))(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
-      '@typescript-eslint/parser':
-        specifier: ^8.77.0
-        version: 8.77.0(eslint@9.39.5(jiti@2.7.0)(supports-color@8.1.1))(supports-color@8.1.1)(typescript@5.9.3)
       eslint:
         specifier: ^9.39.5
         version: 9.39.5(jiti@2.7.0)(supports-color@8.1.1)
@@ -270,9 +264,6 @@ importers:
       jszip:
         specifier: ^3.10.2
         version: 3.10.2
-      playwright:
-        specifier: ^1.66.1
-        version: 1.66.1
       postcss:
         specifier: ^8.5.35
         version: 8.5.35
@@ -444,9 +435,6 @@ importers:
       prosemirror-model:
         specifier: ^1.26.0
         version: 1.26.0
-      prosemirror-schema-basic:
-        specifier: ^1.2.5
-        version: 1.2.5
       prosemirror-schema-list:
         specifier: ^1.6.1
         version: 1.6.1
@@ -459,20 +447,12 @@ importers:
       prosemirror-view:
         specifier: ^1.45.0
         version: 1.45.0
-    devDependencies:
-      '@types/node':
-        specifier: ^22.20.8
-        version: 22.20.8
 
   packages/graph:
     dependencies:
       '@notes-app/common':
         specifier: workspace:*
         version: link:../common
-    devDependencies:
-      '@types/node':
-        specifier: ^22.20.8
-        version: 22.20.8
 
   packages/import:
     dependencies:
@@ -495,10 +475,6 @@ importers:
       '@notes-app/common':
         specifier: workspace:*
         version: link:../common
-    devDependencies:
-      '@types/node':
-        specifier: ^22.20.8
-        version: 22.20.8
 
   packages/sync:
     dependencies:
@@ -4954,9 +4930,6 @@ packages:
 
   prosemirror-model@1.26.0:
     resolution: {integrity: sha512-nCbqZZj862Szny6XpxDHRObBxENtGAX598t0bOecSJA0HznoeQ3fDRJAWZ2HYzdydexnnYgJBVBk9h9qLPCz1Q==}
-
-  prosemirror-schema-basic@1.2.5:
-    resolution: {integrity: sha512-McBWhfgOfThyu3Nltbs8SOUbM4t/h0pxteibaaHd1QR4S+F1t0u7M1ETaCE6/cveFoF+2fowTIBNkJOyeZQjNg==}
 
   prosemirror-schema-list@1.6.1:
     resolution: {integrity: sha512-QiL/QjgCWr+3Mhukm48E5d3XCC8lVEIanixGkXbWKUyxCUGy4ntVffFapmMwQ4vxhZw+8i7117W2N6FSyqyWfA==}
@@ -10998,10 +10971,6 @@ snapshots:
   prosemirror-model@1.26.0:
     dependencies:
       orderedmap: 2.1.1
-
-  prosemirror-schema-basic@1.2.5:
-    dependencies:
-      prosemirror-model: 1.26.0
 
   prosemirror-schema-list@1.6.1:
     dependencies:

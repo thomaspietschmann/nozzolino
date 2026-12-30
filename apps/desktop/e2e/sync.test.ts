@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { _electron as electron } from 'playwright';
+import { _electron as electron } from '@playwright/test';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { launch, cleanup, keepSidebarOpen, MAIN, type TestCtx } from './helpers';
