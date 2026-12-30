@@ -49,15 +49,14 @@ done when parts were missing or broken.
 - Settings have no "Import" or "Export" section of their own; both are buttons under **⚙**
 - The mtime poller on Android runs every 60 s, and the Android app lives in `apps/mobile`, not `apps/android`
 - CI builds and tests Android in `ci.yml`; releases come from `release.yml`
-- The desktop e2e job in CI is informational only
+- The desktop e2e job in CI has to pass, like all others
 
 **Still open:**
 
-- Nothing has been tested on a real Android device; cold start was never measured
-- The release workflows have not run; AppImage and .deb are untried on Linux
+- The Android app was only tested in an emulator, not on a real device; cold start was never measured
+- The release workflows have not run with the current packages; the .deb was only started in a Debian container, the AppImage was only built
 - Folders cannot be renamed or deleted in the app
 - The graph layout gets slow towards 800 notes
-- The **Test** button of the server settings does not check the token
 
 ---
 
