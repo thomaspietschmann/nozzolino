@@ -18,7 +18,8 @@ The token gives full access to all notes on the server.
 
 - **Server:** only in the environment variable `SYNC_TOKEN`.
 - **Desktop:** encrypted with the key ring of the system (GNOME Keyring, KWallet). Without one it is
-  in `settings.json` as plain text, in a file that only your user can read.
+  in `settings.json` as plain text, in a file that only your user can read. If the token field in the
+  settings is empty although you entered a token, the key ring is locked or was changed.
 - **Android:** in the private storage of the app, which other apps cannot read. It is excluded from
   backups. It has no encryption of its own beyond that of the device.
 
@@ -27,6 +28,8 @@ If a device is lost, start the server with a new token and enter it on the other
 ## Running the server safely
 
 - Use a random token: `openssl rand -hex 32`. Shorter ones than 32 characters are refused.
+  Do not use a sentence or a password of your own: anybody who can reach the server can check
+  guesses on their own computer, without being slowed down by the server.
 - Put a reverse proxy with HTTPS in front, or use the server only inside a VPN. Publish the port on
   `127.0.0.1` or on the address of the VPN, as in the [README](README.md#sync-server).
 - The container does not run as root and needs no privileges. `--read-only --cap-drop ALL

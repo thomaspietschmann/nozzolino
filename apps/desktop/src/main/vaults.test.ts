@@ -140,6 +140,24 @@ describe('the sync token', () => {
     expect(await invoke(IPC.SYNC_GET_CONFIG)).toEqual(server);
   });
 
+  it('survives a change of the settings while the keyring is locked', async () => {
+    keyring = 'kwallet6';
+    await openVault(dir('one'));
+    await invoke(IPC.SYNC_SET_CONFIG, server);
+    keyring = null;
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await invoke(IPC.SYNC_SET_CONFIG, { ...server, syncMode: 'none', syncToken: '' });
+    keyring = 'kwallet6';
+    expect(await invoke(IPC.SYNC_GET_CONFIG)).toEqual({ ...server, syncMode: 'none' });
+    // Removing it on purpose works, and another server never gets it.
+    await invoke(IPC.SYNC_SET_CONFIG, { ...server, syncToken: '' });
+    expect(await invoke(IPC.SYNC_GET_CONFIG)).toEqual({ ...server, syncToken: '' });
+    await invoke(IPC.SYNC_SET_CONFIG, server);
+    keyring = null;
+    await invoke(IPC.SYNC_SET_CONFIG, { ...server, serverUrl: 'http://127.0.0.1:2', syncToken: '' });
+    expect(await file()).not.toContain('encryptedToken');
+  });
+
   it('of an earlier version is encrypted at the next start', async () => {
     await openVault(dir('one'));
     await invoke(IPC.SYNC_SET_CONFIG, server);

@@ -84,6 +84,19 @@ export async function getSyncConfig(vaultPath: string): Promise<SyncSettings> {
 
 export async function setSyncConfig(vaultPath: string, config: SyncSettings): Promise<void> {
   const s = await load();
-  s.vaultSync = { ...s.vaultSync, [vaultPath]: config };
+  const old = s.vaultSync?.[vaultPath];
+  const stored: StoredSync = { ...config };
+  // The page got no token to send back if the keyring is locked. Keep it for later, but
+  // never for another server.
+  if (
+    !config.syncToken &&
+    old?.encryptedToken &&
+    old.serverUrl === config.serverUrl &&
+    (await decryptToken(old.encryptedToken)) === null
+  ) {
+    delete stored.syncToken;
+    stored.encryptedToken = old.encryptedToken;
+  }
+  s.vaultSync = { ...s.vaultSync, [vaultPath]: stored };
   await save(s);
 }
