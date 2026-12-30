@@ -1,4 +1,4 @@
-import { ipcMain, dialog } from 'electron';
+import { app, ipcMain, dialog } from 'electron';
 import type { OpenDialogOptions } from 'electron';
 import { IPC } from '@notes-app/common';
 import type { SyncSettings } from '@notes-app/common';
@@ -19,6 +19,8 @@ export function registerIpcHandlers() {
     const result = await showOpenDialog({
       properties: ['openDirectory'],
       title: 'Open vault folder',
+      // Electron would start in Downloads, which is no place for notes.
+      defaultPath: app.getPath('documents'),
     });
     return result.canceled ? null : (result.filePaths[0] ?? null);
   });

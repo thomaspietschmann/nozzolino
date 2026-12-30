@@ -9,9 +9,15 @@ let base = '';
 type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
 const handlers = new Map<string, Handler>();
 let picked: string[] = [];
+let dialogOptions: { defaultPath?: string } = {};
 vi.mock('electron', () => ({
-  app: { getPath: () => join(base, 'userData') },
-  dialog: { showOpenDialog: async () => ({ filePaths: picked }) },
+  app: { getPath: (name: string) => join(base, name) },
+  dialog: {
+    showOpenDialog: async (_win: unknown, options: typeof dialogOptions) => {
+      dialogOptions = options;
+      return { canceled: false, filePaths: picked };
+    },
+  },
   shell: {},
   ipcMain: { handle: (channel: string, handler: Handler) => void handlers.set(channel, handler) },
 }));
@@ -45,6 +51,12 @@ afterEach(async () => {
 });
 
 describe('vaults in the main process', () => {
+  it('starts to look for a vault in the documents, not in the downloads', async () => {
+    picked = [dir('one')];
+    expect(await invoke(IPC.DIALOG_OPEN_FOLDER)).toBe(dir('one'));
+    expect(dialogOptions.defaultPath).toBe(dir('documents'));
+  });
+
   it('inspects a folder until it has been opened once', async () => {
     expect(await invoke(IPC.VAULT_INSPECT, dir('one'))).toMatchObject({ noteCount: 1 });
     await invoke(IPC.VAULT_OPEN, dir('one'));

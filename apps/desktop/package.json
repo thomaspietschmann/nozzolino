@@ -11,13 +11,13 @@
   "author": "Thomas Pietschmann <thomas.pietschmann@gmail.com>",
   "repository": "https://github.com/thomaspietschmann/nozzolino",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "install-electron && electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit",
-    "preview": "electron-vite preview",
+    "preview": "install-electron && electron-vite preview",
     "package": "electron-vite build && electron-builder --publish never",
-    "test:e2e": "playwright test",
-    "test:e2e:ui": "playwright test --ui"
+    "test:e2e": "install-electron && playwright test",
+    "test:e2e:ui": "install-electron && playwright test --ui"
   },
   "dependencies": {
     "@notes-app/common": "workspace:*",
@@ -35,8 +35,8 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
-    "electron": "^35.7.5",
-    "electron-builder": "^25.1.8",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "jszip": "^3.10.2",
     "react": "^19.3.1",

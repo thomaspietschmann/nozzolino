@@ -8,11 +8,12 @@ packages:
 minimumReleaseAge: 4320
 minimumReleaseAgeStrict: true
 
-# Install scripts. Only Electron needs its own, to download the binary: esbuild ships its
-# binary as a package, and the tests on Android use none of the browser drivers.
+# Install scripts. None is needed: Electron's binary is downloaded by `install-electron` in the
+# desktop scripts, esbuild ships its binary as a package, electron-winstaller only matters on
+# Windows, and the tests on Android use none of the browser drivers.
 allowBuilds:
-  electron: true
   appium: false
   edgedriver: false
+  electron-winstaller: false
   esbuild: false
   geckodriver: false

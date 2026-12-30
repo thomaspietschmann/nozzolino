@@ -22,7 +22,7 @@ purpose — be efficient.
 - **Build the desktop app (required before e2e if dist is stale):**
   `pnpm --filter @notes-app/desktop build`
 - **Full suite:** `pnpm --filter @notes-app/desktop test:e2e`
-- **Single spec:** `pnpm --filter @notes-app/desktop exec playwright test e2e/<file>.test.ts`
+- **Single spec:** `pnpm --filter @notes-app/desktop test:e2e e2e/<file>.test.ts`
 - **Single test by name:** add `-g "<test name>"`
 - **More diagnostics on failure:** re-run the failing spec with `--reporter=list` and, if
   needed, read the test file and the component it drives to explain the failure.
