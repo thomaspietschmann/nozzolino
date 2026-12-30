@@ -228,3 +228,15 @@ describe('filterByTags()', () => {
     expect(filterByTags(notes, ['haskell'])).toHaveLength(0);
   });
 });
+
+describe('stripMarkdown on hostile text', () => {
+  it.each(['[', '\n', ' ', '[a](', '`', '*', '_', '- ', '#', '---\n', '1', '>'])(
+    'takes linear time for a long run of %j',
+    (part) => {
+      const text = part.repeat(200_000) + 'x';
+      const start = performance.now();
+      stripMarkdown(text);
+      expect(performance.now() - start).toBeLessThan(2_000);
+    },
+  );
+});

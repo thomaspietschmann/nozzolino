@@ -1,6 +1,6 @@
 import MarkdownIt from 'markdown-it';
 import type { Env, ParserBlock, StateBlock, Token } from 'markdown-it';
-import { WIKILINK_REGEX } from '@notes-app/common';
+import { finder, wikiLinkReader } from '@notes-app/common';
 
 export type { Token };
 type Tokenizer = InstanceType<typeof MarkdownIt>;
@@ -11,9 +11,9 @@ export type MarkdownEnv = Env;
 // The pipes of [[Title||TYPE]] would split a table cell. They are swapped for
 // these noncharacters while markdown-it runs and restored in the tokens.
 const PIPES = '\ufdd0\ufdd1';
-const TYPED_WIKILINK = new RegExp(`(\\[\\[[^\\]|\\n]+)\\|\\|(?=[^\\]\\n]+\\]\\])`, 'g');
-const WIKILINK_AT = new RegExp(WIKILINK_REGEX.source, 'y');
-const FOOTNOTE_REF_AT = /\[\^([^\]\s]+)\]/y;
+const FOOTNOTE_REF = /^\[\^[^\]\s]+\]$/;
+/** Longer text is no label. The limit keeps many `[^` before a distant `]` cheap. */
+const MAX_FOOTNOTE_LABEL = 1000;
 const FOOTNOTE_DEF = /^\[\^([^\]\s]+)\]:/;
 
 const md = createTokenizer();
@@ -88,6 +88,50 @@ function keepSurplusCells(instance: Tokenizer): void {
   );
 }
 
+/** Looks up brackets in the text of an inline state, in linear time for all its positions. */
+interface Brackets {
+  readLink: ReturnType<typeof wikiLinkReader>;
+  nextClosing: ReturnType<typeof finder>;
+  nextNewline: ReturnType<typeof finder>;
+}
+const brackets = new WeakMap<object, Brackets>();
+
+function bracketsIn(state: { src: string }): Brackets {
+  let known = brackets.get(state);
+  if (!known) {
+    // Same length, so positions stay valid.
+    const text = state.src.replaceAll(PIPES, '||');
+    known = {
+      readLink: wikiLinkReader(text),
+      nextClosing: finder(text, ']'),
+      nextNewline: finder(text, '\n'),
+    };
+    brackets.set(state, known);
+  }
+  return known;
+}
+
+/** Swaps the pipes of typed wikilinks for PIPES. */
+function protectPipes(markdown: string): string {
+  const read = wikiLinkReader(markdown);
+  const nextNewline = finder(markdown, '\n');
+  let result = '';
+  let done = 0;
+  let index = markdown.indexOf('[[');
+  while (index !== -1) {
+    const link = read(index);
+    const newline = nextNewline(index);
+    let next = index + 1;
+    if (link?.type && link.separator.endsWith('||') && (newline === -1 || newline >= link.end)) {
+      next = index + 2 + link.title.length + link.separator.length;
+      result += markdown.slice(done, next - 2) + PIPES;
+      done = next;
+    }
+    index = markdown.indexOf('[[', next);
+  }
+  return result + markdown.slice(done);
+}
+
 function addFootnotes(instance: Tokenizer): void {
   instance.block.ruler.before(
     'reference',
@@ -133,11 +177,14 @@ function addFootnotes(instance: Tokenizer): void {
   );
 
   instance.inline.ruler.before('link', 'footnote_ref', (state, silent) => {
-    FOOTNOTE_REF_AT.lastIndex = state.pos;
-    const match = FOOTNOTE_REF_AT.exec(state.src);
-    if (!match) return false;
-    if (!silent) state.push('footnote_ref', '', 0).meta = { label: match[1] };
-    state.pos += match[0].length;
+    if (!state.src.startsWith('[^', state.pos)) return false;
+    const { nextClosing } = bracketsIn(state);
+    const end = nextClosing(state.pos) + 1;
+    if (end === 0 || end - state.pos > MAX_FOOTNOTE_LABEL) return false;
+    const reference = state.src.slice(state.pos, end);
+    if (!FOOTNOTE_REF.test(reference)) return false;
+    if (!silent) state.push('footnote_ref', '', 0).meta = { label: reference.slice(2, -1) };
+    state.pos = end;
     return true;
   });
 }
@@ -146,17 +193,17 @@ function addWikilinks(instance: Tokenizer): void {
   instance.inline.ruler.before('link', 'wikilink', (state, silent) => {
     // `[[[a]]](b)` and `[[^1]](b)` are links around a wikilink or footnote.
     if (!/^\[\[(?![[^])/.test(state.src.slice(state.pos, state.pos + 3))) return false;
-    // Same length, so positions stay valid.
-    WIKILINK_AT.lastIndex = state.pos;
-    const match = WIKILINK_AT.exec(state.src.replaceAll(PIPES, '||'));
-    if (!match || match[0].includes('\n')) return false;
+    const { readLink, nextNewline } = bracketsIn(state);
+    const link = readLink(state.pos);
+    const newline = nextNewline(state.pos);
+    if (!link || link.type === '' || (newline !== -1 && newline < link.end)) return false;
     if (!silent) {
       state.push('wikilink', '', 0).meta = {
-        title: match[1]!.trim(),
-        relationshipType: match[2]?.trim() || null,
+        title: link.title.trim(),
+        relationshipType: link.type?.trim() || null,
       };
     }
-    state.pos += match[0].length;
+    state.pos = link.end;
     return true;
   });
 }
@@ -190,7 +237,7 @@ function restorePipes(tokens: Token[]): void {
 
 /** Tokenizes Markdown into the tokens that `fromMarkdown` maps to the schema. */
 export function tokenize(markdown: string, env: MarkdownEnv = {}): Token[] {
-  const tokens = md.parse(markdown.replace(TYPED_WIKILINK, `$1${PIPES}`), env);
+  const tokens = md.parse(protectPipes(markdown), env);
   restorePipes(tokens);
 
   // Table cells contain bare inline tokens; the schema wants a paragraph in between.

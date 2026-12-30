@@ -1,7 +1,7 @@
 import type { Mark, Node as PmNode, Slice } from 'prosemirror-model';
 import type { Command, EditorState, Transaction } from 'prosemirror-state';
 import { TextSelection } from 'prosemirror-state';
-import { WIKILINK_REGEX } from '@notes-app/common';
+import { WIKILINK_REGEX, wikiLinkReader } from '@notes-app/common';
 import { EXTERNAL_CONTENT } from '../meta.js';
 
 /** One character per leaf node, so that text offsets equal document offsets. */
@@ -9,7 +9,6 @@ export const LEAF = '\ufffc';
 
 /** Longer texts behind `[[` are prose, not a link somebody is typing. */
 const MAX_LINK_TEXT = 200;
-const WIKILINK_AT = new RegExp(WIKILINK_REGEX.source, 'y');
 
 export interface WikilinkAttrs {
   title: string;
@@ -154,14 +153,16 @@ export function convertCompletedLinks(
     state.doc.nodesBetween(Math.max(0, range.from - 1), Math.min(state.doc.content.size, range.to + 1), (block, pos) => {
       if (!block.isTextblock) return true;
       const text = block.textBetween(0, block.content.size, '\n', LEAF);
+      const read = wikiLinkReader(text);
       for (let at = text.indexOf('[['); at >= 0; at = text.indexOf('[[', at + 1)) {
-        WIKILINK_AT.lastIndex = at;
-        const match = WIKILINK_AT.exec(text);
-        if (!match || match[0].includes(LEAF) || match[0].includes('\n')) continue;
-        const attrs = { title: match[1]!.trim(), relationshipType: match[2]?.trim() || null };
+        const link = read(at);
+        if (!link || link.type === '') continue;
+        const source = text.slice(at, link.end);
+        if (source.includes(LEAF) || source.includes('\n')) continue;
+        const attrs = { title: link.title.trim(), relationshipType: link.type?.trim() || null };
         if (!isLinkable(attrs.title, attrs.relationshipType)) continue;
         const from = pos + 1 + at;
-        const to = from + match[0].length;
+        const to = from + source.length;
         const isTouched = from < range.to && to > range.from;
         const isMoved = from >= range.from && to <= range.to && !range.isText;
         if (!isTouched || isMoved) continue;
@@ -169,7 +170,7 @@ export function convertCompletedLinks(
         state.doc.nodesBetween(from, to, (node) => void (isCode ||= isLiteral(node.marks)));
         if (isCode || !acceptsLink(block, state.doc.resolve(from).index())) continue;
         links.set(from, { to, attrs: { ...attrs, title: canonicalTitle(attrs.title) } });
-        at += match[0].length - 1;
+        at += source.length - 1;
       }
       return false;
     });

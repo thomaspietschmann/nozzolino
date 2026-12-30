@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { parseWikiLinks, replaceWikiLinkTarget } from './wikilinks.js';
+import {
+  WIKILINK_REGEX,
+  findInlineLinks,
+  findWikiLinks,
+  parseWikiLinks,
+  replaceWikiLinkTarget,
+} from './wikilinks.js';
 
 describe('parseWikiLinks', () => {
   it('parses a plain wikilink', () => {
@@ -136,5 +142,41 @@ describe('replaceWikiLinkTarget', () => {
     );
 
     expect(result).toBe('See [[My Note]] here.');
+  });
+});
+
+/** Every text of up to `length` characters out of `alphabet`. */
+function* texts(alphabet: string[], length: number): Generator<string> {
+  yield '';
+  if (length === 0) return;
+  for (const rest of texts(alphabet, length - 1)) {
+    for (const char of alphabet) yield char + rest;
+  }
+}
+
+describe('link scanners', () => {
+  it('find what the regular expressions find', () => {
+    const wikilink = new RegExp(WIKILINK_REGEX.source, 'g');
+    const inline = /\[([^\]]*)\]\(([^)]+)\)/g;
+    for (const text of texts(['[[', '[', ']', ']]', '|', '\\', 'a'], 6)) {
+      const found = findWikiLinks(text)
+        .filter(({ type }) => type !== '')
+        .map((m) => [text.slice(m.index, m.end), m.title, m.type ?? undefined]);
+      expect(found, text).toEqual([...text.matchAll(wikilink)].map((m) => [m[0], m[1], m[2]]));
+    }
+    for (const text of texts(['[', ']', '](', ')', 'a'], 6)) {
+      const found = findInlineLinks(text).map((m) => [text.slice(m.index, m.end), m.label, m.target]);
+      expect(found, text).toEqual([...text.matchAll(inline)].map((m) => [m[0], m[1], m[2]]));
+    }
+  });
+
+  it.each(['[', '[[', '[[a||', '[[a|', '[a](', ']', '[[a]'])('read a long run of %s in linear time', (part) => {
+    const text = part.repeat(200_000);
+    const start = performance.now();
+    parseWikiLinks(text);
+    findInlineLinks(text);
+    replaceWikiLinkTarget(text, 'a', 'b');
+    // Took minutes with the regular expressions.
+    expect(performance.now() - start).toBeLessThan(2_000);
   });
 });

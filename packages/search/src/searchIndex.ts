@@ -1,5 +1,5 @@
 import type { NoteRecord, SearchResult, SearchSnippet } from '@notes-app/common';
-import { SEARCH_SNIPPET_LENGTH } from '@notes-app/common';
+import { SEARCH_SNIPPET_LENGTH, findInlineLinks, findWikiLinks, replaceMatches } from '@notes-app/common';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -108,16 +108,17 @@ function matcher(literal: string): RegExp {
  * snippet display and as an additional search text.
  */
 export function stripMarkdown(text: string): string {
+  const withoutCode = text
+    // Fenced code blocks
+    .replace(/```[\s\S]*?```/g, '')
+    // Inline code
+    .replace(/`[^`\n]+`/g, '');
+  // Wikilinks [[Title||type]] or [[Title]] → keep title
+  const withoutWikilinks = replaceMatches(withoutCode, findWikiLinks(withoutCode), (m) => m.title);
+  // Markdown links [text](url) → keep text
+  const links = findInlineLinks(withoutWikilinks).filter(({ label }) => label !== '');
   return (
-    text
-      // Fenced code blocks
-      .replace(/```[\s\S]*?```/g, '')
-      // Inline code
-      .replace(/`[^`\n]+`/g, '')
-      // Wikilinks [[Title||type]] or [[Title]] → keep title
-      .replace(/\[\[([^\]|]+)(?:\|\|[^\]]+)?\]\]/g, '$1')
-      // Markdown links [text](url) → keep text
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    replaceMatches(withoutWikilinks, links, (m) => m.label)
       // Heading markers at line start
       .replace(/^#{1,6}\s+/gm, '')
       // Horizontal rules
@@ -133,9 +134,9 @@ export function stripMarkdown(text: string): string {
       .replace(/_([^_]+)_/g, '$1')
       // Blockquote markers
       .replace(/^>\s*/gm, '')
-      // List markers
-      .replace(/^[\s]*[-*+]\s+/gm, '')
-      .replace(/^[\s]*\d+\.\s+/gm, '')
+      // List markers. Without line breaks: at every empty line \s would run through all others.
+      .replace(/^[^\S\r\n\u2028\u2029]*[-*+]\s+/gm, '')
+      .replace(/^[^\S\r\n\u2028\u2029]*\d+\.\s+/gm, '')
       // Collapse whitespace
       .replace(/\s+/g, ' ')
       .trim()

@@ -1,4 +1,4 @@
-import { parseFrontmatter, posixBasename } from '@notes-app/common';
+import { findInlineLinks, parseFrontmatter, posixBasename } from '@notes-app/common';
 import type { ImportSource } from './ImportSource.js';
 import type { AnytypeObject } from './model.js';
 import { safeDecode } from './naming.js';
@@ -32,12 +32,6 @@ function toStringArray(value: unknown): string[] {
   const s = String(value);
   return s.length > 0 ? [s] : [];
 }
-
-/** Regex: markdown inline link: [label](target), but not an image */
-const MD_LINK_RE = /(?<!!)\[([^\]]*)\]\(([^)]+)\)/g;
-
-/** Regex: markdown image: ![alt](src) */
-const MD_IMG_RE = /!\[([^\]]*)\]\(([^)]+)\)/g;
 
 /**
  * Parses an Anytype Markdown export bundle and returns structured objects.
@@ -97,28 +91,28 @@ export async function parseAnytypeBundle(source: ImportSource): Promise<AnytypeO
 
     // Links: inline [label](target.md)
     const links: AnytypeObject['links'] = [];
-    const linkMatches = [...body.matchAll(MD_LINK_RE)];
+    const linkMatches = findInlineLinks(body, (i) => body[i - 1] !== '!');
     for (const m of linkMatches) {
-      const rawTarget = m[2] ?? '';
+      const rawTarget = m.target;
       const decoded = safeDecode(rawTarget);
       if (decoded.endsWith('.md') && !isFilesPath(decoded)) {
-        links.push({ targetRef: rawTarget, label: m[1] ?? '' });
+        links.push({ targetRef: rawTarget, label: m.label });
       }
     }
 
     // Attachments: images + non-.md links that point into the bundle
     const attachments: AnytypeObject['attachments'] = [];
     const addAttachment = (target: string) => {
-      const ref = target.replace(/\s+"[^"]*"$/, ''); // drop a link title
+      const ref = target.replace(/(?<!\s)\s+"[^"]*"$/, ''); // drop a link title
       if (!isExternalRef(ref)) attachments.push({ ref });
     };
 
     // Images (always attachments)
-    for (const m of body.matchAll(MD_IMG_RE)) addAttachment(m[2] ?? '');
+    for (const m of findInlineLinks(body, (i) => body[i - 1] === '!')) addAttachment(m.target);
 
     // Re-scan links but pick non-.md targets
     for (const m of linkMatches) {
-      const rawTarget = m[2] ?? '';
+      const rawTarget = m.target;
       const decoded = safeDecode(rawTarget);
       if (!decoded.endsWith('.md') || isFilesPath(decoded)) addAttachment(rawTarget);
     }
