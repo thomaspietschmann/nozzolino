@@ -54,6 +54,12 @@
     "files": [
       "dist/**"
     ],
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true
+    },
     "linux": {
       "target": [
         "AppImage",
