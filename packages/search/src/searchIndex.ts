@@ -33,26 +33,19 @@ export function buildIndex(notes: NoteRecord[]): SearchIndex {
 // ─── Query ────────────────────────────────────────────────────────────────────
 
 /**
- * Case-insensitive exact substring search over title and body. Every
- * whitespace-separated term must occur; no query syntax, stemming or fuzziness.
- * Title hits rank first.
+ * Case-insensitive exact substring search over title and body: the query counts as one
+ * piece of text, without query syntax, stemming or fuzziness. Title hits rank first.
  */
 export function search(searchIdx: SearchIndex, rawQuery: string): SearchResult[] {
   const phrase = normalize(rawQuery);
   if (!phrase) return [];
 
-  const terms = phrase.split(' ').map(matcher);
-  const phraseRe = matcher(phrase);
+  const re = matcher(phrase);
 
   const results: SearchResult[] = [];
   for (const { note, title, body } of searchIdx.entries) {
-    const found = terms.every((re) => re.test(title) || body.some((text) => re.test(text)));
-    if (!found) continue;
-
-    const score =
-      (phraseRe.test(title) ? 4 : 0) +
-      (terms.every((re) => re.test(title)) ? 2 : 0) +
-      (body.some((text) => phraseRe.test(text)) ? 1 : 0);
+    const score = (re.test(title) ? 2 : 0) + (body.some((text) => re.test(text)) ? 1 : 0);
+    if (score === 0) continue;
 
     results.push({
       noteId: note.id,
@@ -69,30 +62,24 @@ export function search(searchIdx: SearchIndex, rawQuery: string): SearchResult[]
 
 /**
  * Extract a ~SEARCH_SNIPPET_LENGTH char excerpt around the first occurrence of
- * the query (or of its first term found in the body). Returns plain text parts;
- * the caller decides how to highlight `match`.
+ * the query. Returns plain text parts; the caller decides how to highlight `match`.
  */
 export function makeSnippet(bodyText: string, query: string): SearchSnippet {
   const plain = normalize(stripMarkdown(bodyText));
   const phrase = normalize(query);
-  const needles = phrase ? [phrase, ...phrase.split(' ')] : [];
-  const sources = [plain, rawText(bodyText)];
 
-  for (const needle of needles) {
-    const re = matcher(needle);
-    for (const text of sources) {
-      const hit = re.exec(text);
-      if (!hit) continue;
+  for (const text of phrase ? [plain, rawText(bodyText)] : []) {
+    const hit = matcher(phrase).exec(text);
+    if (!hit) continue;
 
-      const matchEnd = hit.index + hit[0].length;
-      const start = Math.max(0, hit.index - Math.floor(SEARCH_SNIPPET_LENGTH / 2));
-      const end = Math.max(matchEnd, Math.min(text.length, start + SEARCH_SNIPPET_LENGTH));
-      return {
-        before: (start > 0 ? '…' : '') + text.slice(start, hit.index),
-        match: hit[0],
-        after: text.slice(matchEnd, end) + (end < text.length ? '…' : ''),
-      };
-    }
+    const matchEnd = hit.index + hit[0].length;
+    const start = Math.max(0, hit.index - Math.floor(SEARCH_SNIPPET_LENGTH / 2));
+    const end = Math.max(matchEnd, Math.min(text.length, start + SEARCH_SNIPPET_LENGTH));
+    return {
+      before: (start > 0 ? '…' : '') + text.slice(start, hit.index),
+      match: hit[0],
+      after: text.slice(matchEnd, end) + (end < text.length ? '…' : ''),
+    };
   }
 
   // No body match (e.g. title-only hit) — show the opening

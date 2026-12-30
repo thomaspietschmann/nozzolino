@@ -1,9 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm } from 'fs/promises';
+import { mkdtemp, readdir, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { parseFrontmatter } from '@notes-app/common';
 import type { VaultFS } from './VaultFS.js';
+import { atomicWrite } from './atomicWrite.js';
 import { MemoryVaultFS } from './MemoryVaultFS.js';
 import { NodeVaultFS } from './NodeVaultFS.js';
 import { buildVaultIndex } from './VaultIndex.js';
@@ -25,6 +26,20 @@ let ids = 0;
 async function makeCtx(vaultFS: VaultFS): Promise<VaultOpsContext> {
   return { vaultFS, index: await buildVaultIndex(vaultFS), generateId: () => `gen-${++ids}` };
 }
+
+describe('a save that fails at the last step', () => {
+  it.each([
+    [true, ['A.md']],
+    // Android restores the note from this file, see VaultFiles.recover.
+    [false, ['.A.md.tmp']],
+  ])('with the note still there: %s', async (present, left) => {
+    const vaultFS = new NodeVaultFS(dir);
+    if (present) await vaultFS.writeFile('A.md', 'old');
+    vaultFS.renameFile = () => Promise.reject(new Error('disk full'));
+    await expect(atomicWrite(vaultFS, 'A.md', 'new')).rejects.toThrow('disk full');
+    expect(await readdir(dir)).toEqual(left);
+  });
+});
 
 const note = (id: string, body: string) => `---\nid: ${id}\ntags: []\n---\n${body}`;
 

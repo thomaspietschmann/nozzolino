@@ -84,7 +84,8 @@ Good to know:
 
 - Android 7.0 or newer.
 - You pick the vault folder with the Android folder picker.
-- A sync server needs `https://` with a certificate that Android trusts. See below.
+- A sync server needs `https://` with a certificate that Android trusts, except at home or in a
+  VPN. See below.
 - Background sync is not punctual. Android decides when it runs.
 
 ---
@@ -122,11 +123,12 @@ docker run -d --restart unless-stopped \
 
 3. In the app, open the sidebar, click **⚙**, pick **Server**, enter URL and token, click **Save**.
 
-Plain `http://` works on the desktop only. Do not use it over the internet: the token would be
-readable. Android also rejects self-signed certificates and private certificate authorities.
+**Without HTTPS:** plain `http://` is fine inside a VPN such as WireGuard, because the VPN encrypts
+it. Do not use it over the internet: the token would be readable. The Android app therefore accepts
+`http://` only for private addresses, for example `http://10.0.0.2:8080` or `http://nas.lan:8080`.
+Android also rejects self-signed certificates and private certificate authorities.
 
-The **Test** button only checks that the server answers. It does not check the token. If the
-token is wrong, the status dot in the top right corner turns red.
+The **Test** button checks the address and the token.
 
 Files larger than 50 MB are not accepted by the server.
 

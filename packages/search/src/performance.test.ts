@@ -25,7 +25,7 @@ describe(`search with ${COUNT} notes`, () => {
 
     start = performance.now();
     expect(search(index, 'marker-799')).toHaveLength(1);
-    expect(search(index, 'invoice garden')).toHaveLength(COUNT);
+    expect(search(index, 'invoice meeting')).toHaveLength(COUNT);
     expect(matchTags(notes, 'tag-3').length).toBeGreaterThan(1);
     expect(performance.now() - start).toBeLessThan(2000);
   });

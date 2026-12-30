@@ -79,7 +79,9 @@ start while `SYNC_TOKEN` is missing, blank or `changeme`. `/api/health` needs no
 under `/api/files` does. Uploads are limited to 50 MB. CORS is open for all origins, because the
 Android WebView calls the API from `https://localhost`; access is protected by the token alone.
 HTTPS is handled by a reverse proxy (Caddy or nginx) in front of the container. Android requires
-`https://` with a publicly trusted certificate.
+`https://` with a publicly trusted certificate, or a private address: requirements.md allows sync
+through WireGuard, where HTTPS is not needed. Android itself can only allow or forbid plain HTTP as a
+whole, so it is allowed there and the app checks the address (`serverUrl.ts`, `serverUrlAllowed`).
 
 ### Sync status
 

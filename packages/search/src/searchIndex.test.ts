@@ -136,9 +136,13 @@ describe('search() — exact substring', () => {
     expect(ids(query)).toEqual(['2']);
   });
 
-  it('requires every term', () => {
-    expect(ids('running categories')).toEqual([]);
-    expect(ids('databases running')).toEqual(['1']);
+  it('takes several words as one piece of text (requirements.md: exact substring)', () => {
+    const words = buildIndex([
+      makeNote({ id: 'exact', title: 'A', bodyText: 'we keep\nrunning databases here' }),
+      makeNote({ id: 'apart', title: 'B', bodyText: 'databases that are running' }),
+    ]);
+    expect(search(words, 'ning data').map((r) => r.noteId)).toEqual(['exact']);
+    expect(search(words, 'databases running')).toEqual([]);
   });
 
   it('ranks title hits first', () => {

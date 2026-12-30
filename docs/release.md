@@ -89,7 +89,8 @@ authenticates requests with `SYNC_TOKEN`.
 
 `SYNC_TOKEN` is mandatory: the server refuses to start when it is missing, blank or
 `changeme`. The server speaks plain HTTP, so publish it only through a reverse proxy
-with HTTPS. The Android app requires `https://` with a publicly trusted certificate.
+with HTTPS. The Android app requires `https://` with a publicly trusted certificate,
+unless the server has a private address (home network or VPN).
 
 ## Android limits
 

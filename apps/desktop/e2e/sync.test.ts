@@ -13,13 +13,21 @@ tags: []
 Body.
 `;
 
-/** Minimal stand-in for the sync server: only /api/health is needed here. */
+/** Minimal stand-in for the sync server: health, and the token check of the Test button. */
 function startStubServer(): Promise<{ server: Server; url: string }> {
   return new Promise((resolve) => {
     const server = createServer((req, res) => {
       if (req.url === '/api/health') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ ok: true, version: 'e2e' }));
+        return;
+      }
+      if (req.headers.authorization !== 'Bearer tok') {
+        res.writeHead(401).end();
+        return;
+      }
+      if (req.url !== '/api/files') {
+        res.writeHead(404).end();
         return;
       }
       res.writeHead(200, { 'Content-Type': 'application/json' });
@@ -65,6 +73,10 @@ test.describe('M7 sync settings', () => {
     await page.getByTestId('sync-test-connection').click();
 
     await expect(page.getByTestId('sync-test-result')).toContainText('Connected (ve2e)');
+
+    await page.getByTestId('sync-server-token').fill('wrong');
+    await page.getByTestId('sync-test-connection').click();
+    await expect(page.getByTestId('sync-test-result')).toContainText('rejected the token');
   });
 
   test('test-connection reports failure for an unreachable server', async () => {

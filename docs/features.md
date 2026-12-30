@@ -163,7 +163,7 @@ Open the **metadata panel** via the command palette (`Ctrl+K` → "Toggle metada
 
 Press **`Ctrl+K`** (`⌘K`) to open the command palette at any time.
 
-- **Search** — type to search titles and note text. It finds exact parts of words, ignores upper and lower case, and does not guess (no fuzzy search). With several words, each must occur. Title hits come first. The result shows the text around the match.
+- **Search** — type to search titles and note text. It finds exact parts of words, ignores upper and lower case, and does not guess (no fuzzy search). Several words must occur exactly like that, one after the other. Title hits come first. The result shows the text around the match.
 - **Find a tag** — type a tag name to see the tag and its notes.
 - **Filter by tag** — tap a tag chip below the search bar to narrow results to notes with that tag.
 - **Navigate** — use `↑`/`↓` to move through results, `Enter` to open, `Esc` to close.
@@ -246,7 +246,7 @@ The app supports two sync mechanisms (choose under **Settings → Sync**):
 Open the sidebar **⚙ Settings** panel → **Sync** and pick a mode:
 
 - **Syncthing** — the app only watches files and resolves conflicts; transport is handled externally.
-- **Server** — enter the server **URL** and **token**, then **Save**. **Test** only checks that the server answers, not the token. The app syncs when
+- **Server** — enter the server **URL** and **token**, then **Save**. **Test** checks both. The app syncs when
   it starts, about two seconds after each save, as soon as the network is back, and every 60 seconds
   to pick up changes from other devices. To sync by hand, click the status dot → **Sync now**, or pull
   down the note list or a note on a touch screen.
@@ -292,9 +292,12 @@ docker run -d --restart unless-stopped \
 Put **HTTPS** in front of it with a reverse proxy (Caddy, nginx). The server itself speaks
 plain HTTP. In the app, set **Server**, URL = your `https://` address, token = `SYNC_TOKEN`.
 
-- The Android app does not connect to plain `http://` addresses, and it does not accept
-  self-signed certificates or private certificate authorities.
-- The desktop app accepts `http://`, which is only reasonable inside a trusted network or VPN.
+- Without HTTPS, use the server only inside a VPN such as WireGuard (which encrypts the traffic) or
+  a network you trust. Start the container with the VPN address, e.g. `-p 10.0.0.2:8080:8080`.
+- The Android app accepts `http://` only for private addresses: `10.x`, `172.16-31.x`, `192.168.x`,
+  `100.64-127.x` (Tailscale), private IPv6, and names that end in `.local`, `.lan`, `.internal` or
+  `.home.arpa`. It never accepts self-signed certificates or private certificate authorities.
+- The desktop app accepts every `http://` address and shows a warning.
 - Files larger than 50 MB are rejected by the server.
 
 ### Sync status dot
