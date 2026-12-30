@@ -63,3 +63,31 @@ fun isMassDelete(deletes: Int, knownCount: Int, localCount: Int, serverCount: In
     if (localCount == 0 || serverCount == 0) return true
     return deletes > MAX_UNQUESTIONED_DELETES && deletes * 2 > knownCount
 }
+
+/**
+ * How many of the deleted paths in [gone] turned up elsewhere on the same side, as after
+ * moving notes to another folder: a new file with the same content, or a note with the same
+ * name, because moving rewrites its relative links. [arrived] maps each new path to its etag,
+ * which may be unknown. Each new file accounts for one deletion. Same rule as findMoved in
+ * packages/sync.
+ */
+fun countMoved(gone: List<String>, known: Map<String, String>, arrived: Map<String, String?>): Int {
+    fun nameOf(path: String) =
+        if (path.endsWith(".md")) "name:${path.substringAfterLast('/')}" else null
+    val byKey = HashMap<String, MutableList<String>>()
+    for ((path, etag) in arrived) {
+        for (key in listOfNotNull(etag?.let { "etag:$it" }, nameOf(path))) {
+            byKey.getOrPut(key) { ArrayList() }.add(path)
+        }
+    }
+    val used = HashSet<String>()
+    var moved = 0
+    for (path in gone) {
+        val found = listOfNotNull("etag:${known[path]}", nameOf(path))
+            .flatMap { byKey[it].orEmpty() }
+            .firstOrNull { it !in used } ?: continue
+        used.add(found)
+        moved++
+    }
+    return moved
+}

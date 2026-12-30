@@ -165,6 +165,31 @@ class SyncPassTest {
     }
 
     @Test
+    fun movedNotesAreNoMassDeletion() {
+        for (i in 1..8) synced("$i.md", "$i")
+        // Six moved on the phone; one of them also got rewritten links.
+        for (i in 1..6) tree.remove("$i.md")
+        for (i in 1..5) tree.put("sub/$i.md", "$i")
+        tree.put("sub/6.md", "rewritten")
+        assertEquals(PassResult.Done(emptyList(), emptyList()), run())
+        assertEquals((1..6).map { "sub/$it.md" }.toSet() + setOf("7.md", "8.md"), server.files.keys)
+
+        // And back again on the server side.
+        for (i in 1..6) server.files["$i.md"] = server.files.remove("sub/$i.md")!!
+        assertEquals(PassResult.Done(emptyList(), emptyList()), run())
+        assertEquals((1..8).map { "$it.md" }.toSet(), tree.files())
+    }
+
+    @Test
+    fun onlyFilesThatAreReallyGoneCount() {
+        for (i in 1..10) synced("$i.md", "$i")
+        for (i in 1..8) tree.remove("$i.md")
+        for (i in 1..2) tree.put("sub/$i.md", "$i")
+        assertEquals(PassResult.Held(6), run())
+        assertEquals(10, server.files.size)
+    }
+
+    @Test
     fun failedListingsAbortBeforeAnyChange() {
         synced("sub/A.md", "1")
         synced("B.md", "1")

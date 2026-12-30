@@ -48,14 +48,20 @@ class SyncPass(
             .filter { it !in skipped }
             .associateWith { decide(local[it], known[it], remote[it]) }
 
-        val deletes = plan.values.count {
-            it == SyncAction.DELETE_LOCAL || it == SyncAction.DELETE_REMOTE
-        }
+        val goneLocally = plan.filterValues { it == SyncAction.DELETE_REMOTE }.keys.toList()
+        val goneRemotely = plan.filterValues { it == SyncAction.DELETE_LOCAL }.keys.toList()
+        var deletes = goneLocally.size + goneRemotely.size
         val present = remote.keys + localPaths
         val knownCount = known.keys.count { it in present }
-        if (isMassDelete(deletes, knownCount, localPaths.size, remote.size)) {
-            return PassResult.Held(deletes)
+        fun suspicious() = isMassDelete(deletes, knownCount, localPaths.size, remote.size)
+        // Moved files are not missing. An empty side stays suspicious whatever was moved.
+        if (suspicious() && localPaths.isNotEmpty() && remote.isNotEmpty()) {
+            val onlyLocal = localPaths.filter { it !in remote && it !in known }
+            val onlyRemote = remote.keys.filter { it !in localPaths && it !in known }
+            deletes -= countMoved(goneLocally, known, onlyLocal.associateWith { local[it] })
+            deletes -= countMoved(goneRemotely, known, onlyRemote.associateWith { remote[it] })
         }
+        if (suspicious()) return PassResult.Held(deletes)
 
         val conflicts = ArrayList<String>()
         for ((path, action) in plan) {
