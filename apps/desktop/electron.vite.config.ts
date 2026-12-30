@@ -1,14 +1,13 @@
 import { createRequire } from 'module';
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite';
+import { defineConfig } from 'electron-vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
-import { devCsp } from '../../scripts/viteDevCsp';
+import { devCsp } from '../../scripts/viteDevCsp.ts';
 
 const _require = createRequire(import.meta.url);
 
 export default defineConfig({
   main: {
-    plugins: [externalizeDepsPlugin()],
     resolve: {
       alias: {
         '@notes-app/common': resolve('../../packages/common/src/index.ts'),
@@ -21,7 +20,6 @@ export default defineConfig({
     },
   },
   preload: {
-    plugins: [externalizeDepsPlugin()],
     resolve: {
       alias: {
         '@notes-app/common': resolve('../../packages/common/src/index.ts'),

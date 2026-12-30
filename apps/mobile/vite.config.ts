@@ -2,7 +2,7 @@ import { createRequire } from 'module';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { resolve } from 'path';
-import { devCsp } from '../../scripts/viteDevCsp';
+import { devCsp } from '../../scripts/viteDevCsp.ts';
 
 const _require = createRequire(import.meta.url);
 
