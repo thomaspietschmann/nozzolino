@@ -312,6 +312,24 @@ describe('starting a sync', () => {
     expect(forced()).toHaveLength(2);
   });
 
+  it('also while text was selected before, but not while selecting', async () => {
+    await start();
+    await act(() => state().selectNote('a'));
+    const editor = container.querySelector('.prose-editor')!;
+    const text = editor.querySelector('p')!.firstChild!;
+    getSelection()!.setBaseAndExtent(text, 0, text, 2);
+    drag(editor, [0, 150]);
+    await settle();
+    expect(forced()).toHaveLength(1);
+
+    touch('touchstart', 100, 100, editor);
+    getSelection()!.setBaseAndExtent(text, 0, text, 4);
+    touch('touchmove', 100, 250, editor);
+    touch('touchend', 100, 250, editor);
+    await settle();
+    expect(forced()).toHaveLength(1);
+  });
+
   it('but not by scrolling, swiping or a short pull', async () => {
     await start();
     const row = find('note-row')!;
@@ -372,6 +390,16 @@ describe('held deletions', () => {
     expect(calls.at(-1)).toEqual(['sync:resolveHeldDeletes', 'delete', held]);
     report({ status: 'synced' });
     expect(find('held-deletes')).toBeNull();
+  });
+});
+
+describe('the conflict banner', () => {
+  it('opens the versions by a tap on its text', async () => {
+    await start();
+    emit('vault:conflictDetected', conflict());
+    await act(() => state().selectNote('a'));
+    await click([...find('conflict-banner')!.querySelectorAll('span')].at(-1));
+    expect(find('conflict-resolver')).not.toBeNull();
   });
 });
 

@@ -32,6 +32,7 @@ Object.assign(window, {
 
 const { useStore } = await import('../store.js');
 const { GraphView } = await import('./GraphView.js');
+const { goBack } = await import('../back.js');
 
 const note = (title: string, outlinks: Outlink[] = []): NoteRecord => ({
   id: title,
@@ -152,6 +153,27 @@ describe('clicking a node', () => {
     await tap('B');
     expect(text('graph-outgoing')).toBe('Links to (1)C(hosts)');
     expect(useStore.getState().activeNoteId).toBe('B');
+  });
+
+  it('shows the note itself, without taking the focus', async () => {
+    mount('A');
+    await tap('B');
+    expect(container.querySelector('[data-testid="graph-note"] .ProseMirror')?.textContent).toBe('body');
+    expect(document.activeElement).toBe(document.body);
+    act(() => expect(goBack()).toBe(true));
+    expect(text('graph-relations')).toBeNull();
+  });
+});
+
+describe('when the space for the graph changes', () => {
+  it('fits it again until the user has touched it', () => {
+    mount('A');
+    const fit = vi.spyOn(graph(), 'fit');
+    act(() => void graph().emit('resize'));
+    expect(fit).toHaveBeenCalledTimes(1);
+    act(() => void graph().emit('tapstart'));
+    act(() => void graph().emit('resize'));
+    expect(fit).toHaveBeenCalledTimes(1);
   });
 });
 

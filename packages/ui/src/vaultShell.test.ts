@@ -83,6 +83,7 @@ const handlers: Record<string, (...args: never[]) => unknown> = {
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 Element.prototype.scrollIntoView = () => {};
+Range.prototype.getClientRects = () => [new DOMRect(0, 0, 1, 1)] as unknown as DOMRectList;
 Object.assign(window, {
   electronAPI: {
     invoke: async (channel: string, ...args: never[]) => {
@@ -102,6 +103,7 @@ const { useStore } = await import('./store.js');
 const { useVaultUi } = await import('./vaultUi.js');
 const { firstEmoji } = await import('./components/EmojiPicker.js');
 const { App } = await import('./App.js');
+const { goBack } = await import('./back.js');
 const initialState = useStore.getState();
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -278,6 +280,16 @@ describe('new note', () => {
     expect($('.ProseMirror')!.contains(document.activeElement)).toBe(true);
   });
 
+  it('has its title selected although another note was open', async () => {
+    seed('Other.md', 'text');
+    await start();
+    await act(() => state().selectNote('id-Other.md'));
+    await act(async () => void (await state().createNote()));
+    const title = $<HTMLInputElement>('input[aria-label="Note title"]')!;
+    expect(document.activeElement).toBe(title);
+    expect(title.value.slice(title.selectionStart!, title.selectionEnd!)).toBe('Untitled');
+  });
+
   it('Escape keeps the title', async () => {
     await start();
     await act(() => state().createNote());
@@ -303,7 +315,126 @@ describe('new note', () => {
   });
 });
 
+describe('the Back button of Android', () => {
+  const back = async () => {
+    let handled = false;
+    act(() => {
+      handled = goBack();
+    });
+    await settle();
+    return handled;
+  };
+
+  it('closes what is open, the topmost first, and then leaves the app', async () => {
+    seed('A.md');
+    await start();
+    await act(() => state().selectNote('id-A.md'));
+    expect(await back()).toBe(false);
+
+    await act(() => state().setGraphOpen(true));
+    act(() => state().setSidebarOpen(true));
+    await click($('button[title="Switch vault"]'));
+    act(() => state().setSearchOpen(true));
+    const open = () => [
+      state().graphOpen,
+      state().sidebarOpen,
+      useVaultUi.getState().dialog !== null,
+      state().searchOpen,
+    ];
+    for (let left = 4; left > 0; left--) {
+      expect(open().filter(Boolean)).toHaveLength(left);
+      expect(open()[left - 1]).toBe(true);
+      expect(await back()).toBe(true);
+    }
+    expect(open()).toEqual([false, false, false, false]);
+    expect(await back()).toBe(false);
+  });
+
+  it.each([
+    ['menu', '[data-testid="note-menu-toggle"]', 'Delete note'],
+    ['emoji', 'button[title="Add emoji"]', 'Type or paste an emoji'],
+    ['sync panel', '[data-testid="sync-dot"]', 'Sync status'],
+    ['attach menu', 'button[title="Insert image or link file"]', 'Link file…'],
+    ['metadata', '[data-testid="note-menu-toggle"]', 'metadata-scrim'],
+  ])('closes the %s', async (name, opener, shown) => {
+    seed('A.md');
+    await start();
+    await act(() => state().selectNote('id-A.md'));
+    await click($(opener));
+    if (name === 'metadata') await click(byText('Tags and details'));
+    expect(document.body.innerHTML).toContain(shown);
+    expect(await back()).toBe(true);
+    expect(await back()).toBe(false);
+  });
+});
+
+describe('images and files', () => {
+  const open = async () => {
+    seed('A.md', 'text');
+    await start();
+    await act(() => state().selectNote('id-A.md'));
+  };
+  const choose = async (label: string) => {
+    await click($('button[title="Insert image or link file"]'));
+    await click(all('[role=menuitem]').find((e) => e.textContent === label)!);
+  };
+  const pick = async (...picked: File[]) => {
+    const files = $<HTMLInputElement>('input[type=file]')!;
+    Object.defineProperty(files, 'files', { value: picked });
+    await act(async () => void files.dispatchEvent(new Event(picked.length ? 'change' : 'cancel')));
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    expect($('input[type=file]')).toBeNull();
+  };
+  const saved = async () => {
+    await act(async () => void (await state().flushPendingEdits()));
+    return files.get('A.md')!.body;
+  };
+
+  it('a chosen image is stored like a pasted one', async () => {
+    handlers['image:save'] = (_data: string, ext: string, note: string) => `${note.slice(0, -3)}/1.${ext}`;
+    await open();
+    await choose('Insert image…');
+    expect($<HTMLInputElement>('input[type=file]')!.accept).toBe('image/*');
+    await pick(new File(['x'], 'p.png', { type: 'image/png' }));
+    expect(called('image:save')).toEqual([[btoa('x'), 'png', 'A.md']]);
+    expect(await saved()).toBe('![](A/1.png)text\n');
+    await choose('Insert image…');
+    await pick();
+    expect(state().notice).toBeNull();
+  });
+
+  it('a chosen file is linked', async () => {
+    handlers['link:pickFile'] = () => ({ name: 'x.pdf', href: '../x.pdf' });
+    await open();
+    await choose('Link file…');
+    expect(called('link:pickFile')).toEqual([['A.md']]);
+    expect(await saved()).toBe('[x.pdf](../x.pdf)text\n');
+  });
+
+  it('failures are shown, also of a link that cannot be opened', async () => {
+    const fail = () => Promise.reject(new Error('no access'));
+    Object.assign(handlers, { 'link:pickFile': fail, 'link:open': fail });
+    await open();
+    await choose('Link file…');
+    expect(state().notice?.text).toBe('Could not link the file: no access');
+    files.get('A.md')!.body = '[x](../x.pdf)';
+    await act(() => state().discardPendingEdits());
+    $('.ProseMirror a')!.dispatchEvent(
+      new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }),
+    );
+    await settle();
+    expect(state().notice?.text).toBe('Could not open the link: no access');
+  });
+});
+
 describe('sidebar', () => {
+  it('has its close button next to the others, not above them', async () => {
+    await start();
+    const close = $('button[aria-label="Close sidebar"]')!;
+    expect(close.parentElement).toBe($('button[title="Settings"]')!.parentElement);
+    expect(close.className).not.toContain('absolute');
+  });
+
   it('is hidden at first, opens by button and shortcut, and hides when a note is opened', async () => {
     seed('A.md');
     await start();
