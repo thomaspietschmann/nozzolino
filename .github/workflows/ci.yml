@@ -127,7 +127,7 @@ jobs:
 
   e2e-desktop:
     runs-on: ubuntu-latest
-    # Informational: full Electron e2e is authoritative locally (76/76 green).
+    # Informational: the full Electron e2e run is authoritative locally.
     # Headless xvfb mishandles some modifier-key shortcuts, so don't block CI on it.
     continue-on-error: true
     # A release would wait for it although its result does not count.
