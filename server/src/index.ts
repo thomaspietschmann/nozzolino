@@ -21,7 +21,11 @@ function loadConfigOrExit(): ServerConfig {
 const config = loadConfigOrExit();
 const app = buildApp({ vaultDir: config.vaultDir, syncToken: config.syncToken });
 
-const server = app.listen(config.port, () => {
+const server = app.listen(config.port, (err) => {
+  if (err) {
+    console.error(`Refusing to start: ${err.message}`);
+    process.exit(1);
+  }
   console.log(
     `notes-app sync server v${getVersion()} listening on :${config.port} (vault: ${config.vaultDir})`,
   );

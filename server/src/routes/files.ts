@@ -1,7 +1,15 @@
 import { Router } from 'express';
-import { asyncHandler } from '../errors';
+import type { Request } from 'express';
 import type { FileStore } from '../store';
 import { sanitizeRelPath } from '../paths';
+
+/** The remaining path including slashes; also none, so that it gets a 400 like other bad paths. */
+const ANY_PATH = '/{*path}';
+
+/** Express hands over the decoded segments. */
+function requestedPath(req: Request<{ path?: string[] }>): string {
+  return req.params.path?.join('/') ?? '';
+}
 
 /**
  * File sync routes (ADR-0009):
@@ -14,14 +22,13 @@ import { sanitizeRelPath } from '../paths';
 export function filesRouter(store: FileStore): Router {
   const router = Router();
 
-  router.get('/', asyncHandler(async (_req, res) => {
+  router.get('/', async (_req, res) => {
     const list = await store.list();
     res.json(list);
-  }));
+  });
 
-  // `*` captures the remaining path including slashes.
-  router.get('/*', asyncHandler(async (req, res) => {
-    const rel = sanitizeRelPath((req.params as Record<string, string>)[0] ?? '');
+  router.get(ANY_PATH, async (req, res) => {
+    const rel = sanitizeRelPath(requestedPath(req));
     if (rel == null) {
       res.status(400).json({ error: 'invalid path' });
       return;
@@ -34,10 +41,10 @@ export function filesRouter(store: FileStore): Router {
     res.setHeader('ETag', result.etag);
     res.setHeader('Content-Type', 'application/octet-stream');
     res.send(result.content);
-  }));
+  });
 
-  router.put('/*', asyncHandler(async (req, res) => {
-    const rel = sanitizeRelPath((req.params as Record<string, string>)[0] ?? '');
+  router.put(ANY_PATH, async (req, res) => {
+    const rel = sanitizeRelPath(requestedPath(req));
     if (rel == null) {
       res.status(400).json({ error: 'invalid path' });
       return;
@@ -60,10 +67,10 @@ export function filesRouter(store: FileStore): Router {
       res.setHeader('ETag', entry.etag);
       res.json(entry);
     });
-  }));
+  });
 
-  router.delete('/*', asyncHandler(async (req, res) => {
-    const rel = sanitizeRelPath((req.params as Record<string, string>)[0] ?? '');
+  router.delete(ANY_PATH, async (req, res) => {
+    const rel = sanitizeRelPath(requestedPath(req));
     if (rel == null) {
       res.status(400).json({ error: 'invalid path' });
       return;
@@ -84,7 +91,7 @@ export function filesRouter(store: FileStore): Router {
       }
       res.json({ ok: true });
     });
-  }));
+  });
 
   return router;
 }

@@ -1,4 +1,4 @@
-import type { NextFunction, Request, RequestHandler, Response } from 'express';
+import type { NextFunction, Request, Response } from 'express';
 
 /** An error that maps to a specific HTTP status. */
 export class HttpError extends Error {
@@ -8,15 +8,6 @@ export class HttpError extends Error {
   ) {
     super(message);
   }
-}
-
-/** Forwards rejections of an async handler to the error middleware (Express 4 does not). */
-export function asyncHandler(
-  fn: (req: Request, res: Response) => Promise<void>,
-): RequestHandler {
-  return (req, res, next) => {
-    fn(req, res).catch(next);
-  };
 }
 
 /** JSON error responses; keeps the status of HTTP errors (e.g. 413), 500 otherwise. */

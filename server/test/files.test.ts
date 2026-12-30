@@ -142,6 +142,9 @@ describe('/api/files', () => {
       (await request(app).get('/api/files/.meta/foo.md.json').set('Authorization', AUTH))
         .status,
     ).toBe(400);
+    for (const method of ['put', 'delete'] as const) {
+      expect((await request(app)[method]('/api/files').set('Authorization', AUTH)).status).toBe(400);
+    }
     // Files under .meta are never listed.
     await request(app).put('/api/files/real.md').set('Authorization', AUTH).send('real');
     const list = await request(app).get('/api/files').set('Authorization', AUTH);
