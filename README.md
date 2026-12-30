@@ -4,7 +4,7 @@
 > This is an early, experimental personal project. It has **not** been audited or
 > hardened for production use. Expect bugs, breaking changes, and rough edges.
 > **Keep backups of your vault** — sync and import can modify or overwrite files.
-> The Android background sync in particular has not been validated on real devices yet.
+> The Android app was only tested in an emulator, not on a real device yet.
 
 A self-hosted, cross-platform note-taking app for personal use. Notes are stored as plain Markdown files on disk — no proprietary database, no vendor lock-in. Sync runs through your own Syncthing setup or a self-hosted server you control.
 
@@ -155,7 +155,8 @@ pnpm --filter @notes-app/desktop test:e2e     # desktop (Playwright)
 pnpm --filter @notes-app/mobile-e2e test      # Android (Appium, needs an emulator)
 ```
 
-The Android tests with Appium have not been run against the current version.
+The Android tests were last run in an emulator with Android 17 (API 37). See
+[`apps/mobile/e2e-mobile/README.md`](apps/mobile/e2e-mobile/README.md).
 
 ---
 
@@ -181,7 +182,7 @@ notes-app/
 
 See [`docs/roadmap.md`](docs/roadmap.md) for the build plan and what is still missing.
 The features of milestones M0–M8 are built. Several were only finished later.
-Nothing was tested on a real Android device yet.
+The Android app was only tested in an emulator, not on a real device yet.
 
 ---
 

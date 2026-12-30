@@ -48,31 +48,28 @@ pnpm test:gestures
 ```
 
 The specs reset the settings of the app (`pm clear`) and use their own folders
-`NotesE2E…` in the internal storage. Your notes stay, but the app forgets which vault was
+`NotesE2E…` in the internal storage and files of that name in Downloads. Your notes stay, but the app forgets which vault was
 open. Typing on the on-screen keyboard expects Gboard in English.
 
 With several devices connected, choose one with `ANDROID_UDID=emulator-5554 pnpm test`.
 
 ### Sync tests
 
-`sync.e2e.ts` is skipped unless it knows a server. The app only accepts HTTPS, so put a
-proxy with a certificate of your own CA in front of the bundled server:
+`sync.e2e.ts` is skipped unless it knows a server. `10.0.2.2` is this computer as seen from the
+emulator, a private address, so plain `http://` works:
 
 ```bash
 # server/ in Docker, with an empty folder as its vault
 docker build -t notes-app-test-server server
-docker network create notes-app-test
-docker run -d --name notes-app-test-server --network notes-app-test \
-  -e SYNC_TOKEN=e2e-token -v "$VAULT_DIR":/data notes-app-test-server
-# plus any HTTPS proxy, e.g. nginx on port 18443; its certificate needs
-# subjectAltName=IP:10.0.2.2, which is this computer as seen from the emulator
+docker run -d --name notes-app-test-server --user "$(id -u):$(id -g)" \
+  -e SYNC_TOKEN=e2e-token -v "$VAULT_DIR":/data -p 127.0.0.1:18099:8080 notes-app-test-server
 
-# a debug APK that trusts the CA; release builds never do
-./gradlew assembleDebug installDebug -PtestCa=/path/to/ca.crt
-
-E2E_SYNC_URL=https://10.0.2.2:18443 E2E_SYNC_TOKEN=e2e-token \
+E2E_SYNC_URL=http://10.0.2.2:18099 E2E_SYNC_TOKEN=e2e-token \
   E2E_SYNC_VAULT="$VAULT_DIR" pnpm test     # deletes the contents of VAULT_DIR
 ```
+
+For HTTPS with a certificate of your own CA, build a debug APK that trusts it (release builds
+never do): `./gradlew assembleDebug installDebug -PtestCa=/path/to/ca.crt`.
 
 Appium server is started automatically by the `@wdio/appium-service` — no
 separate `appium &` needed.

@@ -100,4 +100,4 @@ unless the server has a private address (home network or VPN).
 ## Not yet verified
 
 The workflows have not run on GitHub yet. The .deb and the AppImage were only tried in a
-Debian container (arm64) without the Chromium sandbox, not on a real desktop or on Ubuntu, and nothing has been tested on a real Android device.
+Debian container (arm64) without the Chromium sandbox, not on a real desktop or on Ubuntu. The Android app was only tested in an emulator.

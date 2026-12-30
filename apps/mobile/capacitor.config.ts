@@ -9,7 +9,7 @@ const config: CapacitorConfig = {
     // serverUrl.ts in packages/sync decides which http:// addresses are used.
     allowMixedContent: true,
   },
-  // The app is always dark, so the system bars need light icons.
+  // The system bars are dark in both themes, so they need light icons.
   plugins: { SystemBars: { style: 'DARK' } },
 };
 

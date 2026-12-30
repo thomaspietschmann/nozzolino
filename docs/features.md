@@ -18,7 +18,7 @@ This guide covers everything the notes app can do, how to use it, and all keyboa
 10. [Sync & conflicts](#sync--conflicts)
 11. [Export](#export)
 12. [Import from Anytype](#import-from-anytype)
-13. [Image paste](#image-paste)
+13. [Images](#images)
 14. [Themes & accent colour](#themes--accent-colour)
 15. [Keyboard shortcut reference](#keyboard-shortcut-reference)
 16. [Markdown autoformat reference](#markdown-autoformat-reference)
@@ -134,7 +134,17 @@ While the cursor is in a table, a toolbar above it adds and removes rows and col
 
 ### Links to files and web pages
 
-Type `[text](url)`, paste a URL over selected text, or drop a file from your file manager onto the note. On the desktop, dropped files are linked with a relative path, not copied; dropped images are embedded. `Ctrl/⌘+click` (or a tap on Android) opens the link in your browser or in the default app for the file. The app asks before it opens files outside of the vault.
+Type `[text](url)`, paste a URL over selected text, or drop a file from your file manager onto the note. **📎 → Link file…** in the note header lets you choose a file, also on Android. On the desktop, dropped files are linked with a relative path, not copied; dropped images are embedded. `Ctrl/⌘+click` (or a tap on Android) opens the link in your browser or in the default app for the file. The desktop app asks before it opens files outside of the vault.
+
+On Android, a file inside the vault gets a relative link, which works on all your devices. The link to any other file is an address that only this phone understands (`content://…`). Other devices show a message instead of opening it. The same happens if the file was moved or deleted. Relative links that lead out of the vault cannot be opened on Android, because the app has access to the vault folder only.
+
+### Opening Markdown files from other apps
+
+On Linux and Android you can open a `.md` file with Notes from a file manager. If it belongs to a vault that the app knows, its note opens. If not, the desktop app offers to open its folder as a vault. Android gives the app access to this one file only, so there the app offers to copy it into the open vault as a new note. The file itself is not changed.
+
+### Markdown at the cursor
+
+The Markdown characters are hidden, except where the cursor is: `**`, `*`, `` ` `` and `~~` around the text, the address of a link, `##` in front of a heading, `>` in front of a quote and the bullet of a list item. They only show how the text is stored. To change them, use the shortcuts or type the pattern. Numbers and checkboxes of lists stay as they are.
 
 ### What happens to Markdown written elsewhere
 
@@ -163,13 +173,13 @@ Open the **metadata panel** via the command palette (`Ctrl+K` → "Toggle metada
 
 Press **`Ctrl+K`** (`⌘K`) to open the command palette at any time.
 
-- **Search** — type to search titles and note text. It finds exact parts of words, ignores upper and lower case, and does not guess (no fuzzy search). Several words must occur exactly like that, one after the other. Title hits come first. The result shows the text around the match.
+- **Search** — type to search titles and note text. It finds exact parts of words, ignores upper and lower case, and does not guess (no fuzzy search). Several words must occur exactly like that, one after the other. Title hits come first. The result shows the text around the match. In the opened note the hit is marked until you type or move the cursor.
 - **Find a tag** — type a tag name to see the tag and its notes.
 - **Filter by tag** — tap a tag chip below the search bar to narrow results to notes with that tag.
 - **Navigate** — use `↑`/`↓` to move through results, `Enter` to open, `Esc` to close.
 - **Actions** — at the bottom of the palette you'll find vault-wide actions:
   - **New note** — creates a note (uses the current search text as the title).
-  - **Add relationship…** and **Insert table** — for the open note.
+  - **Add relationship…**, **Insert table**, **Insert image…** and **Link file…** — for the open note.
   - **Move note to folder…**, **New folder…**, **Switch vault…**
   - **Open / close graph view**
   - **Toggle metadata panel** — opens/closes the frontmatter & backlinks panel.
@@ -184,7 +194,7 @@ Press **`Ctrl+G`** (`⌘G`) or click **⬡** to open or close the graph. It star
 
 - **Pan** — drag the canvas.
 - **Zoom** — scroll wheel, pinch, or the **+** / **−** / **⊡** buttons.
-- **Click a node** — adds its neighbours, opens the note behind the graph and lists its outgoing and incoming links. From that list you can jump to another note or open one.
+- **Click a node** — adds its neighbours and shows the note next to the graph (on a phone below it), together with its outgoing and incoming links. You can edit the note there. **Open note** closes the graph.
 - **Depth** — **−** and **+** next to "Depth" show fewer or more steps of neighbours. On a phone, pinching far out or far in does the same.
 - **Full graph / Neighbours** — switches between the whole vault and the neighbourhood.
 - **Relationship types** — click the chips, or type in the field and press `Enter`. `Esc` in the field clears the filter.
@@ -214,6 +224,8 @@ Click the smiley next to the note's title, or in the metadata panel, and choose 
 ## File tree & navigation
 
 The sidebar is hidden while you write. Open or hide it with the **☰** button or `Ctrl+\` / `⌘\` (the key next to Enter on many non-US keyboards). On Android you can also swipe from the left edge.
+
+Android's **Back** closes what is open on top of the note: a dialog, a menu, the sidebar, the graph. If nothing is open, it leaves the app.
 
 At its top you can filter all notes by title and tag. Click **A–Z** for the **folder tree**, where notes inside subfolders of your vault appear nested under their folder.
 
@@ -321,7 +333,7 @@ With Syncthing the dot is never green, because the app cannot see how far Syncth
 
 ### Conflicts
 
-When the same note is edited on two devices between syncs, a conflict file (`.sync-conflict-…`) appears in the vault. The app detects this and shows a **conflict banner** above the editor. Click **"Review versions"** to see both versions side by side, edit the merged result, and click **"Mark as resolved"**.
+When the same note is edited on two devices between syncs, a conflict file (`.sync-conflict-…`) appears in the vault. The app detects this and shows a **conflict banner** above the editor. Tap the banner to see both versions side by side, edit the merged result, and click **"Mark as resolved"**.
 
 The merge view covers only the note area. You can look at other notes in between; your merge text is kept until the conflict is resolved, also across a restart. If a newer version of the note arrives while you are merging, the app says so and keeps that version as another conflict.
 
@@ -349,9 +361,9 @@ copied into `files/`. Existing notes and files are never overwritten. See
 
 ---
 
-## Image paste
+## Images
 
-Paste an image (from clipboard) directly into the editor. The app saves it as a file in a sibling folder named after the note and inserts a Markdown `![](note-name/image.png)` link relative to the note. Renaming or moving the note takes the folder along and updates the links.
+Paste an image, drop it onto the note, or choose one with **📎 → Insert image…** (on Android from your photos). The app saves it as a file in a sibling folder named after the note and inserts a Markdown `![](note-name/image.png)` link relative to the note. Renaming or moving the note takes the folder along and updates the links.
 
 ---
 

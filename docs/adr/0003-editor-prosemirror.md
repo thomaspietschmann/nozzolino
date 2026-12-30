@@ -43,7 +43,7 @@ The editor is the most complex component. Key requirements that constrain the ch
 
 | Plugin | Purpose |
 |---|---|
-| `cursorReveal` | Shows raw syntax at the cursor position only |
+| `cursorReveal` | Shows raw syntax at the cursor position only: marks, links, headings, quotes, bullets. Decorations and CSS, not text: the syntax cannot be edited, and numbers and checkboxes stay |
 | `wikilinkAutocomplete` | Suggestions for note titles after `[[` and relationship types after `\|\|` |
 | `wikilink` | Marks links to missing notes and offers to create them |
 | `syntaxHighlight` | `highlight.js` decorations in code blocks (no DOM mutation) |
