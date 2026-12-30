@@ -14,15 +14,13 @@ Runs on **Linux desktop** (Electron) and **Android** (Capacitor). Both platforms
 
 ## Screenshots
 
-These pictures are from an older version. The app looks different today.
-
-| Note editor | Rich Markdown |
+| Note list by month, with tags and emojis | Editor: tables, tasks, code and Markdown at the cursor |
 |---|---|
-| ![Note list with sidebar](apps/desktop/docs/screenshots/02-note-list.png) | ![Markdown note with headings, lists and wikilinks](apps/desktop/docs/screenshots/03-markdown.png) |
+| ![Sidebar with notes grouped by month and a recipe with links](apps/desktop/docs/screenshots/02-note-list.png) | ![Note with task list, table, quote and highlighted code; the bold text at the cursor shows its asterisks](apps/desktop/docs/screenshots/03-markdown.png) |
 
-| Full-text search | Graph view |
+| Full-text search | Graph view with named links |
 |---|---|
-| ![Command palette search](apps/desktop/docs/screenshots/04-search.png) | ![Wikilink graph](apps/desktop/docs/screenshots/05-graph.png) |
+| ![Search for "water" with snippets from five notes](apps/desktop/docs/screenshots/04-search.png) | ![Graph of seven notes shown as emojis, joined by named arrows](apps/desktop/docs/screenshots/05-graph.png) |
 
 ---
 
