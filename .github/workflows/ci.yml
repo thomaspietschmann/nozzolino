@@ -43,6 +43,9 @@ jobs:
       - name: Type check (mobile)
         run: pnpm --filter @notes-app/mobile typecheck
 
+      - name: Typecheck (mobile-e2e)
+        run: pnpm --filter @notes-app/mobile-e2e typecheck
+
       - name: Lint
         run: pnpm lint
 
