@@ -52,6 +52,17 @@ export function ContextMenu({ menu, onClose }: { menu: MenuState | null; onClose
   );
 }
 
+/** Deletes a note after asking; every delete action of the UI goes through here. */
+export async function confirmDeleteNote(noteId: string): Promise<void> {
+  const note = useStore.getState().notes.find((n) => n.id === noteId);
+  if (!note || !window.confirm(`Delete “${note.title}”?`)) return;
+  try {
+    await useStore.getState().deleteNote(noteId);
+  } catch (err) {
+    useStore.getState().setNotice({ text: `Could not delete: ${String(err)}`, isError: true });
+  }
+}
+
 export function noteMenuItems(noteId: string): MenuItem[] {
   return [
     {
@@ -61,7 +72,7 @@ export function noteMenuItems(noteId: string): MenuItem[] {
     {
       label: 'Delete note',
       danger: true,
-      run: () => void useStore.getState().deleteNote(noteId),
+      run: () => void confirmDeleteNote(noteId),
     },
   ];
 }

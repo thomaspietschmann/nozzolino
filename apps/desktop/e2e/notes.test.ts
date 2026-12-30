@@ -70,6 +70,7 @@ test('deleting a note removes it from the sidebar', async () => {
   // BrandNew was created by the previous test. Delete it via the sidebar
   // right-click context menu → "Delete note".
   await sidebar(ctx.page).getByText('BrandNew').click({ button: 'right' });
+  ctx.page.once('dialog', (dialog) => void dialog.accept());
   await ctx.page.getByText('Delete note').click();
   await expect(sidebar(ctx.page).getByText('BrandNew')).toBeHidden({ timeout: 5_000 });
 });

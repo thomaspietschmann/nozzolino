@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useStore } from '../store.js';
+import { confirmDeleteNote } from './ContextMenu.js';
 
 /** Actions for the open note that otherwise need a keyboard or a right click. */
 export function NoteMenu({ buttonClass }: { buttonClass: string }) {
-  const { activeNoteId, notes, deleteNote } = useStore();
+  const { activeNoteId, notes } = useStore();
   const [menuOpen, setMenuOpen] = useState(false);
   const note = notes.find((n) => n.id === activeNoteId);
 
@@ -14,16 +15,6 @@ export function NoteMenu({ buttonClass }: { buttonClass: string }) {
     // The panel belongs to the editor view, which the graph hides.
     if (graphOpen) await setGraphOpen(false);
     if (!graphOpen || !showFrontmatterPanel) toggleFrontmatterPanel();
-  };
-
-  const onDelete = async () => {
-    setMenuOpen(false);
-    if (!note || !window.confirm(`Delete “${note.title}”?`)) return;
-    try {
-      await deleteNote(note.id);
-    } catch (err) {
-      useStore.getState().setNotice({ text: `Could not delete: ${String(err)}`, isError: true });
-    }
   };
 
   if (!note) return null;
@@ -51,7 +42,10 @@ export function NoteMenu({ buttonClass }: { buttonClass: string }) {
             <button
               data-testid="note-delete"
               className="w-full text-left px-4 py-3 text-red-500 dark:text-red-400"
-              onClick={() => void onDelete()}
+              onClick={() => {
+                setMenuOpen(false);
+                void confirmDeleteNote(note.id);
+              }}
             >
               Delete note
             </button>
