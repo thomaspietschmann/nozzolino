@@ -57,9 +57,9 @@ emulator, a private address, so plain `http://` works:
 # server/ in Docker, with an empty folder as its vault
 docker build -t notes-app-test-server server
 docker run -d --name notes-app-test-server --user "$(id -u):$(id -g)" \
-  -e SYNC_TOKEN=e2e-token -v "$VAULT_DIR":/data -p 127.0.0.1:18099:8080 notes-app-test-server
+  -e SYNC_TOKEN=e2e-token-of-at-least-32-characters -v "$VAULT_DIR":/data -p 127.0.0.1:18099:8080 notes-app-test-server
 
-E2E_SYNC_URL=http://10.0.2.2:18099 E2E_SYNC_TOKEN=e2e-token \
+E2E_SYNC_URL=http://10.0.2.2:18099 E2E_SYNC_TOKEN=e2e-token-of-at-least-32-characters \
   E2E_SYNC_VAULT="$VAULT_DIR" pnpm test     # deletes the contents of VAULT_DIR
 ```
 

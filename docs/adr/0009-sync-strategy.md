@@ -73,15 +73,24 @@ No three-way merge, no CRDT. Manual merge only.
 
 #### OCI image
 
-See `server/Dockerfile` (multi-stage, `node:22-alpine`, `VAULT_DIR=/data`, `PORT=8080`).
+See `server/Dockerfile` (multi-stage, `node:26-alpine` pinned to a digest, runs as `node`, `VAULT_DIR=/data`, `PORT=8080`).
 A `docker run` with `SYNC_TOKEN` and a volume mount is the whole deployment. The server refuses to
-start while `SYNC_TOKEN` is missing, blank or `changeme`. `/api/health` needs no token; everything
+start while `SYNC_TOKEN` is missing or shorter than 32 characters. `/api/health` needs no token; everything
 under `/api/files` does. Uploads are limited to 50 MB. CORS is open for all origins, because the
 Android WebView calls the API from `https://localhost`; access is protected by the token alone.
 HTTPS is handled by a reverse proxy (Caddy or nginx) in front of the container. Android requires
 `https://` with a publicly trusted certificate, or a private address: requirements.md allows sync
 through WireGuard, where HTTPS is not needed. Android itself can only allow or forbid plain HTTP as a
 whole, so it is allowed there and the app checks the address (`serverUrl.ts`, `serverUrlAllowed`).
+
+#### Proof of the server over plain HTTP
+
+Private addresses exist in every network, so in a hotel another device may answer at `10.0.0.2`.
+Before the token is sent over `http://` (except to the same computer), the client calls
+`GET /api/health?challenge=<32 hex digits>`. The server adds `proof`, the HMAC-SHA256 with the token
+as key over `"notes-app sync server\n" + challenge`. Without the right proof nothing is sent. A proof
+counts for 30 seconds. This does not encrypt anything and does not stop somebody who relays the
+traffic: that takes HTTPS or a VPN.
 
 ### Sync status
 
@@ -115,6 +124,7 @@ Conflicts and failed saves turn the dot red in every mode.
 - **Atomic writes** mean the app briefly creates a `.tmp` file next to a note on save.
   Syncthing ignores such files if the user adds `*.tmp` to the Syncthing ignore list.
   This is a recommendation to document, not an automatic configuration.
-- **No rate limiting** on the sync server. This is a single-user, self-hosted server.
+- **No rate limiting** on the sync server, apart from half a second of delay after a wrong token.
+  Blocking addresses would lock out the owner behind a reverse proxy, where all clients share one. This is a single-user, self-hosted server.
   Rate limiting would add complexity with no security benefit. (This overrides
   `action-items.md` Phase 12 item 3.)

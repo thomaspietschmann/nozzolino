@@ -116,9 +116,10 @@ docker run -d --restart unless-stopped \
   notes-sync-server
 ```
 
-1. **`SYNC_TOKEN` is required.** The server does not start without it.
+1. **`SYNC_TOKEN` is required**, with at least 32 characters. The server does not start without it.
    `--user` makes the files yours, so that you or Syncthing can edit them. The folder must belong
    to you. If the server ran without `--user` before, run `sudo chown -R "$(id -u):$(id -g)"` on it.
+   Without `--user` the server runs as the user `node` (id 1000), not as root.
 2. **Use HTTPS.** Put a reverse proxy in front of the server. With
    [Caddy](https://caddyserver.com/) this is the whole config:
 
@@ -132,7 +133,9 @@ docker run -d --restart unless-stopped \
 
 **Without HTTPS:** plain `http://` is fine inside a VPN such as WireGuard, because the VPN encrypts
 it. Do not use it over the internet: the token would be readable. The Android app therefore accepts
-`http://` only for private addresses, for example `http://10.0.0.2:8080` or `http://nas.lan:8080`.
+`http://` only for private addresses, for example `http://10.0.0.2:8080`, `http://nas.lan:8080` or `http://nas:8080`.
+Over `http://` the apps first ask the server to prove that it knows the token. Servers from before
+this check cannot do that, so update the server together with the apps.
 Android also rejects self-signed certificates and private certificate authorities.
 
 The **Test** button checks the address and the token.
@@ -195,6 +198,12 @@ The Android app was only tested in an emulator, not on a real device yet.
 
 ---
 
+## Security
+
+[`SECURITY.md`](SECURITY.md) explains what is protected, how the token is stored and what the limits are.
+
+---
+
 ## Contributing
 
 This is a personal project. There is no contribution process.
@@ -203,4 +212,5 @@ This is a personal project. There is no contribution process.
 
 ## License
 
-[MIT](LICENSE) — use, change and share it freely.
+[MIT](LICENSE) — use, change and share it freely. The licenses of the packages in the app are listed
+under **Keyboard shortcuts → Third-party licenses**.

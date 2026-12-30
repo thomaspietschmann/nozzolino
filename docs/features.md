@@ -134,9 +134,9 @@ While the cursor is in a table, a toolbar above it adds and removes rows and col
 
 ### Links to files and web pages
 
-Type `[text](url)`, paste a URL over selected text, or drop a file from your file manager onto the note. **📎 → Link file…** in the note header lets you choose a file, also on Android. On the desktop, dropped files are linked with a relative path, not copied; dropped images are embedded. `Ctrl/⌘+click` (or a tap on Android) opens the link in your browser or in the default app for the file. The desktop app asks before it opens files outside of the vault.
+Type `[text](url)`, paste a URL over selected text, or drop a file from your file manager onto the note. **📎 → Link file…** in the note header lets you choose a file, also on Android. On the desktop, dropped files are linked with a relative path, not copied; dropped images are embedded. `Ctrl/⌘+click` (or a tap on Android) opens the link in your browser or in the default app for the file. The desktop app opens documents, pictures, audio and video of the vault directly. It asks before it opens any other type (HTML, scripts, programs, unknown types) and before files outside of the vault.
 
-On Android, a file inside the vault gets a relative link, which works on all your devices. The link to any other file is an address that only this phone understands (`content://…`). Other devices show a message instead of opening it. The same happens if the file was moved or deleted. Relative links that lead out of the vault cannot be opened on Android, because the app has access to the vault folder only.
+On Android, a file inside the vault gets a relative link, which works on all your devices. The link to any other file is an address that only this phone understands (`content://…`). Other devices show a message instead of opening it. The same happens if the file was moved or deleted. Android limits how many such files an app may remember: when about 100 are linked (480 from Android 11), the app asks you to copy the file into the vault instead. Relative links that lead out of the vault cannot be opened on Android, because the app has access to the vault folder only.
 
 ### Opening Markdown files from other apps
 
@@ -289,7 +289,8 @@ that first sync has finished. With Syncthing, background sync is Syncthing's job
 ### Running the bundled sync server
 
 The server is one small container for a single user. `SYNC_TOKEN` is required: without it,
-or with `changeme`, the server does not start. Use a long random value (`openssl rand -hex 32`).
+or with less than 32 characters, the server does not start. Use a random value
+(`openssl rand -hex 32`). If your old token is shorter, change it on the server and in every app.
 
 After a release the image is on GHCR (or build it with `docker build -t notes-sync-server ./server`):
 
@@ -303,7 +304,9 @@ docker run -d --restart unless-stopped \
 ```
 
 With `--user` the files belong to you, so that you or Syncthing can edit them too. The folder must
-belong to you before the first start.
+belong to you before the first start. Without `--user` the server runs as `node` (id 1000). A folder
+or volume from an older version belongs to root then: change its owner, or the server stops at the
+start and says so. Symbolic links in the folder are not followed.
 
 Put **HTTPS** in front of it with a reverse proxy (Caddy, nginx). The server itself speaks
 plain HTTP. In the app, set **Server**, URL = your `https://` address, token = `SYNC_TOKEN`.
@@ -311,9 +314,12 @@ plain HTTP. In the app, set **Server**, URL = your `https://` address, token = `
 - Without HTTPS, use the server only inside a VPN such as WireGuard (which encrypts the traffic) or
   a network you trust. Start the container with the VPN address, e.g. `-p 10.0.0.2:8080:8080`.
 - The Android app accepts `http://` only for private addresses: `10.x`, `172.16-31.x`, `192.168.x`,
-  `100.64-127.x` (Tailscale), private IPv6, and names that end in `.local`, `.lan`, `.internal` or
-  `.home.arpa`. It never accepts self-signed certificates or private certificate authorities.
+  `100.64-127.x` (Tailscale), private IPv6, names without a dot (`nas`), and names that end in
+  `.local`, `.lan`, `.internal` or `.home.arpa`. It never accepts self-signed certificates or private certificate authorities.
 - The desktop app accepts every `http://` address and shows a warning.
+- Over `http://` both apps ask the server to prove that it knows the token before they send it. In a
+  foreign network another device could have the address of your server. Older servers cannot answer
+  that: update the server together with the apps.
 - Files larger than 50 MB are rejected by the server.
 
 ### Sync status dot
