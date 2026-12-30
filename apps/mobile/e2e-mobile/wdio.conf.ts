@@ -19,6 +19,8 @@ export const config: Options.Testrunner = {
   },
 
   port: 4723,
+  // The spec files share one device.
+  maxInstances: 1,
 
   services: [
     [
@@ -45,13 +47,15 @@ export const config: Options.Testrunner = {
       // Keep SAF permissions and saved vault URI between test runs.
       // Remove this to test the first-open / SAF-picker flow.
       'appium:noReset': true,
+      // Set ANDROID_UDID to choose between several connected devices.
+      ...(process.env.ANDROID_UDID ? { 'appium:udid': process.env.ANDROID_UDID } : {}),
       'appium:newCommandTimeout': 120,
       // Uncomment to reinstall the APK on each run:
       // 'appium:app': APK_PATH,
     },
   ],
 
-  logLevel: 'info',
+  logLevel: 'warn',
   bail: 0,
   waitforTimeout: 15000,
   connectionRetryTimeout: 120000,
