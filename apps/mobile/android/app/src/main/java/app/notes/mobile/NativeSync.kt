@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit
 /** Sync settings forwarded by the JS bridge through [SyncPlugin.setConfig]. */
 data class SyncConfig(val mode: String, val url: String, val token: String, val vaultUri: String) {
     val isRunnable: Boolean
-        get() = mode == "server" && url.isNotEmpty() && token.isNotEmpty() && vaultUri.isNotEmpty()
+        get() = mode == "server" && serverUrlAllowed(url) && token.isNotEmpty() && vaultUri.isNotEmpty()
 
     fun save(context: Context) {
         prefs(context).edit()

@@ -234,6 +234,20 @@ class VaultFilesTest {
     }
 
     @Test
+    fun leftoverTempFilesDoNotReviveNotesThatAreGone() {
+        for (name in listOf("Deleted", "Synced", "Renamed", "Moved")) {
+            tree.put("$name.md", "new")
+            tree.put(".$name.md.tmp", "old")
+        }
+        files.delete("Deleted.md")
+        files.deleteIf("Synced.md", "new".etag())
+        files.rename("Renamed.md", "Other.md")
+        files.move("Moved.md", "sub/Moved.md")
+        files.recover()
+        assertEquals(setOf("Other.md", "sub/Moved.md"), tree.files())
+    }
+
+    @Test
     fun leftoverBackupsDoNotReviveDeletedNotes() {
         tree.put("A.md", "current")
         tree.put(".A.md.notes-bak", "old")

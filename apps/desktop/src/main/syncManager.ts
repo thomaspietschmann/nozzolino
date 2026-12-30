@@ -168,13 +168,13 @@ export async function forceSync(remind = true): Promise<void> {
   await engine?.syncOnce({ remind });
 }
 
-/** Tests a server URL + token by hitting /api/health. */
+/** Tests a server URL and token. */
 export async function testConnection(
   url: string,
   token: string,
 ): Promise<{ ok: boolean; version?: string; error?: string }> {
   try {
-    const res = await new SyncClient(url, token).health();
+    const res = await new SyncClient(url, token).test();
     return { ok: res.ok, version: res.version };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };

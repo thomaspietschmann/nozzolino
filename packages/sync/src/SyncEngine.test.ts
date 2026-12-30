@@ -867,6 +867,79 @@ describe('SyncEngine safety', () => {
     expect(statuses).toEqual(['syncing']);
   });
 
+  it('does not report a delete after stop(), which would hit the next vault', async () => {
+    await seedSynced(server, fs, cache, 'a.md', 'b.md');
+    server.files.delete('a.md');
+    const onLocalDelete = vi.fn();
+    const remove = fs.deleteFile.bind(fs);
+    fs.deleteFile = async (path) => {
+      engine.stop();
+      return remove(path);
+    };
+    const engine = new SyncEngine({
+      client: server,
+      fs,
+      cache,
+      hash: sha256Hex16,
+      onConflict: async () => {},
+      onStatus: () => {},
+      onLocalDelete,
+    });
+    await engine.syncOnce();
+    expect(await fs.exists('a.md')).toBe(false);
+    expect(onLocalDelete).not.toHaveBeenCalled();
+  });
+
+  // ── Notes that are not UTF-8 ──────────────────────────────────────────────
+
+  /** Text access to a file that only has bytes decodes them, as Node and Android do. */
+  class DecodingFS extends MemoryVaultFS {
+    override async readFile(path: string): Promise<string> {
+      const bytes = this.getBytes(path);
+      return bytes ? new TextDecoder().decode(bytes) : super.readFile(path);
+    }
+  }
+  class DecodingServer extends FakeServer {
+    override async getFile(path: string) {
+      const bytes = this.binaries.get(path);
+      if (!bytes) return super.getFile(path);
+      return { content: new TextDecoder().decode(bytes), etag: await sha256Hex16Bytes(bytes) };
+    }
+  }
+  const latin1 = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
+
+  it('carries notes in another encoding unchanged, in both directions', async () => {
+    const bytesFs = new DecodingFS();
+    const bytesServer = new DecodingServer();
+    bytesServer.binaries.set('Pulled.md', latin1('M\xfcll'));
+    bytesFs.seedBinary('Pushed.md', latin1('\xdcbung'));
+    bytesFs.seed('Literal.md', 'a real \uFFFD');
+    bytesFs.readBinaryFile = async (path) =>
+      bytesToBase64(bytesFs.getBytes(path) ?? new TextEncoder().encode(await bytesFs.readFile(path)));
+    const { engine } = makeEngine(bytesServer, bytesFs, cache);
+    for (let pass = 0; pass < 2; pass++) {
+      const result = await engine.syncOnce();
+      expect(result.failed).toEqual([]);
+      expect(result.status).toBe('synced');
+      expect(result.pushed.length + result.pulled.length).toBe(pass === 0 ? 3 : 0);
+    }
+    expect(bytesFs.getBytes('Pulled.md')).toEqual(latin1('M\xfcll'));
+    expect(bytesServer.binaries.get('Pushed.md')).toEqual(latin1('\xdcbung'));
+    expect(bytesServer.files.get('Literal.md')).toBe('a real \uFFFD');
+  });
+
+  it('keeps both versions of such a note when both sides changed', async () => {
+    const bytesFs = new DecodingFS();
+    const bytesServer = new DecodingServer();
+    bytesServer.binaries.set('A.md', latin1('M\xfcll'));
+    bytesFs.seedBinary('A.md', latin1('\xdcbung'));
+    const { engine } = makeEngine(bytesServer, bytesFs, cache);
+    const { attachmentCopies } = await engine.syncOnce();
+    expect(attachmentCopies).toHaveLength(1);
+    expect(bytesFs.getBytes(attachmentCopies[0]!)).toEqual(latin1('\xdcbung'));
+    expect(bytesFs.getBytes('A.md')).toEqual(latin1('M\xfcll'));
+  });
+
   // ── Case-insensitive file systems (macOS) ─────────────────────────────────
 
   /** Resolves names like APFS: any spelling finds the file, listings show the real one. */

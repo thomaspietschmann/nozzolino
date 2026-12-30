@@ -1,5 +1,7 @@
 package app.notes.mobile
 
+import java.io.IOException
+
 sealed class PassResult {
     data class Done(val conflicts: List<String>, val failed: List<String>) : PassResult()
 
@@ -84,7 +86,12 @@ class SyncPass(
             SyncAction.FORGET -> known.remove(path)
             SyncAction.CONFLICT -> return false
             SyncAction.PULL -> {
-                val bytes = server.get(path) ?: return false
+                val download = server.get(path) ?: return false
+                val bytes = download.bytes
+                // Not a login or error page of a proxy, and nothing truncated.
+                if (etagOf(bytes) != (download.etag ?: remote)) {
+                    throw IOException("downloaded content does not match its etag")
+                }
                 if (!mayContinue() || !files.replaceIf(path, local, bytes)) return false
                 known[path] = etagOf(bytes)
             }

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Cleartext stays forbidden, as in every other build. -->
-    <base-config cleartextTrafficPermitted="false">
+    <!-- Apart from the test CA like network_security_config.xml. -->
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
             <!-- Copied from the path in -PtestCa. -->

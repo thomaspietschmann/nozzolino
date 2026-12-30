@@ -17,6 +17,8 @@ const REQUEST_TIMEOUT_MS = 60_000;
 const HEALTH_TIMEOUT_MS = 15_000;
 /** Attachments get extra time as if the connection were this slow (bytes per second). */
 const MIN_TRANSFER_RATE = 50_000;
+/** Never synced, because it is hidden, so it does not exist on the server. */
+const PROBE_PATH = '.connection-test';
 /** For a response body whose size is not announced. */
 const UNKNOWN_SIZE_TIMEOUT_MS = 10 * 60_000;
 
@@ -134,6 +136,27 @@ export class SyncClient implements SyncTransport {
     const res = await this.request(`${this.base}/api/health`, undefined, HEALTH_TIMEOUT_MS);
     if (!res.ok) throw new SyncError(`health failed: ${res.status}`, res.status);
     return (await this.body(res, () => res.json())) as { ok: boolean; version: string };
+  }
+
+  /**
+   * Checks address and token; rejects with a message for the user. Health needs no token,
+   * so this also asks for a file that does not exist: only the right token gets as far as 404.
+   */
+  async test(): Promise<{ ok: boolean; version: string }> {
+    const health = await this.health();
+    if (health?.ok !== true) throw new SyncError('This is not a notes-app sync server');
+    const res = await this.request(
+      `${this.base}/api/files/${encodeURIComponent(PROBE_PATH)}`,
+      { headers: this.authHeaders() },
+      HEALTH_TIMEOUT_MS,
+    );
+    if (res.status === 401 || res.status === 403) {
+      throw new SyncError('The sync server rejected the token', res.status);
+    }
+    if (!res.ok && res.status !== 404) {
+      throw new SyncError(`The sync server reported an error (${res.status})`, res.status);
+    }
+    return health;
   }
 
   async listFiles(): Promise<ServerFileEntry[]> {

@@ -9,13 +9,16 @@ import org.json.JSONArray
 import java.io.IOException
 import java.net.URLEncoder
 
+/** [etag] is what the server claims for [bytes]; null if a proxy dropped the header. */
+class Download(val bytes: ByteArray, val etag: String?)
+
 /** The sync server's file API. Every method throws on network and unexpected HTTP errors. */
 interface ServerApi {
     /** Path to etag of every file on the server. */
     fun list(): Map<String, String>
 
     /** File content, or null if it no longer exists. */
-    fun get(path: String): ByteArray?
+    fun get(path: String): Download?
 
     /**
      * Returns false if the server version is not [ifMatch] (409). Null means that the file
@@ -61,11 +64,13 @@ class HttpServerApi(
             }
         }
 
-    override fun get(path: String): ByteArray? =
+    override fun get(path: String): Download? =
         http.newCall(request(path).get().build()).execute().use { res ->
             if (res.code == 404) return null
             requireSuccess(res)
-            res.body!!.bytes()
+            // Proxies may quote the etag or mark it weak.
+            val etag = res.header("ETag")?.removePrefix("W/")?.trim('"')
+            Download(res.body!!.bytes(), etag?.ifEmpty { null })
         }
 
     override fun put(path: String, bytes: ByteArray, ifMatch: String?): Boolean {

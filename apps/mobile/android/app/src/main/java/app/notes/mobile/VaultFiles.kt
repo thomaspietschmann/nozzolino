@@ -51,6 +51,9 @@ class VaultFiles(private val tree: DocTree) {
         /** The previous version of a file while its replacement is moved into place. */
         const val BACKUP_SUFFIX = ".notes-bak"
 
+        /** Written by atomicWrite in packages/vault before it renames the file into place. */
+        const val TEMP_SUFFIX = ".tmp"
+
         /** A server download that has not been moved into place yet. */
         const val DOWNLOAD_SUFFIX = ".notes-tmp"
 
@@ -190,8 +193,10 @@ class VaultFiles(private val tree: DocTree) {
     }
 
     fun delete(path: String) = synchronized(LOCK) {
-        // A leftover backup would bring the note back on the next recovery.
-        locate(hidden(path, BACKUP_SUFFIX))?.let { tree.delete(it.id) }
+        // Leftovers of an interrupted save would bring the note back on the next recovery.
+        for (suffix in listOf(BACKUP_SUFFIX, TEMP_SUFFIX)) {
+            locate(hidden(path, suffix))?.let { tree.delete(it.id) }
+        }
         locate(path)?.let { tree.delete(it.id) }
         forget(path)
     }
@@ -216,6 +221,7 @@ class VaultFiles(private val tree: DocTree) {
         val siblings = list(parentOf(from)).associateBy { it.name }
         var source = siblings[baseName(from)] ?: throw FileNotFoundException("ENOENT: $from")
         if (from == to) return@synchronized
+        dropTemp(from, siblings.values)
         val backupName = baseName(hidden(to, BACKUP_SUFFIX))
         val backup = siblings[baseName(to)]?.let { target ->
             if (target.isDir != source.isDir || (target.isDir && tree.list(target.id).isNotEmpty())) {
@@ -262,6 +268,7 @@ class VaultFiles(private val tree: DocTree) {
         if (tree.list(toParent).any { it.name.equals(name, ignoreCase = true) }) {
             throw IOException("Target exists: $to")
         }
+        dropTemp(from, tree.list(fromParent))
         forget(from)
         forget(to)
         val moved = try {
@@ -280,6 +287,13 @@ class VaultFiles(private val tree: DocTree) {
             throw IOException("Provider moved to '${moved.name}' instead of '$name'")
         }
         ids[to] = moved.id
+    }
+
+    /** The name [path] is about to be free; see [delete] for why its temp file must go. */
+    private fun dropTemp(path: String, siblings: Collection<Doc>) {
+        val temp = hidden(path, TEMP_SUFFIX)
+        siblings.firstOrNull { it.name == baseName(temp) }?.let { attempt { tree.delete(it.id) } }
+        forget(temp)
     }
 
     private fun copyThenDelete(source: Doc, toParent: String, name: String): Doc {

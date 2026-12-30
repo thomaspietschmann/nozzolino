@@ -56,6 +56,27 @@ class SyncRulesTest {
         for ((path, syncable) in expected) assertEquals(path, syncable, isSyncable(path))
     }
 
+    /** The same addresses as in serverUrl.test.ts. */
+    @Test
+    fun plainHttpIsOnlyForPrivateAddresses() {
+        val allowed = listOf(
+            "https://notes.example.com", "http://10.0.0.2:8080", " HTTP://10.0.0.2:8080 ",
+            "http://192.168.1.5", "http://172.16.0.1", "http://172.31.255.1",
+            "http://100.64.0.7:8080", "http://[fd00::2]:8080", "http://[fe80::1]",
+            "http://nas.lan:8080", "http://server.home.arpa", "http://localhost:8080",
+        )
+        val refused = listOf(
+            "http://notes.example.com", "http://8.8.8.8", "http://172.32.0.1", "http://100.128.0.1",
+            "http://192.169.1.1", "http://10.0.0.2.example.com", "http://10.0.0.2@example.com",
+            "http://evil-lan", "http://fd00.example.com", "http://[2001:db8::1]", "ftp://10.0.0.2",
+            "10.0.0.2:8080", "",
+        )
+        for (url in allowed) assertEquals(url, true, serverUrlAllowed(url))
+        for (url in refused) assertEquals(url, false, serverUrlAllowed(url))
+        assertEquals(true, SyncConfig("server", "http://10.0.0.2", "t", "content://v").isRunnable)
+        assertEquals(false, SyncConfig("server", "http://8.8.8.8", "t", "content://v").isRunnable)
+    }
+
     @Test
     fun massDeletes() {
         assertEquals(false, isMassDelete(deletes = 0, knownCount = 9, localCount = 0, serverCount = 0))

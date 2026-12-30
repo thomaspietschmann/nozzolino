@@ -21,6 +21,12 @@ describe('/api/files', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
+  it('answers the connection test of the apps with 404 only if the token is right', async () => {
+    const probe = '/api/files/.connection-test';
+    expect((await request(app).get(probe).set('Authorization', AUTH)).status).toBe(404);
+    expect((await request(app).get(probe).set('Authorization', 'Bearer x')).status).toBe(401);
+  });
+
   it('happy path: empty → put → get → list → delete', async () => {
     // Empty
     let list = await request(app).get('/api/files').set('Authorization', AUTH);

@@ -57,6 +57,16 @@ class HttpServerApiTest {
     }
 
     @Test
+    fun downloadsCarryTheBareEtag() {
+        for ((header, etag) in listOf("abc" to "abc", "\"abc\"" to "abc", "W/\"abc\"" to "abc", null to null)) {
+            val response = MockResponse().setBody("x")
+            if (header != null) response.setHeader("ETag", header)
+            http.enqueue(response)
+            assertEquals(etag, api.get("a.md")!!.etag)
+        }
+    }
+
+    @Test
     fun missingFileIsNull() {
         reply(404)
         assertNull(api.get("a.md"))

@@ -46,10 +46,15 @@ vi.stubGlobal('localStorage', {
 vi.stubGlobal('window', {});
 vi.stubGlobal('navigator', { onLine: true });
 
+const TOKEN = 't';
 /** Files per server URL. */
 const servers = new Map<string, Map<string, string>>();
 vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+  if (input.endsWith('/api/health')) return Response.json({ ok: true, version: '1' });
+  const { Authorization } = init!.headers as Record<string, string>;
+  if (Authorization !== `Bearer ${TOKEN}`) return new Response('', { status: 401 });
   const [base = '', path = ''] = input.split('/api/files');
+  if (path === '/.connection-test') return new Response('', { status: 404 });
   const files = servers.get(base)!;
   const name = decodeURIComponent(path.slice(1));
   if (!name) {
@@ -75,7 +80,7 @@ interface Api {
 const api = (): Api => (window as unknown as { electronAPI: Api }).electronAPI;
 
 const useServer = (serverUrl: string) =>
-  api().invoke('sync:setConfig', { syncMode: 'server', serverUrl, syncToken: 't' });
+  api().invoke('sync:setConfig', { syncMode: 'server', serverUrl, syncToken: TOKEN });
 const forceSync = () => api().invoke('sync:forceSync');
 
 describe('bridge — server sync', () => {
@@ -178,14 +183,22 @@ describe('bridge — server sync', () => {
     expect(await fs.readFile('a.md')).toContain('typed');
   });
 
-  it('explains on Android that http:// servers are not supported', async () => {
+  const test = (url: string, token: string) =>
+    api().invoke<{ ok: boolean; version?: string; error?: string }>('sync:testConnection', url, token);
+
+  it('explains on Android that http:// is only for private addresses', async () => {
     platform.native = true;
-    const res = await api().invoke<{ ok: boolean; error: string }>(
-      'sync:testConnection',
-      'http://192.168.1.2:8080',
-      't',
-    );
-    expect(res.ok).toBe(false);
-    expect(res.error).toContain('https://');
+    const refused = await test('http://notes.example', TOKEN);
+    expect(refused.ok).toBe(false);
+    expect(refused.error).toContain('https://');
+    expect(await test('http://10.0.0.2:8080', TOKEN)).toEqual({ ok: true, version: '1' });
+  });
+
+  it('tests the token, too', async () => {
+    expect(await test('https://one', TOKEN)).toEqual({ ok: true, version: '1' });
+    expect(await test('https://one', 'wrong')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('rejected the token'),
+    });
   });
 });

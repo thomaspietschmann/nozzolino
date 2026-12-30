@@ -29,9 +29,12 @@ class SyncPassTest {
             return files.mapValues { it.value.etag() }
         }
 
-        override fun get(path: String): ByteArray? {
+        /** What a proxy answers instead of the file, with its etag header. */
+        var hijacked: Download? = null
+
+        override fun get(path: String): Download? {
             record("GET $path")
-            return files[path]?.toByteArray()
+            return hijacked ?: files[path]?.let { Download(it.toByteArray(), it.etag()) }
         }
 
         override fun put(path: String, bytes: ByteArray, ifMatch: String?): Boolean {
@@ -200,6 +203,23 @@ class SyncPassTest {
         assertThrows(IOException::class.java) { run() }
         assertEquals(2, server.files.size)
         assertEquals(2, tree.files().size)
+    }
+
+    @Test
+    fun aDownloadThatDoesNotMatchItsEtagIsNotWritten() {
+        synced("A.md", "1")
+        server.files["A.md"] = "2"
+        val page = "<html>login</html>".toByteArray()
+        for (etag in listOf(null, "2".etag(), "\"other\"")) {
+            server.hijacked = Download(page, etag)
+            assertEquals(PassResult.Done(emptyList(), listOf("A.md")), run())
+            assertEquals("1", tree.text("A.md"))
+            assertEquals("1".etag(), known["A.md"])
+        }
+        // Without the header, the listing vouches for the content.
+        server.hijacked = Download("2".toByteArray(), null)
+        assertEquals(PassResult.Done(emptyList(), emptyList()), run())
+        assertEquals("2", tree.text("A.md"))
     }
 
     @Test

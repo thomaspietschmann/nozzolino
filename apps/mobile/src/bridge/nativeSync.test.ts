@@ -327,6 +327,21 @@ describe('sync hand-off between the JS engine and native background sync', () =>
     expect(calls).not.toContain('start');
   });
 
+  it.each([
+    ['http://notes.example', 'none'],
+    ['http://10.0.0.2:8080', 'server'],
+  ])('passes %s on to native as "%s"', async (serverUrl, mode) => {
+    const invoke = await openApp({ ...SERVER_CONFIG, serverUrl });
+    await invoke('vault:open', 'content://vault');
+    await invoke('sync:setConfig', { ...SERVER_CONFIG, serverUrl });
+    await settle();
+    const forwarded = calls.filter((c) => c.startsWith('setConfig'));
+    expect(forwarded).toEqual(Array(2).fill(`setConfig ${mode} content://vault`));
+    appStateListener!({ isActive: false });
+    await settle();
+    expect(calls.includes('start')).toBe(mode === 'server');
+  });
+
   it('asks for the notification permission once, in the foreground', async () => {
     let invoke = await openApp({ syncMode: 'none' });
     await invoke('vault:open', 'content://vault');

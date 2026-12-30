@@ -29,6 +29,29 @@ describe('SyncClient', () => {
     expect(res.ok).toBe(true);
   });
 
+  it.each([
+    [401, 'rejected the token'],
+    [403, 'rejected the token'],
+    [502, '502'],
+  ])('test() fails if the files answer with %i although the server is healthy', async (status, message) => {
+    const client = new SyncClient('http://h', 'tok', async (url) =>
+      url.endsWith('/api/health') ? jsonResponse({ ok: true, version: '1' }) : new Response('', { status }),
+    );
+    await expect(client.test()).rejects.toThrow(message);
+  });
+
+  it('test() succeeds with the right token and refuses another web server', async () => {
+    let body: unknown = { ok: true, version: '1' };
+    const client = new SyncClient('http://h', 'tok', async (url, init) => {
+      if (url.endsWith('/api/health')) return jsonResponse(body);
+      const { Authorization } = init?.headers as Record<string, string>;
+      return new Response('', { status: Authorization === 'Bearer tok' ? 404 : 401 });
+    });
+    expect(await client.test()).toEqual(body);
+    body = { status: 'up' };
+    await expect(client.test()).rejects.toThrow('not a notes-app sync server');
+  });
+
   it('encodes path segments but keeps slashes', async () => {
     let calledUrl = '';
     const client = new SyncClient('http://h', 'tok', async (url) => {

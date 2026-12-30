@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!--
+        Plain HTTP is for a sync server in a home network or VPN. This file cannot name
+        address ranges, so the app decides: serverUrl.ts and serverUrlAllowed (SyncRules.kt).
+    -->
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

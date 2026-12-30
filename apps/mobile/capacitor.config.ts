@@ -4,6 +4,11 @@ const config: CapacitorConfig = {
   appId: 'app.notes.mobile',
   appName: 'Notes',
   webDir: 'dist',
+  android: {
+    // For a sync server in a VPN without HTTPS. The page itself runs on https://localhost.
+    // serverUrl.ts in packages/sync decides which http:// addresses are used.
+    allowMixedContent: true,
+  },
 };
 
 export default config;

@@ -1,5 +1,6 @@
 package app.notes.mobile
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.security.MessageDigest
 
 /** sha256, first 16 hex chars: the ETag used by the sync server (ADR-0009). */
@@ -17,6 +18,29 @@ fun isSyncable(path: String): Boolean {
     if (segments.any { it.isEmpty() || it.startsWith(".") }) return false
     val name = segments.last()
     return !name.contains(".sync-conflict-") && !name.endsWith(".tmp")
+}
+
+private val PRIVATE_NAME = Regex("(^|\\.)(localhost|local|lan|internal|home\\.arpa)$")
+
+/**
+ * Whether the app may connect to a server address: any with HTTPS, but plain HTTP only to a
+ * host that can only be in a home network or VPN. Mirrors serverUrl.ts in packages/sync.
+ */
+fun serverUrlAllowed(address: String): Boolean {
+    val url = address.trim().toHttpUrlOrNull() ?: return false
+    return url.isHttps || isPrivateHost(url.host)
+}
+
+/** [host] as OkHttp reports it: in lower case, an IPv6 address without brackets. */
+private fun isPrivateHost(host: String): Boolean {
+    if (':' in host) {
+        return host == "::1" || Regex("^(f[cd]..|fe[89ab].):").containsMatchIn(host)
+    }
+    val ipv4 = Regex("""(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}""").matchEntire(host)
+        ?: return PRIVATE_NAME.containsMatchIn(host)
+    val (a, b) = ipv4.destructured.toList().map(String::toInt)
+    return a == 10 || a == 127 || (a == 100 && b in 64..127) || (a == 169 && b == 254) ||
+        (a == 172 && b in 16..31) || (a == 192 && b == 168)
 }
 
 enum class SyncAction {

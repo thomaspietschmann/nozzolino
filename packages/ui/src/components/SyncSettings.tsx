@@ -87,6 +87,12 @@ export function SyncSettings() {
             placeholder="Sync token"
             className="w-full bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs rounded px-2 py-1.5 outline-none placeholder-zinc-500 focus:ring-1 ring-accent"
           />
+          {/^\s*http:/i.test(url) && (
+            <p data-testid="sync-http-warning" className="text-xs text-amber-600 dark:text-amber-400">
+              http:// is not encrypted: others in the network could read your notes and the token.
+              Use it only through a VPN such as WireGuard or at home.
+            </p>
+          )}
           <div className="flex gap-1.5">
             <button
               data-testid="sync-save"

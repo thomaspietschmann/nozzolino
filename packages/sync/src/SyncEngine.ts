@@ -37,6 +37,21 @@ const isSafePath = (path: string): boolean =>
 /** Equal for names that macOS, Windows and Android storage treat as the same file. */
 const foldPath = (path: string): string => path.normalize('NFC').toLowerCase();
 
+/** What a decoder puts in place of bytes that are not valid UTF-8. */
+const REPLACEMENT_CHARACTER = '\uFFFD';
+
+function isUtf8(bytes: Uint8Array): boolean {
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const toBytes = (content: string | Uint8Array): Uint8Array =>
+  typeof content === 'string' ? new TextEncoder().encode(content) : content;
+
 /** Explains a failed request to the user. */
 function describeRequestError(err: unknown): string {
   const reason = err instanceof Error ? err.message : String(err);
@@ -321,7 +336,7 @@ export class SyncEngine {
       const s = server.get(path);
       try {
         if (path.endsWith('.md')) {
-          await this.reconcile(this.textIO, path, s, local.has(path), planned, result);
+          await this.reconcile(this.noteIO, path, s, local.has(path), planned, result);
         } else {
           await this.reconcile(this.binaryIO, path, s, local.has(path), planned, result);
         }
@@ -541,7 +556,7 @@ export class SyncEngine {
   }
 
   private async localEtag(path: string): Promise<string> {
-    const io: FileIO<unknown> = path.endsWith('.md') ? this.textIO : this.binaryIO;
+    const io: FileIO<unknown> = path.endsWith('.md') ? this.noteIO : this.binaryIO;
     return (await io.readLocal(path)).etag;
   }
 
@@ -601,7 +616,7 @@ export class SyncEngine {
       await this.fs.deleteFile(path, typeof local.content === 'string' ? local.content : undefined);
       cache.delete(path);
       result.deletedLocal.push(path);
-      await this.deps.onLocalDelete?.(path);
+      if (!this.stopped) await this.deps.onLocalDelete?.(path);
     } else {
       // New, or edited here after the server deleted it.
       await this.push(io, path, local, undefined, result);
@@ -690,25 +705,50 @@ export class SyncEngine {
     return { content, etag: actual };
   }
 
-  /** Notes: UTF-8 text; conflicts go to the M5 resolution UI. */
-  private readonly textIO: FileIO<string> = {
+  /**
+   * Notes: UTF-8 text; conflicts go to the M5 resolution UI. A note in another encoding is
+   * carried as bytes like an attachment, because decoding would replace its characters.
+   */
+  private readonly noteIO: FileIO<string | Uint8Array> = {
     readLocal: async (path) => {
       const content = await this.fs.readFile(path);
+      if (content.includes(REPLACEMENT_CHARACTER)) {
+        const local = await this.binaryIO.readLocal(path);
+        if (!isUtf8(local.content)) return local;
+      }
       return { content, etag: await this.deps.hash(content) };
     },
-    writeLocal: (path, content, expected) => this.fs.writeFile(path, content, expected),
+    writeLocal: (path, content, expected) =>
+      typeof content === 'string' && !(expected instanceof Uint8Array)
+        ? this.fs.writeFile(path, content, expected)
+        : this.binaryIO.writeLocal(path, toBytes(content)),
     fetch: async (path, listedEtag = '') => {
       const { content, etag } = await this.client.getFile(path);
-      return this.verified(path, content, await this.deps.hash(content), etag || listedEtag);
+      const actual = await this.deps.hash(content);
+      if (actual !== (etag || listedEtag) && content.includes(REPLACEMENT_CHARACTER)) {
+        const server = await this.binaryIO.fetch(path, listedEtag);
+        if (!isUtf8(server.content)) return server;
+      }
+      return this.verified(path, content, actual, etag || listedEtag);
     },
     push: async (path, content, ifMatch) => {
+      if (typeof content !== 'string') {
+        const res = await this.client.putBinary(path, content, ifMatch);
+        return res.ok ? res : { ok: false, server: await this.noteIO.fetch(path) };
+      }
       const res = await this.client.putFile(path, content, ifMatch);
       if (res.ok) return res;
       const actual = await this.deps.hash(res.serverContent);
+      if (actual !== res.etag && res.serverContent.includes(REPLACEMENT_CHARACTER)) {
+        return { ok: false, server: await this.noteIO.fetch(path) };
+      }
       return { ok: false, server: this.verified(path, res.serverContent, actual, res.etag) };
     },
-    conflict: async (path, _local, server, result) => {
+    conflict: async (path, local, server, result) => {
       if (this.stopped) throw new StoppedError('sync stopped');
+      if (typeof server !== 'string' || typeof local !== 'string') {
+        return this.binaryIO.conflict(path, toBytes(local), toBytes(server), result);
+      }
       await this.deps.onConflict(path, server);
       result.conflicted.push(path);
     },

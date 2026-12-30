@@ -30,6 +30,7 @@ import {
   SyncClient,
   SyncEngine,
   InMemoryEtagCache,
+  androidUrlProblem,
   etagCacheScope,
 } from '@notes-app/sync';
 import type { HeldDeletes, SyncFS } from '@notes-app/sync';
@@ -371,13 +372,18 @@ function stopMobileSync(): void {
 }
 
 /**
- * Explains why a server URL cannot work on Android, or null if it can. The WebView
- * runs on https://localhost and the app disallows cleartext traffic (ADR-0009:
- * HTTPS is provided by a reverse proxy).
+ * Why a server URL is refused on Android, or null. The platform itself lets plain HTTP
+ * pass (network_security_config.xml, allowMixedContent), as it cannot tell private
+ * addresses apart, so nothing may connect without this check.
  */
 function unsupportedServerUrl(url: string): string | null {
-  if (!Capacitor.isNativePlatform() || !/^\s*http:/i.test(url)) return null;
-  return 'Android needs an https:// server address. Put a reverse proxy with HTTPS in front of the server.';
+  return Capacitor.isNativePlatform() ? androidUrlProblem(url) : null;
+}
+
+/** Forwards the settings to background sync; one that is refused here is off there, too. */
+function forwardSyncConfig(config: SyncSettings): void {
+  const refused = !!config.serverUrl && unsupportedServerUrl(config.serverUrl) !== null;
+  void configureNativeSync(refused ? { syncMode: 'none' } : config, currentVaultUri);
 }
 
 const reportSync = (report: SyncReport): void => emit('sync:statusChanged', report);
@@ -578,7 +584,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
       const openConfig = readSyncConfig();
       startMobileSync(openConfig);
       // Forward to native so background sync can run while the WebView is dead.
-      void configureNativeSync(openConfig, currentVaultUri);
+      forwardSyncConfig(openConfig);
 
       return index.getAllNotes();
     }
@@ -758,7 +764,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
       writeSyncConfig(config);
       startMobileSync(config);
       // Forward to native, which schedules or cancels the periodic background sync.
-      void configureNativeSync(config, currentVaultUri);
+      forwardSyncConfig(config);
       return undefined;
     }
 
@@ -767,7 +773,7 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
       const unsupported = unsupportedServerUrl(url);
       if (unsupported) return { ok: false, error: unsupported };
       try {
-        const res = await new SyncClient(url, token).health();
+        const res = await new SyncClient(url, token).test();
         return { ok: res.ok, version: res.version };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
