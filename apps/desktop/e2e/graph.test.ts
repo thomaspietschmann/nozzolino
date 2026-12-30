@@ -51,6 +51,8 @@ test('a clicked node lists its relationships and the depth can be expanded', asy
   await expect(panel).toBeVisible();
   await expect(ctx.page.getByTestId('graph-outgoing')).toBeVisible();
   await expect(ctx.page.getByTestId('graph-incoming')).toBeVisible();
+  // The clicked note is readable at once.
+  await expect(panel.locator('.ProseMirror')).toContainText(/See|Nothing/);
   await panel.getByRole('button', { name: 'Open note' }).click();
   await expect(ctx.page.locator('.ProseMirror')).toBeVisible();
 });
