@@ -3,3 +3,16 @@ packages:
   - 'apps/*'
   - 'apps/mobile/e2e-mobile'
   - 'server'
+
+# Versions published less than three days ago are not resolved, transitive ones included.
+minimumReleaseAge: 4320
+minimumReleaseAgeStrict: true
+
+# Install scripts. Only Electron needs its own, to download the binary: esbuild ships its
+# binary as a package, and the tests on Android use none of the browser drivers.
+allowBuilds:
+  electron: true
+  appium: false
+  edgedriver: false
+  esbuild: false
+  geckodriver: false

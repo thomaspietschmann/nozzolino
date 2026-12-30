@@ -30,14 +30,14 @@ These pictures are from an older version. The app looks different today.
 
 | Tool | Version |
 |---|---|
-| [Node.js](https://nodejs.org/) | 22 or newer |
-| [pnpm](https://pnpm.io/) | 9.x |
+| [Node.js](https://nodejs.org/) | 26 (24 also works, from 24.22.1) |
+| [pnpm](https://pnpm.io/) | 12.x (the exact version is in `package.json`) |
 
 **Install pnpm** (if you don't have it):
 
 ```bash
-corepack enable
-corepack install -g pnpm@9
+npm install -g corepack@latest   # Node.js no longer brings it, and old versions reject current pnpm
+corepack enable                  # pnpm then runs in the version this project asks for
 ```
 
 ---
