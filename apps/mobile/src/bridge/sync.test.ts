@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { MemoryVaultFS } from '@notes-app/vault';
 import { sha256Hex16 } from '@notes-app/common';
+import { serverProof } from '@notes-app/sync';
 import type { SyncReport } from '@notes-app/common';
 
 const platform = { native: false };
@@ -50,7 +51,11 @@ const TOKEN = 't';
 /** Files per server URL. */
 const servers = new Map<string, Map<string, string>>();
 vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-  if (input.endsWith('/api/health')) return Response.json({ ok: true, version: '1' });
+  if (input.includes('/api/health')) {
+    const challenge = new URL(input).searchParams.get('challenge');
+    const proof = challenge ? await serverProof(TOKEN, challenge) : undefined;
+    return Response.json({ ok: true, version: '1', proof });
+  }
   const { Authorization } = init!.headers as Record<string, string>;
   if (Authorization !== `Bearer ${TOKEN}`) return new Response('', { status: 401 });
   const [base = '', path = ''] = input.split('/api/files');
@@ -192,6 +197,10 @@ describe('bridge — server sync', () => {
     expect(refused.ok).toBe(false);
     expect(refused.error).toContain('https://');
     expect(await test('http://10.0.0.2:8080', TOKEN)).toEqual({ ok: true, version: '1' });
+    expect(await test('http://10.0.0.2:8080', 'wrong')).toMatchObject({
+      ok: false,
+      error: expect.stringContaining('token'),
+    });
   });
 
   it('tests the token, too', async () => {

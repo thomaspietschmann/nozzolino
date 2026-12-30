@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import request from 'supertest';
-import { chmod, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildApp } from '../src/app';
@@ -122,6 +122,31 @@ describe('/api/files', () => {
       (await request(app).put('/api/files/x.md').set('Authorization', 'Bearer nope').send('x'))
         .status,
     ).toBe(401);
+  });
+
+  it('answers wrong tokens slowly', async () => {
+    const start = performance.now();
+    await request(app).get('/api/files').set('Authorization', 'Bearer nope');
+    expect(performance.now() - start).toBeGreaterThan(400);
+  });
+
+  it('does not follow symbolic links', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'srv-outside-'));
+    try {
+      await writeFile(join(outside, 'secret.txt'), 'secret');
+      await symlink(outside, join(dir, 'folder'));
+      await symlink(join(outside, 'secret.txt'), join(dir, 'file.txt'));
+      for (const path of ['folder/secret.txt', 'file.txt', 'folder/new.txt', 'folder/new/x.txt']) {
+        const url = `/api/files/${path}`;
+        expect((await request(app).get(url).set('Authorization', AUTH)).status, path).toBe(400);
+        expect((await request(app).put(url).set('Authorization', AUTH).send('x')).status, path).toBe(400);
+        expect((await request(app).delete(url).set('Authorization', AUTH)).status, path).toBe(400);
+      }
+      expect(await readdir(outside)).toEqual(['secret.txt']);
+      expect(await readFile(join(outside, 'secret.txt'), 'utf8')).toBe('secret');
+    } finally {
+      await rm(outside, { recursive: true });
+    }
   });
 
   it('404 for missing file on GET and DELETE', async () => {

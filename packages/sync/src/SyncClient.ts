@@ -1,3 +1,4 @@
+import { needsProof, newChallenge, serverProof } from './serverProof.js';
 import type { ServerFileEntry, SyncTransport } from './syncTypes.js';
 
 /** A failed request. `status` is unset when no complete HTTP response was received. */
@@ -19,6 +20,11 @@ const HEALTH_TIMEOUT_MS = 15_000;
 const MIN_TRANSFER_RATE = 50_000;
 /** Never synced, because it is hidden, so it does not exist on the server. */
 const PROBE_PATH = '.connection-test';
+/**
+ * How long a server that has proven itself is trusted. Shorter than the time between two
+ * passes, because the device may be in another network by then.
+ */
+const PROOF_LIFETIME_MS = 30_000;
 /** For a response body whose size is not announced. */
 const UNKNOWN_SIZE_TIMEOUT_MS = 10 * 60_000;
 
@@ -34,6 +40,9 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 export class SyncClient implements SyncTransport {
   private readonly base: string;
   private readonly fetchImpl: FetchLike;
+  private readonly needsProof: boolean;
+  /** Until when the server counts as proven (epoch ms). */
+  private provenUntil = 0;
   private readonly running = new Set<AbortController>();
   /** Cancels the body download that belongs to a response. */
   private readonly controllers = new WeakMap<Response, AbortController>();
@@ -44,6 +53,7 @@ export class SyncClient implements SyncTransport {
     fetchImpl?: FetchLike,
   ) {
     this.base = baseUrl.replace(/\/+$/, '');
+    this.needsProof = needsProof(this.base);
     this.fetchImpl =
       fetchImpl ?? ((input, init) => fetch(input, init));
   }
@@ -75,6 +85,8 @@ export class SyncClient implements SyncTransport {
     try {
       return await Promise.race([step, aborted]);
     } catch (err) {
+      this.provenUntil = 0; // maybe the network has changed
+      if (err instanceof SyncError) throw err;
       throw new SyncError(err instanceof Error ? err.message : String(err));
     } finally {
       clearTimeout(timer);
@@ -90,7 +102,7 @@ export class SyncClient implements SyncTransport {
   ): Promise<Response> {
     const controller = new AbortController();
     const res = await this.net(
-      this.fetchImpl(url, { ...init, signal: controller.signal }),
+      this.send(url, { ...init, signal: controller.signal }),
       controller,
       timeoutMs,
     );
@@ -120,6 +132,13 @@ export class SyncClient implements SyncTransport {
     return ifMatch ? { 'If-Match': ifMatch } : { 'If-None-Match': '*' };
   }
 
+  /** Rejects instead of sending the token to a server that has not proven itself. */
+  private async send(url: string, init: RequestInit): Promise<Response> {
+    const hasToken = init.headers !== undefined && 'Authorization' in init.headers;
+    if (hasToken && this.needsProof && Date.now() >= this.provenUntil) await this.health();
+    return this.fetchImpl(url, init);
+  }
+
   private authHeaders(extra?: Record<string, string>): Record<string, string> {
     return { Authorization: `Bearer ${this.token}`, ...extra };
   }
@@ -133,9 +152,31 @@ export class SyncClient implements SyncTransport {
   }
 
   async health(): Promise<{ ok: boolean; version: string }> {
-    const res = await this.request(`${this.base}/api/health`, undefined, HEALTH_TIMEOUT_MS);
+    const challenge = this.needsProof ? newChallenge() : null;
+    const res = await this.request(
+      `${this.base}/api/health${challenge ? `?challenge=${challenge}` : ''}`,
+      undefined,
+      HEALTH_TIMEOUT_MS,
+    );
     if (!res.ok) throw new SyncError(`health failed: ${res.status}`, res.status);
-    return (await this.body(res, () => res.json())) as { ok: boolean; version: string };
+    type Health = { ok: boolean; version: string; proof?: unknown };
+    const health = (await this.body(res, () => res.json())) as Health;
+    if (challenge) await this.checkProof(health, challenge);
+    return health;
+  }
+
+  private async checkProof(health: { proof?: unknown } | null, challenge: string): Promise<void> {
+    this.provenUntil = 0;
+    if (health?.proof === undefined) {
+      throw new SyncError(
+        'no notes-app sync server with this address in the current network, or its version is ' +
+          'too old for http://',
+      );
+    }
+    if (health.proof !== (await serverProof(this.token, challenge))) {
+      throw new SyncError('the server has another token, or it is not yours');
+    }
+    this.provenUntil = Date.now() + PROOF_LIFETIME_MS;
   }
 
   /**

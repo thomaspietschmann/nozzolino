@@ -1,4 +1,4 @@
-import { statSync } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { buildApp } from './app';
 import { loadConfig } from './config';
 import type { ServerConfig } from './config';
@@ -10,6 +10,14 @@ function loadConfigOrExit(): ServerConfig {
     const config = loadConfig();
     if (!statSync(config.vaultDir).isDirectory()) {
       throw new Error(`VAULT_DIR is not a directory: ${config.vaultDir}`);
+    }
+    try {
+      accessSync(config.vaultDir, constants.R_OK | constants.W_OK);
+    } catch {
+      throw new Error(
+        `no write access to ${config.vaultDir} as user ${process.getuid?.()}. Give the folder ` +
+          'to this user (chown -R), or start the container with --user.',
+      );
     }
     return config;
   } catch (err) {

@@ -18,12 +18,13 @@ export interface AppOptions {
  */
 export function buildApp(opts: AppOptions): Express {
   const app = express();
+  app.disable('x-powered-by');
   app.use('/api', cors);
 
   const store = new FileStore(opts.vaultDir);
 
   // Health is unauthenticated so reverse-proxy probes work.
-  app.use('/api/health', healthRouter());
+  app.use('/api/health', healthRouter(opts.syncToken));
   // Everything under /api/files requires the bearer token. Bodies are read raw
   // (binary-safe, any content type) and only once the request is authorised.
   app.use(

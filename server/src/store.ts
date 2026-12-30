@@ -57,6 +57,24 @@ export class FileStore {
     return join(this.vaultDir, relPath.split('/').join(sep));
   }
 
+  /**
+   * Refuses paths that lead through a symbolic link: it may point out of the vault. The list
+   * does not contain them either. The vault directory itself may be a link.
+   */
+  private async refuseLinks(relPath: string): Promise<void> {
+    const segments = relPath.split('/');
+    for (let depth = 1; depth <= segments.length; depth++) {
+      try {
+        if ((await fs.lstat(this.full(segments.slice(0, depth).join('/')))).isSymbolicLink()) {
+          throw new HttpError(400, 'path contains a symbolic link');
+        }
+      } catch (err) {
+        if (isMissing(err)) return;
+        throw err;
+      }
+    }
+  }
+
   private sidecarPath(relPath: string): string {
     return join(this.vaultDir, META_DIR, `${relPath}.json`.split('/').join(sep));
   }
@@ -94,6 +112,7 @@ export class FileStore {
    * lazily when missing or stale (handles files dropped into the volume out of band).
    */
   async etagFor(relPath: string): Promise<string | null> {
+    await this.refuseLinks(relPath);
     const st = await statOrNull(this.full(relPath));
     if (!st?.isFile()) return null;
     const mtime = Math.floor(st.mtimeMs);
@@ -143,6 +162,7 @@ export class FileStore {
 
   /** Reads a file's content + metadata, or null if absent. */
   async read(relPath: string): Promise<ReadResult | null> {
+    await this.refuseLinks(relPath);
     const st = await statOrNull(this.full(relPath));
     if (!st?.isFile()) return null;
     const content = await fs.readFile(this.full(relPath));
@@ -161,6 +181,7 @@ export class FileStore {
     const target = this.full(relPath);
     // Never create the vault root itself: a missing root means an unmounted volume.
     await fs.access(this.vaultDir);
+    await this.refuseLinks(relPath);
     if ((await statOrNull(target))?.isDirectory()) {
       throw new HttpError(400, 'path is a directory');
     }
@@ -190,6 +211,7 @@ export class FileStore {
 
   /** Deletes a file and its sidecar. Returns false if the file was absent. */
   async delete(relPath: string): Promise<boolean> {
+    await this.refuseLinks(relPath);
     const target = this.full(relPath);
     const existed = (await statOrNull(target))?.isFile() ?? false;
     if (existed) await fs.unlink(target);
