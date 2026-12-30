@@ -113,6 +113,22 @@ test('a pasted image renders, also after reopening and renaming the note', async
   await expect.poll(width).toBe(1);
 });
 
+test('an image alone in its paragraph has no empty lines around it', async () => {
+  await writeFile(join(ctx.vaultDir, 'shot.png'), Buffer.from(PNG, 'base64'));
+  await writeFile(join(ctx.vaultDir, 'Picture.md'), '# Picture\n\n![](shot.png)\n');
+  await expect(ctx.page.locator('aside').getByText('Picture', { exact: true })).toBeVisible();
+  const editor = await open('Picture');
+  const image = editor.locator('img:not(.ProseMirror-separator)');
+  await expect.poll(() => image.evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(1);
+  const gaps = await image.evaluate((img) => {
+    const paragraph = img.closest('p')!.getBoundingClientRect();
+    const { top, bottom } = img.getBoundingClientRect();
+    return { above: top - paragraph.top, below: paragraph.bottom - bottom };
+  });
+  // The line is higher than this image of one pixel, but there is only one.
+  expect(gaps.above + gaps.below).toBeLessThan(30);
+});
+
 test('Ctrl+click opens a linked file, a click on an unresolved wikilink creates the note', async () => {
   await mkdir(join(ctx.vaultDir, 'docs'), { recursive: true });
   await writeFile(join(ctx.vaultDir, 'docs/a b.pdf'), '');

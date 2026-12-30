@@ -60,8 +60,9 @@
 .ProseMirror .task-item__content > p { @apply mb-0.5; }
 
 .ProseMirror a { @apply text-accent underline; }
-.ProseMirror img { @apply max-w-full rounded-lg my-2; }
-/* Cursor helper that ProseMirror puts behind inline nodes at the end of a line */
+/* Inline, as ProseMirror puts cursor helpers around images: next to a block they would be empty lines. */
+.ProseMirror img { @apply inline align-bottom max-w-full rounded-lg my-2; }
+/* Cursor helper that ProseMirror puts around inline nodes */
 .ProseMirror img.ProseMirror-separator {
   display: inline !important;
   border: none !important;
