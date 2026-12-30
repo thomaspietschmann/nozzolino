@@ -1,9 +1,12 @@
 package app.notes.mobile
 
+import android.graphics.Color
 import android.graphics.Rect
 import android.os.Bundle
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import com.getcapacitor.BridgeActivity
 
@@ -20,6 +23,9 @@ class MainActivity : BridgeActivity() {
         registerPlugin(VaultPlugin::class.java)
         registerPlugin(SyncPlugin::class.java)
         super.onCreate(savedInstanceState)
+        // The SystemBars plugin keeps the page clear of the bars, which are dark in both themes.
+        val bars = SystemBarStyle.dark(Color.TRANSPARENT)
+        enableEdgeToEdge(bars, bars)
         keepLeftEdgeSwipe()
     }
 

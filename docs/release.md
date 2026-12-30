@@ -91,7 +91,7 @@ unless the server has a private address (home network or VPN).
 
 ## Android limits
 
-- Android 7.0 (API 24) or newer with WebView 111 or newer; the app targets API 36.
+- Android 8.0 (API 26) or newer with WebView 111 or newer; the app targets API 36.
 - A release APK can only update an installed one that was signed with the same key.
   A locally built debug APK must be uninstalled first.
 - Background sync (server mode) runs about every 5 minutes at best. Doze and battery

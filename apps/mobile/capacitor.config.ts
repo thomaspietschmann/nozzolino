@@ -5,6 +5,8 @@ const config: CapacitorConfig = {
   appName: 'Notes',
   webDir: 'dist',
   android: {
+    // Below that, the page may not work: the bundler and Tailwind CSS target Chrome 111.
+    minWebViewVersion: 111,
     // For a sync server in a VPN without HTTPS. The page itself runs on https://localhost.
     // serverUrl.ts in packages/sync decides which http:// addresses are used.
     allowMixedContent: true,

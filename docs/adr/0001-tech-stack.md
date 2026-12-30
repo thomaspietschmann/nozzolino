@@ -28,7 +28,7 @@ or similar modern ecosystems; Go and PHP are explicitly excluded.
 - **Runtime:** **Capacitor** wrapping the same React application
 - **Native layer:** Capacitor plugins written in **Kotlin** (vault access through the Storage
   Access Framework, background sync)
-- **Minimum API level:** 24 (Android 7.0), target 36
+- **Minimum API level:** 26 (Android 8.0), target 36
 
 ### Shared
 - **Language:** TypeScript throughout — app code, editor extensions, sync logic, server
@@ -69,5 +69,5 @@ desktop, Android, and server packages without manual type duplication.
 - The Electron binary is large (~150 MB). Acceptable for a desktop app; not relevant for Android.
 - On Android the user picks the vault folder with the system folder picker. The app reaches it
   through the Storage Access Framework, so Syncthing and file managers can use the same folder.
-- Minimum Android API 24 excludes devices older than Android 7.0.
+- Minimum Android API 26 excludes devices older than Android 8.0.
 - The sync server is also TypeScript + Node.js — no additional runtime to manage for self-hosting.

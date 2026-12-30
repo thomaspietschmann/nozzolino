@@ -57,7 +57,7 @@ class HttpServerApi(
         http.newCall(request().get().build()).execute().use { res ->
             requireSuccess(res)
             // Malformed entries throw: a partial listing would look like deletions.
-            val entries = JSONArray(res.body!!.string())
+            val entries = JSONArray(res.body.string())
             (0 until entries.length()).associate { i ->
                 val entry = entries.getJSONObject(i)
                 entry.getString("path") to entry.getString("etag")
@@ -70,7 +70,7 @@ class HttpServerApi(
             requireSuccess(res)
             // Proxies may quote the etag or mark it weak.
             val etag = res.header("ETag")?.removePrefix("W/")?.trim('"')
-            Download(res.body!!.bytes(), etag?.ifEmpty { null })
+            Download(res.body.bytes(), etag?.ifEmpty { null })
         }
 
     override fun put(path: String, bytes: ByteArray, ifMatch: String?): Boolean {

@@ -1,8 +1,10 @@
 package app.notes.mobile
 
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.Headers
+import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -24,10 +26,10 @@ class HttpServerApiTest {
     }
 
     @After
-    fun tearDown() = http.shutdown()
+    fun tearDown() = http.close()
 
-    private fun reply(code: Int, body: String = "") {
-        http.enqueue(MockResponse().setResponseCode(code).setBody(body))
+    private fun reply(code: Int, body: String = "", headers: Headers = headersOf()) {
+        http.enqueue(MockResponse(code, headers, body))
     }
 
     @Test
@@ -35,8 +37,8 @@ class HttpServerApiTest {
         reply(200, """[{"path":"a/b.md","etag":"1","mtime":5}]""")
         assertEquals(mapOf("a/b.md" to "1"), api.list())
         val request = http.takeRequest()
-        assertEquals("/api/files", request.path)
-        assertEquals("Bearer secret", request.getHeader("Authorization"))
+        assertEquals("/api/files", request.target)
+        assertEquals("Bearer secret", request.headers["Authorization"])
     }
 
     @Test
@@ -53,15 +55,13 @@ class HttpServerApiTest {
     fun pathsAreEncodedPerSegment() {
         reply(200, "x")
         api.get("Ä b/100% #1+?.md")
-        assertEquals("/api/files/%C3%84%20b/100%25%20%231%2B%3F.md", http.takeRequest().path)
+        assertEquals("/api/files/%C3%84%20b/100%25%20%231%2B%3F.md", http.takeRequest().target)
     }
 
     @Test
     fun downloadsCarryTheBareEtag() {
         for ((header, etag) in listOf("abc" to "abc", "\"abc\"" to "abc", "W/\"abc\"" to "abc", null to null)) {
-            val response = MockResponse().setBody("x")
-            if (header != null) response.setHeader("ETag", header)
-            http.enqueue(response)
+            reply(200, "x", if (header != null) headersOf("ETag", header) else headersOf())
             assertEquals(etag, api.get("a.md")!!.etag)
         }
     }
@@ -76,7 +76,7 @@ class HttpServerApiTest {
     fun putReportsConflicts() {
         reply(200, """{"etag":"2"}""")
         assertTrue(api.put("a.md", "x".toByteArray(), "1"))
-        assertEquals("1", http.takeRequest().getHeader("If-Match"))
+        assertEquals("1", http.takeRequest().headers["If-Match"])
         reply(409, "server content")
         assertFalse(api.put("a.md", "x".toByteArray(), "1"))
     }
@@ -86,16 +86,16 @@ class HttpServerApiTest {
         reply(200, """{"etag":"2"}""")
         assertTrue(api.put("a.md", "x".toByteArray(), null))
         val request = http.takeRequest()
-        assertEquals("*", request.getHeader("If-None-Match"))
-        assertNull(request.getHeader("If-Match"))
+        assertEquals("*", request.headers["If-None-Match"])
+        assertNull(request.headers["If-Match"])
     }
 
     @Test
     fun redirectedWritesAreNotMistakenForSuccess() {
         for (write in listOf({ api.put("a.md", "new".toByteArray(), "1") }, { api.delete("a.md", "1") })) {
-            http.enqueue(MockResponse().setResponseCode(301).setHeader("Location", "/moved"))
+            reply(301, headers = headersOf("Location", "/moved"))
             reply(200, "old content")
-            assertThrows(IOException::class.java) { write() }
+            assertThrows(IOException::class.java) { val _ = write() }
         }
     }
 
@@ -105,7 +105,7 @@ class HttpServerApiTest {
         assertTrue(api.delete("a.md", "1"))
         val request = http.takeRequest()
         assertEquals("DELETE", request.method)
-        assertEquals("1", request.getHeader("If-Match"))
+        assertEquals("1", request.headers["If-Match"])
         reply(404)
         assertTrue(api.delete("a.md", "1"))
         reply(409)
