@@ -1,4 +1,4 @@
-# notes-app
+# Nozzolino
 
 > ⚠️ **EXPERIMENTAL — use at your own risk.**
 > This is an early, experimental personal project. It has **not** been audited or
@@ -63,9 +63,17 @@ pnpm build
 pnpm --filter @notes-app/desktop package   # result: apps/desktop/release/
 ```
 
-- **.deb** (Debian, Ubuntu): `sudo apt install ./Notes-*.deb`. The command is `notes-app`.
-- **AppImage**: `chmod +x Notes-*.AppImage`, then start it. It needs FUSE 2: install `libfuse2`
+- **.deb** (Debian, Ubuntu): `sudo apt install ./Nozzolino-*.deb`. The command is `notes-app`.
+- **AppImage**: `chmod +x Nozzolino-*.AppImage`, then start it. It needs FUSE 2: install `libfuse2`
   (`libfuse2t64` on Ubuntu 24.04), or start it with `--appimage-extract-and-run`.
+
+On a Mac the same command with `--mac` builds `Nozzolino.app` in a subfolder of `release/`. Move it to
+your Applications folder. It is not signed with an Apple certificate, so other Macs refuse to open it
+at first.
+
+```bash
+pnpm --filter @notes-app/desktop package --mac
+```
 
 ---
 

@@ -318,7 +318,7 @@ export async function openFromDownloads(name: string, filesApp = false): Promise
   if (filesApp) {
     await driver.pause(2000);
     // Only if several apps can open it.
-    const choice = await native('text("Notes")');
+    const choice = await native('text("Nozzolino")');
     if (await choice.isExisting()) await choice.click();
     const once = await native('textMatches("(?i)just once")');
     if (await once.isExisting()) await once.click();

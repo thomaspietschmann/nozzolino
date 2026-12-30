@@ -84,7 +84,7 @@ test('no other page gets into the window, where it could reach the files', async
     await page.waitForTimeout(500);
     expect(page.url()).toBe(appPage);
     // Playwright still waits for the navigation, so no locators here.
-    expect(await page.evaluate(() => document.title)).toBe('Notes');
+    expect(await page.evaluate(() => document.title)).toBe('Nozzolino');
 
     // Even if one did, the main process would not answer it.
     await app.evaluate(({ BrowserWindow }, path) => BrowserWindow.getAllWindows()[0]!.loadFile(path), foreign);

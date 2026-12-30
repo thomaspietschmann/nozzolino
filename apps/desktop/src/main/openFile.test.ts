@@ -36,7 +36,7 @@ describe('fileArgument', () => {
   });
 
   it('ignores a command line without a Markdown file', () => {
-    expect(fileArgument(['/opt/Notes/notes.md'], '/')).toBeNull();
+    expect(fileArgument(['/opt/Nozzolino/notes.md'], '/')).toBeNull();
     expect(fileArgument(['notes', '.', '--file=x.md', 'a.txt'], '/')).toBeNull();
   });
 });

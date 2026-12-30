@@ -140,7 +140,7 @@ On Android, a file inside the vault gets a relative link, which works on all you
 
 ### Opening Markdown files from other apps
 
-On Linux and Android you can open a `.md` file with Notes from a file manager. If it belongs to a vault that the app knows, its note opens. If not, the desktop app offers to open its folder as a vault. Android gives the app access to this one file only, so there the app offers to copy it into the open vault as a new note. The file itself is not changed.
+On Linux and Android you can open a `.md` file with Nozzolino from a file manager. If it belongs to a vault that the app knows, its note opens. If not, the desktop app offers to open its folder as a vault. Android gives the app access to this one file only, so there the app offers to copy it into the open vault as a new note. The file itself is not changed.
 
 ### Markdown at the cursor
 

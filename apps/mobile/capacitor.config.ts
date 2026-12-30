@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'app.notes.mobile',
-  appName: 'Notes',
+  appName: 'Nozzolino',
   webDir: 'dist',
   android: {
     // Below that, the page may not work: the bundler and Tailwind CSS target Chrome 111.

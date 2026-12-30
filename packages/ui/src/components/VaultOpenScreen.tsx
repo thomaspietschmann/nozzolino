@@ -56,7 +56,7 @@ export function VaultOpenScreen({ onClose }: { onClose?: () => void }) {
         {/* Logo / title */}
         <div className="text-center mb-10">
           <div className="text-5xl mb-4">📝</div>
-          <h1 className="text-3xl font-bold">Notes</h1>
+          <h1 className="text-3xl font-bold">Nozzolino</h1>
           <p className="text-zinc-500 dark:text-zinc-400 mt-2 text-sm">Plain Markdown, your files, your sync</p>
         </div>
 

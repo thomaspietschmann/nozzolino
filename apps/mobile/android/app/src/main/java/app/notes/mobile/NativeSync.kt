@@ -151,7 +151,7 @@ object NativeSync {
 
     fun progressNotification(context: Context): Notification =
         builder(context, CHANNEL_PROGRESS)
-            .setContentTitle("Notes")
+            .setContentTitle("Nozzolino")
             .setContentText("Syncing in the background")
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true)
@@ -160,7 +160,7 @@ object NativeSync {
 
     private fun notifyHeld(context: Context, deletes: Int) {
         val text = "$deletes deletions were held back because most of the vault seems to be " +
-            "missing on one side. Nothing was deleted. Open Notes to check."
+            "missing on one side. Nothing was deleted. Open Nozzolino to check."
         manager(context).notify(
             HELD_NOTIFICATION_ID,
             builder(context, CHANNEL_ALERTS)
