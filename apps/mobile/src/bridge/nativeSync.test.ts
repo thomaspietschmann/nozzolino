@@ -40,6 +40,7 @@ const plugins: Record<string, Record<string, (o: never) => Promise<unknown>>> = 
   },
   VaultPlugin: {
     setRoot: async () => void calls.push('setRoot'),
+    addListener: async () => {},
   },
 };
 

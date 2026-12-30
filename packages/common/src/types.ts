@@ -152,4 +152,6 @@ export type OpenFileRequest =
       /** The folder is not a known vault: it must not be opened without asking. */
       needsConfirm: boolean;
     }
+  /** Android: the file is in no vault, but could be copied into the open one. */
+  | { kind: 'copy'; file: string }
   | { kind: 'rejected'; file: string; reason: string };

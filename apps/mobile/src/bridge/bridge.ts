@@ -24,7 +24,15 @@ import {
   type VaultFS,
 } from '@notes-app/vault';
 import type { NoteRecord, SyncReport, SyncSettings } from '@notes-app/common';
-import { base64ToBytes, resolveLinkTarget, sha1Hex, sha256Hex16 } from '@notes-app/common';
+import {
+  base64ToBytes,
+  encodeLinkPath,
+  isAndroidFileLink,
+  relativeTo,
+  resolveLinkTarget,
+  sha1Hex,
+  sha256Hex16,
+} from '@notes-app/common';
 import {
   ChangeTrigger,
   SyncClient,
@@ -39,6 +47,9 @@ import type { ImportSummary } from '@notes-app/import';
 import { WebVaultFS } from '../fs/WebVaultFS.js';
 import { CapacitorVaultFS, NativeVaultPlugin } from '../fs/CapacitorVaultFS.js';
 import { watchVaultByPoll, type CapacitorWatcher } from '../fs/CapacitorWatcher.js';
+import { resolveOpenedFile, textOf, titleOf } from './openedFile.js';
+import type { OpenedFile } from './openedFile.js';
+import { pathInFolder } from './safUri.js';
 import { readRecentVaults, rememberVault } from './recentVaults.js';
 import {
   NativeEtagCache,
@@ -503,6 +514,22 @@ async function switchNativeRoot(uri: string, capFS: CapacitorVaultFS): Promise<v
   currentVaultUri = uri;
 }
 
+/** Lets the user choose a file. Returns its name and the link destination for a note. */
+async function pickFileLink(notePath: string): Promise<{ name: string; href: string } | null> {
+  if (!Capacitor.isNativePlatform() || !currentVaultUri) {
+    throw new Error('Files cannot be linked in the browser preview.');
+  }
+  const { uri, name } = await NativeVaultPlugin.pickFile();
+  if (!uri) return null;
+  const path = pathInFolder(currentVaultUri, uri);
+  // Only a link inside the vault works on other devices, too.
+  if (path) return { name, href: encodeLinkPath(relativeTo(notePath, path)) };
+  return { name, href: uri.replaceAll('(', '%28').replaceAll(')', '%29') };
+}
+
+/** The file that the user was asked about, see openedFile.ts. */
+let openedFile: OpenedFile | null = null;
+
 /** Opens a vault file in another app (native) or a new tab (browser dev build). */
 async function openVaultFile(path: string): Promise<void> {
   if (Capacitor.isNativePlatform()) {
@@ -704,11 +731,48 @@ async function dispatch(channel: string, args: unknown[]): Promise<unknown> {
 
     case 'link:open': {
       const [notePath, href] = args as [string, string];
+      if (isAndroidFileLink(href) && Capacitor.isNativePlatform()) {
+        await NativeVaultPlugin.openDocument({ uri: href.trim() });
+        return undefined;
+      }
       const target = resolveLinkTarget(notePath, href);
+      if (target.kind === 'outside') {
+        throw new Error('the file is outside the vault folder, where this app has no access.');
+      }
       // Capacitor hands URLs outside of the app origin to the system.
       if (target.kind === 'external') window.open(target.url, '_blank', 'noopener');
       else if (target.kind === 'vault') await openVaultFile(target.path);
       return undefined;
+    }
+
+    case 'link:pickFile': {
+      return pickFileLink(args[0] as string);
+    }
+
+    // -----------------------------------------------------------------------
+    case 'app:openFileTake': {
+      const { file } = await NativeVaultPlugin.takeOpenedFile();
+      if (!file) return null;
+      openedFile = file;
+      const current = currentVaultUri && vaultFS && index ? { uri: currentVaultUri, fs: vaultFS } : null;
+      return resolveOpenedFile(file, current, readRecentVaults().map((v) => v.path));
+    }
+
+    case 'app:openFileNote': {
+      const [vaultPath, relPath] = args as [string, string];
+      if (vaultPath !== currentVaultUri || !index) throw new Error('The vault is not open');
+      // It may be newer than what the watcher has reported.
+      return index.getNoteByPath(relPath) ?? index.addOrRefresh(getCtx().vaultFS, relPath);
+    }
+
+    case 'app:openFileCopy': {
+      const text = openedFile && textOf(openedFile);
+      if (!openedFile || text === null) throw new Error('There is no file to copy.');
+      const record = await createNote(getCtx(), titleOf(openedFile), undefined, text);
+      openedFile = null;
+      noteLocalChange(record.path);
+      await synthesizeChanged(record.path, 'add', record);
+      return record;
     }
 
     // -----------------------------------------------------------------------
@@ -855,6 +919,7 @@ export function installBridge(): void {
   // Save pending edits before Android may freeze or kill the WebView.
   if (Capacitor.isNativePlatform()) {
     void App.addListener('pause', () => emit('app:flushRequest', undefined));
+    void NativeVaultPlugin.addListener('fileOpened', () => emit('app:openFileRequested', undefined));
   }
 
   // On native, e2eVaultPath is null — VaultOpenScreen handles the first-open/re-open flow.
@@ -867,6 +932,7 @@ export function installBridge(): void {
     on,
     platform: Capacitor.isNativePlatform() ? Capacitor.getPlatform() : 'web',
     e2eVaultPath,
+    opensFiles: Capacitor.isNativePlatform(),
   };
 }
 

@@ -5,7 +5,7 @@ const appListeners = vi.hoisted(() => new Map<string, () => void>());
 
 vi.mock('@capacitor/core', () => ({
   Capacitor: { isNativePlatform: () => true, getPlatform: () => 'android' },
-  registerPlugin: () => ({}),
+  registerPlugin: () => ({ addListener: async () => {} }),
 }));
 vi.mock('@capacitor/app', () => ({
   App: {

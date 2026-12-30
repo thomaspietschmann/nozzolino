@@ -105,6 +105,7 @@ export const IPC = {
   OPEN_FILE_REQUESTED: 'app:openFileRequested',
   OPEN_FILE_TAKE: 'app:openFileTake',
   OPEN_FILE_NOTE: 'app:openFileNote',
+  OPEN_FILE_COPY: 'app:openFileCopy',
   // Export
   EXPORT_ZIP: 'export:zip',
   // Import — Anytype (M8)

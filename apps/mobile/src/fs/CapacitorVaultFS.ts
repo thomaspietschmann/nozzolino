@@ -1,6 +1,8 @@
 import { registerPlugin } from '@capacitor/core';
+import type { PluginListenerHandle } from '@capacitor/core';
 import type { VaultFS, DirEntry } from '@notes-app/vault';
 import type { FolderOverview } from '@notes-app/common';
+import type { OpenedFile } from '../bridge/openedFile.js';
 
 // ---------------------------------------------------------------------------
 // Native plugin proxy type — mirrors VaultPlugin.kt @PluginMethod signatures
@@ -30,6 +32,13 @@ interface VaultPluginProxy {
   readBinaryFile(options: { path: string }): Promise<{ base64: string }>;
   /** Opens the file in another app (ACTION_VIEW). */
   openFile(options: { path: string }): Promise<void>;
+  /** Lets the user choose any file and keeps read access to it. `uri` is null if cancelled. */
+  pickFile(): Promise<{ uri: string | null; name: string }>;
+  /** Opens a file from pickFile in another app. */
+  openDocument(options: { uri: string }): Promise<void>;
+  /** The file another app asked us to open, once. */
+  takeOpenedFile(): Promise<{ file: OpenedFile | null }>;
+  addListener(event: 'fileOpened', handler: () => void): Promise<PluginListenerHandle>;
   /** Asks where to save, then writes the vault there as a zip. `name` is null if cancelled. */
   exportZip(options: { name: string }): Promise<{ name: string | null }>;
 }

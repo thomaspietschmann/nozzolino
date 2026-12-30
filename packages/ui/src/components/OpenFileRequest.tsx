@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { OpenFileRequest as Request } from '@notes-app/common';
+import type { NoteRecord, OpenFileRequest as Request } from '@notes-app/common';
 import { ipc } from '../ipc.js';
 import { useBack } from '../back.js';
 import { errorMessage, useStore } from '../store.js';
 
 type NoteRequest = Extract<Request, { kind: 'note' }>;
+type CopyRequest = Extract<Request, { kind: 'copy' }>;
 
 /** Shows the note for a file, switching the vault first if needed. Returns a problem or null. */
 export async function openRequestedNote({ vaultPath, relativePath }: NoteRequest): Promise<string | null> {
@@ -15,18 +16,21 @@ export async function openRequestedNote({ vaultPath, relativePath }: NoteRequest
       return useStore.getState().vaultError ?? 'The vault could not be opened.';
     }
   }
-  const record = await ipc.openFileNote(vaultPath, relativePath);
+  await show(await ipc.openFileNote(vaultPath, relativePath));
+  return null;
+}
+
+async function show(record: NoteRecord): Promise<void> {
   const current = useStore.getState();
   current.upsertNoteRecord(record);
   current.setSearchOpen(false);
   await current.setGraphOpen(false);
   await current.selectNote(record.id);
-  return null;
 }
 
-/** Handles Markdown files the OS asks the app to open (desktop only). */
+/** Handles Markdown files the OS asks the app to open. */
 export function OpenFileRequest() {
-  const [question, setQuestion] = useState<NoteRequest | null>(null);
+  const [question, setQuestion] = useState<NoteRequest | CopyRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   /** Requests are handled one after the other: two vault switches must not overlap. */
   const queue = useRef<Promise<void>>(Promise.resolve());
@@ -45,7 +49,7 @@ export function OpenFileRequest() {
         setNotice(null);
         if (request.kind === 'rejected') {
           setNotice(`Cannot open ${request.file}. ${request.reason}`);
-        } else if (request.needsConfirm) {
+        } else if (request.kind === 'copy' || request.needsConfirm) {
           setQuestion(request);
         } else {
           setNotice(await openRequestedNote(request));
@@ -75,12 +79,24 @@ export function OpenFileRequest() {
       >
         {question ? (
           <>
-            <h2 className="font-semibold mb-2">Open this folder as a vault?</h2>
-            <p className="mb-2">
-              {question.relativePath} is not in a vault you have opened before. All Markdown files
-              in this folder and its subfolders will be shown as notes.
-            </p>
-            <p className="font-mono text-xs break-all mb-2">{question.vaultPath}</p>
+            {question.kind === 'copy' ? (
+              <>
+                <h2 className="font-semibold mb-2">Copy this note into your vault?</h2>
+                <p className="mb-2 break-words">
+                  {question.file} is not in the open vault. A copy becomes a new note. The file
+                  itself is not changed.
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 className="font-semibold mb-2">Open this folder as a vault?</h2>
+                <p className="mb-2">
+                  {question.relativePath} is not in a vault you have opened before. All Markdown
+                  files in this folder and its subfolders will be shown as notes.
+                </p>
+                <p className="font-mono text-xs break-all mb-2">{question.vaultPath}</p>
+              </>
+            )}
             <div className="flex justify-end gap-2 mt-4">
               <button autoFocus className={secondary} onClick={() => setQuestion(null)}>
                 Cancel
@@ -89,10 +105,13 @@ export function OpenFileRequest() {
                 className={`${button} bg-accent text-white`}
                 onClick={() => {
                   setQuestion(null);
-                  run(async () => setNotice(await openRequestedNote(question)));
+                  run(async () => {
+                    if (question.kind === 'copy') await show(await ipc.copyOpenFile());
+                    else setNotice(await openRequestedNote(question));
+                  });
                 }}
               >
-                Open folder
+                {question.kind === 'copy' ? 'Copy into vault' : 'Open folder'}
               </button>
             </div>
           </>

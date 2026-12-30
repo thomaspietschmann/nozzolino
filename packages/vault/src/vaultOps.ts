@@ -187,7 +187,8 @@ export async function createFolder(
 }
 
 /**
- * Creates an empty note in `dir` ('' for the vault root). A title that is taken, there or
+ * Creates a note in `dir` ('' for the vault root), by default an empty one; `content` is the
+ * content of a Markdown file. A title that is taken, there or
  * anywhere else in the vault, gets a numeric suffix ("Untitled 2"): nothing is overwritten,
  * and [[links]], which contain only the title, stay unambiguous.
  */
@@ -195,6 +196,7 @@ export async function createNote(
   ctx: VaultOpsContext,
   title: string,
   dir = '',
+  content = '',
 ): Promise<NoteRecord> {
   const { vaultFS, index, generateId } = ctx;
   assertVisibleFolder(dir);
@@ -205,8 +207,11 @@ export async function createNote(
     const freeTitle = pickFreeTitle(sanitizeTitle(title) || 'Untitled', new Set(taken.map(foldFileName)));
     const path = posixJoin(dir, `${freeTitle}.md`);
     const now = new Date().toISOString();
-    const fm: Frontmatter = { id: generateId(), tags: [], created: now, modified: now };
-    await writeAttributed(ctx, path, serializeFrontmatter(fm, ''));
+    const { frontmatter, body } = parseFrontmatter(content);
+    // Always a new id: the original may be in the vault as well.
+    const defaults: Frontmatter = { id: '', tags: [], created: now, modified: now };
+    const fm: Frontmatter = { ...defaults, ...frontmatter, id: generateId() };
+    await writeAttributed(ctx, path, serializeFrontmatter(fm, body));
     return index.addOrRefresh(vaultFS, path);
   });
 }

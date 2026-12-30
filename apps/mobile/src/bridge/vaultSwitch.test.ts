@@ -13,6 +13,7 @@ const NativeVaultPlugin = {
     native.root = uri;
     native.saved = uri;
   },
+  addListener: async () => {},
   getSavedFolder: async () => ({ uri: native.saved }),
   inspectFolder: vi.fn(async () => ({ noteCount: 3, isEmpty: false, complete: true })),
 };

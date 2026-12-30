@@ -65,13 +65,18 @@ export const ipc = {
     return window.electronAPI.invoke<NoteRecord[]>(IPC.VAULT_OPEN, vaultPath);
   },
 
-  /** Desktop only: the Markdown file the OS asked to open, once. */
+  /** The Markdown file the OS asked to open, once. */
   takeOpenFile(): Promise<OpenFileRequest | null> {
     return window.electronAPI.invoke<OpenFileRequest | null>(IPC.OPEN_FILE_TAKE);
   },
 
   openFileNote(vaultPath: string, relativePath: string): Promise<NoteRecord> {
     return window.electronAPI.invoke<NoteRecord>(IPC.OPEN_FILE_NOTE, vaultPath, relativePath);
+  },
+
+  /** Android: copies the file of the last request into the vault. */
+  copyOpenFile(): Promise<NoteRecord> {
+    return window.electronAPI.invoke<NoteRecord>(IPC.OPEN_FILE_COPY);
   },
 
   onOpenFileRequested(handler: () => void): () => void {

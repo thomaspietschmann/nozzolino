@@ -1,6 +1,7 @@
 package app.notes.mobile
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -15,8 +16,10 @@ import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.ActivityCallback
 import com.getcapacitor.annotation.CapacitorPlugin
+import java.io.ByteArrayOutputStream
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.io.InputStream
 import kotlin.concurrent.thread
 
 /**
@@ -32,6 +35,8 @@ class VaultPlugin : Plugin() {
     companion object {
         private const val PREFS_NAME = "vault"
         private const val PREF_KEY = "vault_tree_uri"
+        /** Far more than any note has. */
+        private const val MAX_OPENED_BYTES = 10 * 1024 * 1024
     }
 
     /** The open vault (set by setRoot). */
@@ -213,11 +218,100 @@ class VaultPlugin : Plugin() {
     fun openFile(call: PluginCall) = withPath(call) { path ->
         val doc = vault().stat(path) ?: throw FileNotFoundException("ENOENT: $path")
         val uri = tree!!.uriOf(doc.id)
+        view(uri)
+        null
+    }
+
+    private fun view(uri: Uri) {
         val intent = Intent(Intent.ACTION_VIEW)
             .setDataAndType(uri, context.contentResolver.getType(uri) ?: "*/*")
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        activity.startActivity(intent)
+        try {
+            activity.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            throw IOException("no installed app can open this kind of file")
+        }
+    }
+
+    // ── Files outside the vault ───────────────────────────────────────────────
+
+    /** Lets the user choose any file. The app keeps read access, so that a link to it works later. */
+    @PluginMethod
+    fun pickFile(call: PluginCall) {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        startActivityForResult(call, intent, "pickFileResult")
+    }
+
+    @ActivityCallback
+    @Suppress("unused")
+    private fun pickFileResult(call: PluginCall, result: ActivityResult) {
+        val uri = result.data?.data
+        if (result.resultCode != Activity.RESULT_OK || uri == null) {
+            call.resolve(JSObject().put("uri", JSObject.NULL).put("name", ""))
+            return
+        }
+        try {
+            context.contentResolver
+                .takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            call.resolve(JSObject().put("uri", uri.toString()).put("name", displayName(uri)))
+        } catch (_: SecurityException) {
+            call.reject("its app does not give lasting access to it. Save it on the device first.")
+        }
+    }
+
+    /**
+     * Opens a file linked with [pickFile]. Notes come from other devices as well, so any
+     * other address in a link is refused.
+     */
+    @PluginMethod
+    fun openDocument(call: PluginCall) = withPath(call, "uri") { link ->
+        // The link has more characters encoded than the address the permission is stored for.
+        val wanted = Uri.decode(link)
+        val permission = context.contentResolver.persistedUriPermissions.firstOrNull {
+            it.isReadPermission && Uri.decode(it.uri.toString()) == wanted
+        } ?: throw IOException("this file was linked on another device, or access to it was lost")
+        view(permission.uri)
         null
+    }
+
+    // ── "Open with" from other apps ───────────────────────────────────────────
+
+    /** The file another app asked us to open, until the page takes it. */
+    private var openedFile: Uri? = null
+
+    /** Also called with the intent that starts the app. */
+    override fun handleOnNewIntent(intent: Intent) {
+        super.handleOnNewIntent(intent)
+        val uri = intent.data
+        if (intent.action != Intent.ACTION_VIEW || uri?.scheme != "content") return
+        // Started again from the list of recent apps: that file was opened before.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        openedFile = uri
+        notifyListeners("fileOpened", null)
+    }
+
+    @PluginMethod
+    fun takeOpenedFile(call: PluginCall) {
+        val uri = openedFile
+        openedFile = null
+        if (uri == null) {
+            call.resolve(JSObject().put("file", JSObject.NULL))
+            return
+        }
+        try {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytesUpTo(MAX_OPENED_BYTES) }
+                ?: throw IOException("the file cannot be read")
+            val file = JSObject()
+                .put("uri", uri.toString())
+                .put("name", displayName(uri))
+                .put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP))
+            call.resolve(JSObject().put("file", file))
+        } catch (e: Exception) {
+            call.reject("Cannot open the file: ${e.message}")
+        }
     }
 
     // ── Export ────────────────────────────────────────────────────────────────
@@ -292,5 +386,17 @@ class VaultPlugin : Plugin() {
         context.getSharedPreferences(PREFS_NAME, 0).edit()
             .putString(PREF_KEY, uri.toString())
             .apply()
+    }
+}
+
+/** Everything in the stream; throws if that is more than [limit] bytes. */
+internal fun InputStream.readBytesUpTo(limit: Int): ByteArray {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) return out.toByteArray()
+        if (out.size() + count > limit) throw IOException("it is too large for a note")
+        out.write(buffer, 0, count)
     }
 }
