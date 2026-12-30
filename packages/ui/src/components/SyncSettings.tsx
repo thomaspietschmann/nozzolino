@@ -61,7 +61,7 @@ export function SyncSettings() {
             onClick={() => onMode(m.key)}
             className={`flex-1 text-xs py-1 rounded-sm border transition-colors ${
               mode === m.key
-                ? 'border-accent bg-accent/20 text-white'
+                ? 'border-accent bg-accent/20 text-zinc-900 dark:text-white'
                 : 'border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500'
             }`}
           >

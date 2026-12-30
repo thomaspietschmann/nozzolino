@@ -85,7 +85,7 @@ export function MonthBrowser({ notes }: MonthBrowserProps) {
                   data-testid="note-row"
                   className={`w-full text-left px-3 py-2 text-sm flex items-center gap-2 rounded-lg mx-1 transition-colors ${
                     activeNoteId === note.id
-                      ? 'bg-accent/20 text-white'
+                      ? 'bg-accent/20 text-zinc-900 dark:text-white'
                       : 'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 hover:text-zinc-900 dark:hover:text-white'
                   }`}
                   style={{ width: 'calc(100% - 8px)' }}

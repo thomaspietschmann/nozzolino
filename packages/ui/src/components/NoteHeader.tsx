@@ -112,7 +112,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
         onClick={() => void toggleGraph()}
         className={`p-1.5 rounded-sm transition-colors text-sm leading-none shrink-0 ${
           graphOpen
-            ? 'bg-accent/20 text-white border border-accent'
+            ? 'bg-accent/20 text-zinc-900 dark:text-white border border-accent'
             : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300'
         }`}
       >

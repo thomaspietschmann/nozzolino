@@ -315,7 +315,7 @@ export function GraphView() {
           onClick={() => setShowFull((v) => !v)}
           className={`px-2 py-1 text-xs rounded-sm border transition-colors ${
             fullView
-              ? 'border-accent bg-accent/20 text-white'
+              ? 'border-accent bg-accent/20 text-zinc-900 dark:text-white'
               : 'border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'
           }`}
         >
@@ -368,7 +368,7 @@ export function GraphView() {
             onClick={() => toggleRelType(type)}
             className={`px-2 py-1 text-xs rounded-sm border transition-colors ${
               selectedRelTypes.includes(type)
-                ? 'border-accent bg-accent/20 text-white'
+                ? 'border-accent bg-accent/20 text-zinc-900 dark:text-white'
                 : 'border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'
             }`}
           >

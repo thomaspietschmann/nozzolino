@@ -284,7 +284,7 @@ function OpenPalette() {
                 onClick={() => toggleSelectedTag(tag)}
                 className={`text-xs px-2 py-0.5 rounded-full border transition-colors ${
                   selectedTags.includes(tag)
-                    ? 'bg-accent/30 border-accent/60 text-white'
+                    ? 'bg-accent/30 border-accent/60 text-zinc-900 dark:text-white'
                     : 'border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'
                 }`}
               >
