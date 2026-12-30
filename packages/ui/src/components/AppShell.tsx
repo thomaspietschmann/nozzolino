@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useStore } from '../store.js';
-import { useBack } from '../back.js';
+import { edgeSwipeBack, useBack } from '../back.js';
 import { useEdgeSwipe } from '../hooks/useEdgeSwipe.js';
 import { Sidebar } from './Sidebar.js';
 import { NoteHeader } from './NoteHeader.js';
@@ -44,11 +44,13 @@ export function AppShell() {
   // Edge-swipe: right-from-edge opens drawer, left swipe closes — mobile only.
   useEdgeSwipe({
     isOpen: sidebarOpen,
-    onOpen: () => setSidebarOpen(true),
+    onOpen: () => {
+      if (!edgeSwipeBack()) setSidebarOpen(true);
+    },
     onClose: () => setSidebarOpen(false),
   });
 
-  useBack(graphOpen, () => void setGraphOpen(false));
+  useBack(graphOpen, () => void setGraphOpen(false), { isView: true });
   useBack(sidebarOpen, () => setSidebarOpen(false));
   useBack(showFrontmatterPanel && !graphOpen && activeNoteId !== null, toggleFrontmatterPanel);
 

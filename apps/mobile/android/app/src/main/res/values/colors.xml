@@ -2,4 +2,6 @@
 <resources>
     <!-- zinc-950, the background of the app -->
     <color name="background">#09090B</color>
+    <!-- the same in the light theme -->
+    <color name="backgroundLight">#FFFFFF</color>
 </resources>

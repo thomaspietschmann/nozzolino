@@ -160,7 +160,8 @@ describe('clicking a node', () => {
     await tap('B');
     expect(container.querySelector('[data-testid="graph-note"] .ProseMirror')?.textContent).toBe('body');
     expect(document.activeElement).toBe(document.body);
-    act(() => expect(goBack()).toBe(true));
+    // The panel first waits for a save that may be running.
+    await act(async () => expect(goBack()).toBe(true));
     expect(text('graph-relations')).toBeNull();
   });
 });

@@ -22,8 +22,9 @@ class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         registerPlugin(VaultPlugin::class.java)
         registerPlugin(SyncPlugin::class.java)
+        registerPlugin(ThemePlugin::class.java)
         super.onCreate(savedInstanceState)
-        // The SystemBars plugin keeps the page clear of the bars, which are dark in both themes.
+        // The SystemBars plugin keeps the page clear of the bars. For the light theme see ThemePlugin.
         val bars = SystemBarStyle.dark(Color.TRANSPARENT)
         enableEdgeToEdge(bars, bars)
         keepLeftEdgeSwipe()
@@ -33,7 +34,8 @@ class MainActivity : BridgeActivity() {
      * With gesture navigation, Android turns a swipe from the left edge into "back", so the
      * WebView never sees the gesture that opens the sidebar. The system leaves a limited
      * area to the app (Android 10+). Elsewhere the back gesture tells from which edge it
-     * came (Android 14+). The right edge and the back button keep their meaning.
+     * came (Android 14+), and the page decides which of the two it is. The right edge and the
+     * back button keep their meaning.
      */
     private fun keepLeftEdgeSwipe() {
         val webView = bridge.webView

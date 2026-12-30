@@ -63,7 +63,7 @@ export function GraphView() {
     if (await flushPendingEdits()) setPanelId(null);
   }, [flushPendingEdits]);
 
-  useBack(panelId !== null, () => void closePanel());
+  useBack(panelId !== null, () => void closePanel(), { isView: true });
 
   // A note opened from elsewhere (sidebar, palette) restarts the expansion there.
   const previousActiveRef = useRef(activeNoteId);

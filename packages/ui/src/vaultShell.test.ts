@@ -103,7 +103,7 @@ const { useStore } = await import('./store.js');
 const { useVaultUi } = await import('./vaultUi.js');
 const { firstEmoji } = await import('./components/EmojiPicker.js');
 const { App } = await import('./App.js');
-const { goBack } = await import('./back.js');
+const { edgeSwipeBack, goBack } = await import('./back.js');
 const initialState = useStore.getState();
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -365,6 +365,29 @@ describe('the Back button of Android', () => {
     expect(document.body.innerHTML).toContain(shown);
     expect(await back()).toBe(true);
     expect(await back()).toBe(false);
+  });
+});
+
+describe('a swipe from the left edge', () => {
+  it('is Back only while something covers the page', async () => {
+    seed('A.md');
+    await start();
+    const swipe = async () => {
+      let handled = false;
+      act(() => void (handled = edgeSwipeBack()));
+      await settle();
+      return handled;
+    };
+    expect(await swipe()).toBe(false);
+    await act(() => state().setGraphOpen(true));
+    expect(await swipe()).toBe(false);
+    expect(state().graphOpen).toBe(true);
+    act(() => state().setSidebarOpen(true));
+    act(() => state().setSearchOpen(true));
+    expect(await swipe()).toBe(true);
+    expect([state().searchOpen, state().sidebarOpen]).toEqual([false, true]);
+    expect(await swipe()).toBe(true);
+    expect([state().sidebarOpen, state().graphOpen]).toEqual([false, true]);
   });
 });
 
