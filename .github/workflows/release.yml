@@ -4,6 +4,11 @@ on:
   push:
     tags: ['v*']
 
+# Jobs that run code of dependencies or third-party actions get no secrets and cannot write to
+# the repository. They hand their files over to the short jobs that sign and publish.
+permissions:
+  contents: read
+
 jobs:
   # Nothing is published from a commit that does not pass CI.
   checks:
@@ -11,22 +16,43 @@ jobs:
     permissions:
       contents: read
 
-  # Build the Linux desktop artifacts (AppImage + .deb) via electron-builder
-  # and attach them to the GitHub release for the tag.
-  release-desktop:
+  version:
     needs: checks
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    outputs:
+      name: ${{ steps.version.outputs.name }}
+      code: ${{ steps.version.outputs.code }}
+      final: ${{ steps.version.outputs.final }}
     steps:
-      - uses: actions/checkout@v7
+      # v1.2.3 becomes 1002003, so that every release can replace the one before.
+      - name: Derive the version from the tag
+        id: version
+        run: |
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not of the form v1.2.3 or v1.2.3-beta.1"
+            exit 1
+          fi
+          {
+            echo "name=${GITHUB_REF_NAME#v}"
+            echo "code=$((10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]}))"
+            if [ -z "${BASH_REMATCH[4]}" ]; then echo "final=true"; else echo "final=false"; fi
+          } >> "$GITHUB_OUTPUT"
 
-      - uses: pnpm/action-setup@v6
+  # Linux desktop artifacts (AppImage + .deb) via electron-builder.
+  build-desktop:
+    needs: [checks, version]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # No cache in this workflow: other runs could have written to it.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          cache: pnpm
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
@@ -38,50 +64,69 @@ jobs:
         # The version comes from the tag; apt only updates to a higher one.
         run: pnpm --filter @notes-app/desktop package -c.extraMetadata.version="${GITHUB_REF_NAME#v}"
 
-      - name: Upload desktop release assets
-        uses: softprops/action-gh-release@v3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          files: |
+          name: release-desktop
+          if-no-files-found: error
+          path: |
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
 
-  # Build a signed Android release APK and attach it to the GitHub release.
-  # Signing material is provided via repository secrets; see docs/release.md.
-  release-android:
-    needs: checks
+  # The APK, signed with a throwaway debug key only.
+  build-android:
+    needs: [checks, version]
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
-          cache: pnpm
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 21
 
-      - uses: android-actions/setup-android@v4
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build packages
-        run: pnpm build
+      - name: Build web bundle and sync Capacitor
+        run: |
+          pnpm build
+          pnpm --filter @notes-app/mobile build
+          pnpm --filter @notes-app/mobile exec cap sync android
 
-      - name: Build mobile web bundle
-        run: pnpm --filter @notes-app/mobile build
+      - name: Assemble release APK
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleRelease
+        env:
+          ANDROID_VERSION_CODE: ${{ needs.version.outputs.code }}
+          ANDROID_VERSION_NAME: ${{ needs.version.outputs.name }}
 
-      - name: Capacitor sync (android)
-        run: pnpm --filter @notes-app/mobile exec cap sync android
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned-apk
+          if-no-files-found: error
+          path: apps/mobile/android/app/build/outputs/apk/release/app-release.apk
 
-      # Without them the build would fail late and with an obscure keystore error.
+  # The only job that sees the signing key; see docs/release.md. It runs nothing but the tools of
+  # the Android SDK, which are part of the runner image.
+  sign-android:
+    needs: [checks, version, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-apk
+
+      # Without them signing would fail with an obscure keystore error.
       - name: Check signing secrets
         run: |
           for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD; do
@@ -90,83 +135,100 @@ jobs:
               exit 1
             fi
           done
-        env:
+        env: &signing
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
-      # v1.2.3 becomes 1002003, so that every release can replace the one before.
-      - name: Derive the version from the tag
+      # Replaces the debug signature.
+      - name: Sign the APK
         run: |
-          if [[ ! "$GITHUB_REF_NAME" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
-            echo "::error::Tag $GITHUB_REF_NAME is not of the form v1.2.3"
+          trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          apksigner="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner"
+          "$apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "notes-$GITHUB_REF_NAME.apk" app-release.apk
+          "$apksigner" verify --print-certs "notes-$GITHUB_REF_NAME.apk" | tee certs.txt
+          if grep -q 'CN=Android Debug' certs.txt; then
+            echo "::error::The APK is still signed with the debug key"
             exit 1
           fi
-          code=$((10#${BASH_REMATCH[1]} * 1000000 + 10#${BASH_REMATCH[2]} * 1000 + 10#${BASH_REMATCH[3]}))
-          echo "ANDROID_VERSION_CODE=$code" >> "$GITHUB_ENV"
-          echo "ANDROID_VERSION_NAME=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+        env: *signing
 
-      - name: Decode signing keystore
-        run: |
-          echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > "${RUNNER_TEMP}/release.keystore"
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-
-      - name: Assemble signed release APK
-        working-directory: apps/mobile/android
-        run: ./gradlew assembleRelease
-        env:
-          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/release.keystore
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-
-      - name: Rename APK with version tag
-        run: |
-          mkdir -p apps/mobile/android/release-out
-          cp apps/mobile/android/app/build/outputs/apk/release/app-release.apk \
-             "apps/mobile/android/release-out/notes-${GITHUB_REF_NAME}.apk"
-
-      - name: Upload Android release asset
-        uses: softprops/action-gh-release@v3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          files: apps/mobile/android/release-out/*.apk
+          name: release-android
+          if-no-files-found: error
+          path: notes-*.apk
 
-      - name: Remove decoded keystore
-        if: always()
-        run: rm -f "${RUNNER_TEMP}/release.keystore"
+  # Attaches everything to the GitHub release of the tag, with checksums and a signed statement
+  # about the workflow run that built the files.
+  publish:
+    needs: [checks, version, build-desktop, sign-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: files
+
+      - name: Write checksums
+        working-directory: files
+        run: |
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat SHA256SUMS
+
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: files/*
+
+      - name: Create or update the release
+        run: |
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 ||
+            gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --prerelease="$PRERELEASE"
+          gh release upload "$GITHUB_REF_NAME" files/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PRERELEASE: ${{ needs.version.outputs.final != 'true' }}
 
   # Build and publish the bundled sync server OCI image to GHCR (M7).
   server-image:
-    needs: checks
+    needs: [checks, version]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
-
-      - name: Log in to GHCR
-        uses: docker/login-action@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          persist-credentials: false
 
-      - name: Derive image metadata
-        id: meta
+      - name: Build
+        run: docker build --build-arg VERSION="$VERSION" --tag image server
+        env:
+          VERSION: ${{ needs.version.outputs.name }}
+
+      # `latest` stays on the last final version when a beta is released.
+      - name: Push
         run: |
-          echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-          echo "repo=ghcr.io/${GITHUB_REPOSITORY,,}-server" >> "$GITHUB_OUTPUT"
-
-      - name: Build and push
-        uses: docker/build-push-action@v7
-        with:
-          context: ./server
-          push: true
-          build-args: VERSION=${{ steps.meta.outputs.version }}
-          tags: |
-            ${{ steps.meta.outputs.repo }}:${{ steps.meta.outputs.tag }}
-            ${{ steps.meta.outputs.repo }}:latest
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}-server"
+          echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          tags=("$GITHUB_REF_NAME")
+          if [ "$FINAL" = true ]; then tags+=(latest); fi
+          for tag in "${tags[@]}"; do
+            docker tag image "$repo:$tag"
+            docker push "$repo:$tag"
+          done
+          docker logout ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FINAL: ${{ needs.version.outputs.final }}

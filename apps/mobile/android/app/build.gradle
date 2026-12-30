@@ -23,10 +23,9 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    // Release signing is configured from environment variables in CI
-    // (see .github/workflows/release.yml). When the keystore
-    // env vars are absent (e.g. local debug builds), we gracefully fall back
-    // to the debug signing config so `assembleRelease` still works locally.
+    // A keystore can be given in environment variables. Without them `assembleRelease` uses the
+    // debug key. So does CI, where a separate job replaces that signature
+    // (see .github/workflows/release.yml).
     def releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
     def hasReleaseKeystore = releaseKeystorePath != null &&
         !releaseKeystorePath.isEmpty() &&

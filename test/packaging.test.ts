@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { load } from 'js-yaml';
@@ -12,7 +13,8 @@ interface Job {
   needs?: string | string[];
   uses?: string;
   if?: string;
-  steps?: { run?: string }[];
+  steps?: { run?: string; uses?: string; with?: Record<string, unknown>; env?: Record<string, string> }[];
+  permissions?: Record<string, string>;
 }
 interface Workflow {
   on: { push?: { tags?: string[] }; workflow_call?: unknown };
@@ -34,6 +36,49 @@ describe('workflows', () => {
       // A condition such as always() would override the dependency.
       expect(job.if).toBeUndefined();
     }
+  });
+
+  const files = ['ci.yml', 'release.yml'];
+  const stepsOf = (job: Job) => job.steps ?? [];
+
+  it('run actions only at a fixed commit, with the version next to it', () => {
+    for (const file of files) {
+      const uses = read(`.github/workflows/${file}`).match(/uses: .*/g) ?? [];
+      for (const line of uses.filter((l) => !l.includes('./.github/'))) {
+        expect(line, file).toMatch(/^uses: [\w-]+\/[\w-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/);
+      }
+    }
+  });
+
+  it('keep secrets and write access away from the code of others', () => {
+    for (const file of files) {
+      for (const [name, job] of Object.entries(workflow(file).jobs)) {
+        for (const step of stepsOf(job)) {
+          if (step.uses?.startsWith('actions/checkout@')) {
+            expect(step.with?.['persist-credentials'], name).toBe(false);
+          }
+        }
+        const runsForeignCode = stepsOf(job).some(
+          (step) => /pnpm|gradlew|npm /.test(step.run ?? '') || (step.uses && !step.uses.startsWith('actions/')),
+        );
+        const isTrusted =
+          JSON.stringify(job).includes('secrets.') || Object.values(job.permissions ?? {}).includes('write');
+        expect(runsForeignCode && isTrusted, `${file}: ${name}`).toBe(false);
+      }
+    }
+  });
+
+  it('use Gradle only with the published checksums', () => {
+    const wrapper = 'apps/mobile/android/gradle/wrapper/gradle-wrapper';
+    const properties = read(`${wrapper}.properties`);
+    // From https://gradle.org/release-checksums/. Both change with the Gradle version.
+    expect(properties).toContain('gradle-9.9.4-all.zip');
+    expect(properties).toContain(
+      'distributionSha256Sum=69da9326e9172e435e986b750a438985ebd0b5ba2b908150f4e04b3be18f15d1',
+    );
+    expect(createHash('sha256').update(readFileSync(`${root}${wrapper}.jar`)).digest('hex')).toBe(
+      '621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8',
+    );
   });
 
   it('build every release artifact in CI', () => {
@@ -63,11 +108,11 @@ describe('workflows', () => {
     const release = read('.github/workflows/release.yml');
     const gradle = read('apps/mobile/android/app/build.gradle');
     for (const name of ['ANDROID_VERSION_CODE', 'ANDROID_VERSION_NAME']) {
-      expect(release).toContain(`${name}=`);
+      expect(release).toContain(name + ': ${{ needs.version.outputs.');
       expect(gradle).toContain(`System.getenv("${name}")`);
     }
     expect(release).toContain('-c.extraMetadata.version="${GITHUB_REF_NAME#v}"');
-    expect(release).toContain('build-args: VERSION=');
+    expect(release).toContain('--build-arg VERSION=');
     expect(read('server/Dockerfile')).toContain('ARG VERSION');
   });
 });
