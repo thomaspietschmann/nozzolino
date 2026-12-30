@@ -2,7 +2,7 @@ import { relative, basename, dirname, extname, isAbsolute, join, sep } from 'pat
 import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
-import { readdir, readFile as readFileNode } from 'node:fs/promises';
+import { readdir, readFile as readFileNode, realpath } from 'node:fs/promises';
 import { dialog, shell } from 'electron';
 import type { MessageBoxOptions } from 'electron';
 import { IPC, encodeLinkPath, resolveLinkTarget } from '@notes-app/common';
@@ -410,6 +410,14 @@ export async function exportZip(): Promise<string | null> {
   if (result.canceled || !result.filePath) return null;
 
   const outputPath = result.filePath;
+  // Saved inside the vault, the archive must not pack itself (or the export it replaces).
+  const inVault = relative(
+    await realpath(currentVaultRoot),
+    join(await realpath(dirname(outputPath)), basename(outputPath)),
+  );
+  const ownPath = inVault.startsWith('..') || isAbsolute(inVault)
+    ? []
+    : [inVault.split(sep).join('/').replace(/[*?[\]{}()!+@|]/g, '\\$&')];
   await new Promise<void>((resolve, reject) => {
     const output = createWriteStream(outputPath);
     const archive = archiver('zip', { zlib: { level: 9 } });
@@ -420,7 +428,7 @@ export async function exportZip(): Promise<string | null> {
 
     archive.glob('**/*', {
       cwd: currentVaultRoot!,
-      ignore: ['.*', '**/*.tmp'],
+      ignore: ['.*', '**/*.tmp', ...ownPath],
       dot: false,
     });
 
