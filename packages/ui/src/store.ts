@@ -1,10 +1,12 @@
 import { create } from 'zustand';
-import type { NoteRecord, AccentPresetKey, ConflictRecord, NoteRename } from '@notes-app/common';
+import type { NoteRecord, AccentPresetKey, ConflictRecord, NoteRename, RelinkOptions } from '@notes-app/common';
 import {
   ACCENT_PRESETS,
   DEFAULT_ACCENT,
   SEARCH_DEBOUNCE_MS,
   parseFrontmatter,
+  attachmentDir,
+  posixBasename,
   relinkAfterRename,
 } from '@notes-app/common';
 import { search, filterByTags } from '@notes-app/search';
@@ -308,7 +310,7 @@ export const useStore = create<AppState>((set, get, api) => ({
       let textPath = target.path;
       const text = newRenames.reduce((current, rename) => {
         if (textPath === rename.oldPath) textPath = rename.newPath;
-        return relinkAfterRename(current, textPath, rename);
+        return relinkAfterRename(current, textPath, rename, relinkOptions(rename));
       }, content);
       let conflict: ConflictRecord | null;
       try {
@@ -755,6 +757,17 @@ function followConflictCopies(moved: RenameResult['conflictsMoved'], notePath: s
   }));
 }
 
+/** What the rewriting of links needs to know about the other notes. */
+function relinkOptions({ oldPath, newPath }: NoteRename): RelinkOptions {
+  const oldTitle = posixBasename(oldPath, '.md');
+  const others = useStore.getState().notes.filter((n) => n.path !== newPath && n.path !== oldPath);
+  return {
+    // Not looked up on disk: a path in the attachment folder of another note belongs to it.
+    exists: (path) => others.some((n) => path.startsWith(`${attachmentDir(n.path)}/`)),
+    exactCase: others.some((n) => n.title.toLowerCase() === oldTitle.toLowerCase()),
+  };
+}
+
 /** Renames or moves the file of a note and brings the open text and the list in line. */
 async function relocateNote(
   id: string,
@@ -792,7 +805,7 @@ async function relocateNote(
       get().setActiveNoteContent(latest.bodyText);
     } else {
       // Text was typed during the rename: keep it and change only the links.
-      editorRewrite?.((content) => relinkAfterRename(content, open.path, rename));
+      editorRewrite?.((content) => relinkAfterRename(content, open.path, rename, relinkOptions(rename)));
       set({ diskBody: latest.bodyText });
     }
   });

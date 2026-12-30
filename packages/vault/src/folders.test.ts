@@ -141,6 +141,16 @@ describe('moveNote', () => {
     );
   });
 
+  it('updates the vault-relative links of earlier versions in other notes', async () => {
+    const ctx = await open({
+      'Note.md': note('n', ''),
+      'Note/a.png': 'x',
+      'sub/Other.md': note('o', '![](Note/a.png)\n'),
+    });
+    await moveNote(ctx, 'Note.md', 'target');
+    expect(await body('sub/Other.md')).toBe('![](../target/Note/a.png)\n');
+  });
+
   it('never overwrites a note, whatever the case of its name', async () => {
     const ctx = await open({ 'Note.md': note('n', 'mine'), 'work/note.md': note('w', 'other') });
     await expect(moveNote(ctx, 'Note.md', 'work')).rejects.toThrow('already exists');

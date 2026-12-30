@@ -1,4 +1,4 @@
-import { posixBasename, posixDirname } from './posixPath.js';
+import { posixBasename, posixDirname, posixJoin } from './posixPath.js';
 import { replaceWikiLinkTarget } from './wikilinks.js';
 
 /** Where a Markdown link or image destination points, seen from the note that contains it. */
@@ -99,25 +99,32 @@ export function relativeTo(notePath: string, target: string): string {
   return '../'.repeat(from.length) + to.join('/');
 }
 
-/** Points the links of the note at `notePath` into `oldDir` to `newDir` instead. */
+/**
+ * Points the links of the note at `notePath` into `oldDir` to `newDir` instead.
+ *
+ * Earlier versions wrote vault-relative links. A link is only read that way if `exists`
+ * denies its note-relative target: "Note/a.png" in "sub/Other.md" may well mean
+ * "sub/Note/a.png", which has not moved.
+ */
 export function relinkMovedFolder(
   content: string,
   notePath: string,
   oldDir: string,
   newDir: string,
+  exists: (path: string) => boolean,
 ): string {
   const movedLink = (path: string) =>
     encodeLinkPath(relativeTo(notePath, newDir + path.slice(oldDir.length)));
   const relinked = rewriteLinkDestinations(content, (href) => {
-    // Like readImage: earlier versions wrote vault-relative links.
     for (const base of [notePath, '']) {
       const target = resolveLinkTarget(base, href);
-      if (target.kind !== 'vault' || !target.path.startsWith(`${oldDir}/`)) continue;
-      return movedLink(target.path) + hrefSuffix(href);
+      if (target.kind !== 'vault') continue;
+      if (target.path.startsWith(`${oldDir}/`)) return movedLink(target.path) + hrefSuffix(href);
+      if (exists(target.path)) return null;
     }
     return null;
   });
-  return relinkUnencoded(relinked, oldDir, movedLink);
+  return relinkUnencoded(relinked, notePath, oldDir, movedLink, exists);
 }
 
 /** Query and fragment of a link destination. */
@@ -128,15 +135,21 @@ function hrefSuffix(href: string): string {
 /** Earlier versions also left spaces unencoded, which does not read as a link. */
 function relinkUnencoded(
   content: string,
+  notePath: string,
   oldDir: string,
   movedLink: (path: string) => string,
+  exists: (path: string) => boolean,
 ): string {
   if (!/\s/.test(oldDir)) return content;
+  const isOther = (path: string) => {
+    const own = posixJoin(posixDirname(notePath), path).replace(/^\.\//, '');
+    return own !== path && exists(own);
+  };
   return content
     .split(`](${oldDir}/`)
     .map((part, i) => {
       const file = i > 0 ? /^[^\s()]+(?=\))/.exec(part)?.[0] : undefined;
-      if (file) return `](${movedLink(`${oldDir}/${file}`)}${part.slice(file.length)}`;
+      if (file && !isOther(`${oldDir}/${file}`)) return `](${movedLink(`${oldDir}/${file}`)}${part.slice(file.length)}`;
       return i > 0 ? `](${oldDir}/${part}` : part;
     })
     .join('');
@@ -166,10 +179,11 @@ export function relinkMovedNote(
   content: string,
   notePath: string,
   move: NoteRename,
-  exists: (path: string) => boolean = () => true,
+  exists?: (path: string) => boolean,
 ): string {
   const { oldPath, newPath, attachmentsMoved } = move;
   const isMovedNote = notePath === newPath;
+  const has = exists ?? (() => true);
   const oldDir = attachmentDir(oldPath);
   const newDir = attachmentDir(newPath);
   const pathAfter = (path: string) => {
@@ -192,7 +206,7 @@ export function relinkMovedNote(
       if (!isMovedNote && !isMoved(target.path) && !isMoved(legacyPath)) return null;
 
       let path = target.path;
-      if (!isMoved(path) && !exists(path) && (isMoved(legacyPath) || exists(legacyPath))) {
+      if (!isMoved(path) && !has(path) && (isMoved(legacyPath) || has(legacyPath))) {
         path = legacyPath;
       }
       if (!isMovedNote && !isMoved(path)) return null;
@@ -203,7 +217,13 @@ export function relinkMovedNote(
     }),
   );
   if (!attachmentsMoved) return relinked;
-  return relinkUnencoded(relinked, oldDir, (path) => linkTo(pathAfter(path)));
+  return relinkUnencoded(
+    relinked,
+    isMovedNote ? oldPath : notePath,
+    oldDir,
+    (path) => linkTo(pathAfter(path)),
+    exists ?? (() => false),
+  );
 }
 
 export interface NoteRename {
@@ -213,21 +233,34 @@ export interface NoteRename {
   attachmentsMoved: boolean;
 }
 
+export interface RelinkOptions {
+  /** Whether there is a file at a vault path, see relinkMovedFolder. */
+  exists?: (path: string) => boolean;
+  /** See replaceWikiLinkTarget. */
+  exactCase?: boolean;
+}
+
 /**
  * Applies to a text what renaming or moving a note did to the files on disk. Used for text that was
  * still in the editor at that time; `notePath` is the note the text belongs to.
  */
-export function relinkAfterRename(content: string, notePath: string, rename: NoteRename): string {
+export function relinkAfterRename(
+  content: string,
+  notePath: string,
+  rename: NoteRename,
+  { exists = () => false, exactCase = false }: RelinkOptions = {},
+): string {
   const { oldPath, newPath, attachmentsMoved } = rename;
   if (posixDirname(oldPath) !== posixDirname(newPath)) {
     return relinkMovedNote(content, notePath, rename);
   }
   const relinked = attachmentsMoved
-    ? relinkMovedFolder(content, notePath, attachmentDir(oldPath), attachmentDir(newPath))
+    ? relinkMovedFolder(content, notePath, attachmentDir(oldPath), attachmentDir(newPath), exists)
     : content;
   return replaceWikiLinkTarget(
     relinked,
     posixBasename(oldPath, '.md'),
     posixBasename(newPath, '.md'),
+    exactCase,
   );
 }

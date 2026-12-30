@@ -19,6 +19,13 @@ export async function atomicWrite(
   const tmp = dir === '.' ? tmpName : posixJoin(dir, tmpName);
   await writeLock(vaultFS, relativePath, async () => {
     await vaultFS.writeFile(tmp, content);
-    await vaultFS.renameFile(tmp, relativePath);
+    try {
+      await vaultFS.renameFile(tmp, relativePath);
+    } catch (err) {
+      // Android restores a leftover temp file whose note is missing (VaultFiles.recover).
+      // If the note is still there, the leftover could only bring it back after a delete.
+      if (await vaultFS.exists(relativePath)) await vaultFS.deleteFile(tmp).catch(() => undefined);
+      throw err;
+    }
   });
 }

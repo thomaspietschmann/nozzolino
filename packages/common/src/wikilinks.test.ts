@@ -108,10 +108,16 @@ describe('replaceWikiLinkTarget', () => {
     expect(result).toBe('[[Architecture Note]]');
   });
 
-  it('is case-sensitive (Linux filesystem is case-sensitive)', () => {
-    const result = replaceWikiLinkTarget('[[my note]]', 'My Note', 'New Note');
+  it('follows every spelling that resolves to the note', () => {
+    const result = replaceWikiLinkTarget('[[my note]] [[ My Note ||hosts]]', 'My Note', 'New Note');
 
-    expect(result).toBe('[[my note]]'); // no change
+    expect(result).toBe('[[New Note]] [[New Note||hosts]]');
+  });
+
+  it('keeps links in another case when asked to, because they mean another note', () => {
+    const result = replaceWikiLinkTarget('[[my note]] [[My Note]]', 'My Note', 'New Note', true);
+
+    expect(result).toBe('[[my note]] [[New Note]]');
   });
 
   it('returns the original string unchanged when old title is not found', () => {

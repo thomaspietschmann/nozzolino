@@ -104,6 +104,41 @@ describe('renameNote + propagateRename', () => {
     expect(updatedLinker).not.toContain('[[Alpha]]');
   });
 
+  it('follows links in another case, unless they mean another note', async () => {
+    const fs = new MemoryVaultFS();
+    fs.seed('Project X.md', '');
+    fs.seed('Links.md', '[[project x]] [[ Project X ||hosts]]\n');
+    const ctx = await makeCtx(fs);
+    await renameNote(ctx, 'Project X.md', 'Project Y');
+    expect(await fs.readFile('Links.md')).toBe('[[Project Y]] [[Project Y||hosts]]\n');
+
+    fs.seed('sub/project y.md', '');
+    fs.seed('More.md', '[[project y]] [[Project Y]]\n');
+    const later = await makeCtx(fs);
+    await renameNote(later, 'Project Y.md', 'Done');
+    expect(await fs.readFile('More.md')).toBe('[[project y]] [[Done]]\n');
+  });
+
+  it.each(['.NET migration', ' ..NET migration '])('keeps %j visible after a restart', async (title) => {
+    const fs = new MemoryVaultFS();
+    fs.seed('A.md', '');
+    const ctx = await makeCtx(fs);
+    const created = await createNote(ctx, title);
+    const { renamed } = await renameNote(ctx, 'A.md', '.hidden');
+    expect([created.title, renamed.title]).toEqual(['NET migration', 'hidden']);
+    const rescanned = await buildVaultIndex(fs);
+    expect(rescanned.getAllNotes().map((n) => n.path).sort()).toEqual(['NET migration.md', 'hidden.md']);
+  });
+
+  it('does not accept a title without any usable character', async () => {
+    const fs = new MemoryVaultFS();
+    fs.seed('A.md', '');
+    const ctx = await makeCtx(fs);
+    expect((await createNote(ctx, '...')).title).toBe('Untitled');
+    await expect(renameNote(ctx, 'A.md', '..')).rejects.toThrow('needs a name');
+    expect(await fs.exists('A.md')).toBe(true);
+  });
+
   it('propagateRename does nothing when no notes link to the old title', async () => {
     const fs = new MemoryVaultFS();
     fs.seed('note.md', `---\nid: id-1\ntags: []\n---\n# Note\n\nNo links here.\n`);
@@ -230,6 +265,21 @@ describe('renameNote with attachments', () => {
     expect((await renameNote(ctx, 'My Note.md', 'Your Note')).renamed.bodyText).toBe(
       '![](Your%20Note/2.png) and [x](My Note/a b)\n',
     );
+  });
+
+  it.each(['Note', 'My Note'])('keeps the links of a same-named note elsewhere (%s)', async (title) => {
+    const fs = new MemoryVaultFS();
+    const own = `![](${title}/own.png)\n`;
+    fs.seed(`${title}.md`, `![](${encodeURI(title)}/root.png)\n`);
+    fs.seed(`sub/${title}.md`, own);
+    fs.seed('sub/Legacy.md', `![](${title}/root.png)\n`);
+    await fs.writeBinaryFile(`${title}/root.png`, 'AA==');
+    await fs.writeBinaryFile(`sub/${title}/own.png`, 'AA==');
+    const ctx = await makeCtx(fs);
+    await renameNote(ctx, `${title}.md`, 'Renamed');
+    expect(await fs.readFile('Renamed.md')).toContain('(Renamed/root.png)');
+    expect(await fs.readFile(`sub/${title}.md`)).toBe(own);
+    expect(await fs.readFile('sub/Legacy.md')).toBe('![](../Renamed/root.png)\n');
   });
 
   it('leaves the folder alone when it contains notes or the new name is taken', async () => {

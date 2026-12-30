@@ -1,6 +1,14 @@
 /** Replaces characters that are not allowed in file names. */
+export function replaceReserved(name: string): string {
+  return name.replace(/[/\\:*?"<>|]/g, '-');
+}
+
+/**
+ * File name (without `.md`) for a note title; may be empty. Leading dots are dropped:
+ * the scan, sync and export skip hidden files, so the note would vanish.
+ */
 export function sanitizeTitle(title: string): string {
-  return title.replace(/[/\\:*?"<>|]/g, '-');
+  return replaceReserved(title).replace(/^[.\s]+/, '').trimEnd();
 }
 
 /**

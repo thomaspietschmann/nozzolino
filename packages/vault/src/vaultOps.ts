@@ -26,7 +26,7 @@ import type { VaultIndex } from './VaultIndex.js';
 import { atomicWrite } from './atomicWrite.js';
 import { mergeForSave } from './saveNote.js';
 import { createPathLock } from './pathLock.js';
-import { foldFileName, pickFreeTitle, sanitizeTitle } from './fileNames.js';
+import { foldFileName, pickFreeTitle, replaceReserved, sanitizeTitle } from './fileNames.js';
 
 /** Serialises read-modify-write cycles per note path. */
 const noteLock = createPathLock();
@@ -172,7 +172,7 @@ export async function createFolder(
 ): Promise<string> {
   const { vaultFS } = ctx;
   // Windows does not allow dots and spaces at the end.
-  const cleanName = sanitizeTitle(name.trim()).replace(/[. ]+$/, '');
+  const cleanName = replaceReserved(name.trim()).replace(/[. ]+$/, '');
   const path = posixJoin(parent, cleanName);
   if (!cleanName) throw new Error('A folder needs a name.');
   assertVisibleFolder(path);
@@ -202,8 +202,8 @@ export async function createNote(
     // Compare against the directory, not the index: unparsable files are not indexed.
     const entries = await listIfExists(vaultFS, dir);
     const taken = [...entries.map((e) => e.name), ...index.getAllNotes().map((n) => `${n.title}.md`)];
-    const freeTitle = pickFreeTitle(title, new Set(taken.map(foldFileName)));
-    const path = posixJoin(dir, `${sanitizeTitle(freeTitle)}.md`);
+    const freeTitle = pickFreeTitle(sanitizeTitle(title) || 'Untitled', new Set(taken.map(foldFileName)));
+    const path = posixJoin(dir, `${freeTitle}.md`);
     const now = new Date().toISOString();
     const fm: Frontmatter = { id: generateId(), tags: [], created: now, modified: now };
     await writeAttributed(ctx, path, serializeFrontmatter(fm, ''));
@@ -230,7 +230,9 @@ export async function renameNote(
   const { vaultFS, index } = ctx;
   const oldTitle = posixBasename(relativePath, '.md');
   const dir = posixDirname(relativePath);
-  const newFileName = `${sanitizeTitle(newTitle)}.md`;
+  const newStem = sanitizeTitle(newTitle);
+  if (!newStem) throw new Error('A note needs a name.');
+  const newFileName = `${newStem}.md`;
   const newRelPath = dir === '.' ? newFileName : posixJoin(dir, newFileName);
   if (newRelPath === relativePath) {
     const renamed = await index.addOrRefresh(vaultFS, relativePath);
@@ -309,7 +311,10 @@ export async function moveNote(
     const propagated: NoteRecord[] = [];
     for (const note of index.getAllNotes()) {
       // Spares reading every file. The moved note is always checked.
-      if (note.path !== newPath && relinkMovedNote(note.bodyText, note.path, move) === note.bodyText) {
+      // `exists` denies everything, so that vault-relative links are found as well.
+      const untouched = () =>
+        relinkMovedNote(note.bodyText, note.path, move, () => false) === note.bodyText;
+      if (note.path !== newPath && untouched()) {
         continue;
       }
       try {
@@ -334,18 +339,30 @@ async function relinkFile(
   path: string,
   move: NoteRename,
 ): Promise<NoteRecord | null> {
+  return rewriteNote(ctx, path, (content, exists) => relinkMovedNote(content, path, move, exists));
+}
+
+/**
+ * Rewrites the text of a note. `rewrite` may ask which files exist and is called again
+ * once that is known. Returns null if nothing changed.
+ */
+async function rewriteNote(
+  ctx: VaultOpsContext,
+  path: string,
+  rewrite: (content: string, exists: (target: string) => boolean) => string,
+): Promise<NoteRecord | null> {
   const { vaultFS, index } = ctx;
   const content = await vaultFS.readFile(path);
   const known = new Map<string, boolean>();
   for (;;) {
     const unknown = new Set<string>();
-    const relinked = relinkMovedNote(content, path, move, (target) => {
+    const rewritten = rewrite(content, (target) => {
       if (!known.has(target)) unknown.add(target);
       return known.get(target) ?? true;
     });
     if (unknown.size === 0) {
-      if (relinked === content) return null;
-      await writeAttributed(ctx, path, relinked);
+      if (rewritten === content) return null;
+      await writeAttributed(ctx, path, rewritten);
       return index.addOrRefresh(vaultFS, path);
     }
     // Look the files up, then decide again.
@@ -445,13 +462,10 @@ async function moveAttachments(
     return null;
   }
 
-  const relink = async (notePath: string): Promise<NoteRecord | null> => {
-    const content = await vaultFS.readFile(notePath);
-    const replaced = relinkMovedFolder(content, notePath, oldDir, newDir);
-    if (replaced === content) return null;
-    await writeAttributed(ctx, notePath, replaced);
-    return index.addOrRefresh(vaultFS, notePath);
-  };
+  const relink = (notePath: string) =>
+    rewriteNote(ctx, notePath, (content, exists) =>
+      relinkMovedFolder(content, notePath, oldDir, newDir, exists),
+    );
 
   const relinked: NoteRecord[] = [];
   for (const note of notes) {
@@ -471,16 +485,19 @@ export async function propagateRename(
   newTitle: string,
 ): Promise<NoteRecord[]> {
   const { vaultFS, index } = ctx;
+  const isOldTitle = (title: string) => title.toLowerCase() === oldTitle.toLowerCase();
   const notesWithLink = index
     .getAllNotes()
-    .filter((n) => n.outlinks.some((l) => l.targetTitle.toLowerCase() === oldTitle.toLowerCase()));
+    .filter((n) => n.outlinks.some((l) => isOldTitle(l.targetTitle)));
+  // Links in another case may mean a note that differs from the old title only in that.
+  const exactCase = index.getAllNotes().some((n) => n.title !== newTitle && isOldTitle(n.title));
 
   const updated = await Promise.all(
     notesWithLink.map(async (note) => {
       try {
         return await noteLock(vaultFS, note.path, async () => {
           const content = await vaultFS.readFile(note.path);
-          const replaced = replaceWikiLinkTarget(content, oldTitle, newTitle);
+          const replaced = replaceWikiLinkTarget(content, oldTitle, newTitle, exactCase);
           if (replaced === content) return null;
           await writeAttributed(ctx, note.path, replaced);
           return index.addOrRefresh(vaultFS, note.path);

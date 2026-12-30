@@ -45,30 +45,26 @@ export function parseWikiLinks(content: string): Outlink[] {
  * Rewrites all wiki-links pointing at `oldTitle` to point at `newTitle`.
  * Preserves the relationship type (the ||TYPE part) unchanged.
  *
- * Algorithm: technical-guidelines §9.
+ * Algorithm: technical-guidelines §9. Links resolve without regard to case and outer
+ * spaces, so those variants are rewritten too.
  *
  * @param content   - Full file content (frontmatter + body).
- * @param oldTitle  - Exact title string to find (case-sensitive).
+ * @param oldTitle  - Title to find.
  * @param newTitle  - Replacement title string.
+ * @param exactCase - Leave links in different case alone, because another note has that title.
  * @returns Updated content. If no links matched, the original string is returned as-is.
  */
 export function replaceWikiLinkTarget(
   content: string,
   oldTitle: string,
-  newTitle: string
+  newTitle: string,
+  exactCase = false
 ): string {
-  const pattern = new RegExp(
-    `\\[\\[${escapeRegex(oldTitle)}((?:\\\\?\\|){2}[^\\]]*)?\\]\\]`,
-    'g'
+  const key = (title: string) => (exactCase ? title.trim() : title.trim().toLowerCase());
+  const wanted = key(oldTitle);
+  return content.replace(
+    /\[\[([^\]|]+?)((?:\\?\|){2}[^\]]*)?\]\]/g,
+    (match, title: string, rel: string | undefined) =>
+      key(title) === wanted ? `[[${newTitle}${rel ?? ''}]]` : match
   );
-  return content.replace(pattern, (_match, rel: string | undefined) => {
-    return `[[${newTitle}${rel ?? ''}]]`;
-  });
-}
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-/** Escapes a string for safe use as a literal inside a RegExp pattern. */
-function escapeRegex(str: string): string {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
