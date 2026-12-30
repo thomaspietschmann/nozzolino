@@ -68,6 +68,21 @@ describe.each([
     expect(await fs.readFile('Untitled.md')).toContain('precious');
   });
 
+  it('createNote takes over the content of a file, but not its id', async () => {
+    const fs = makeFS();
+    const ctx = await makeCtx(fs);
+    const content = '---\nid: other\ntags: [a]\ncreated: "2020-01-01T00:00:00.000Z"\nsource: mail\n---\ntext\n';
+    const record = await createNote(ctx, 'Copy', '', content);
+    expect(record).toMatchObject({ tags: ['a'], bodyText: 'text\n' });
+    const saved = await fs.readFile('Copy.md');
+    expect(saved).toContain('source: mail');
+    expect(saved).toContain('2020-01-01');
+    expect(saved).not.toContain('other');
+    await createNote(ctx, 'Plain', '', 'just text\n');
+    expect(await fs.readFile('Plain.md')).toMatch(/---\njust text\n$/);
+    expect(await fs.readFile('Plain.md')).toContain('created: ');
+  });
+
   it('createNote does not reuse a name when called twice at once', async () => {
     const ctx = await makeCtx(makeFS());
     const created = await Promise.all([createNote(ctx, 'New'), createNote(ctx, 'New')]);

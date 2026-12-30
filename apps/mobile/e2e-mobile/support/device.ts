@@ -279,6 +279,23 @@ export async function saveInDownloads(): Promise<void> {
   await toWebView();
 }
 
+/** Taps a file in Downloads, in an open picker or the Files app (then "Open with" follows). */
+export async function openFromDownloads(name: string, filesApp = false): Promise<void> {
+  await goToRoot('Downloads');
+  const file = await native(`resourceId("android:id/title").text("${name}")`);
+  await file.waitForDisplayed();
+  await file.click();
+  if (filesApp) {
+    await driver.pause(2000);
+    // Only if several apps can open it.
+    const choice = await native('text("Notes")');
+    if (await choice.isExisting()) await choice.click();
+    const once = await native('textMatches("(?i)just once")');
+    if (await once.isExisting()) await once.click();
+  }
+  await toWebView();
+}
+
 export async function waitForVault(): Promise<void> {
   await byTestId('sidebar-toggle').waitForDisplayed({ timeout: 20_000 });
 }

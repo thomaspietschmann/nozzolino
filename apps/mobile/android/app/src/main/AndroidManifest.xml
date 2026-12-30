@@ -32,6 +32,17 @@
                 <data android:scheme="content" android:mimeType="text/markdown" />
                 <data android:scheme="content" android:mimeType="text/x-markdown" />
             </intent-filter>
+            <!-- Apps that do not know the type of .md files; pathSuffix needs Android 12. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data
+                    android:host="*"
+                    android:mimeType="*/*"
+                    android:pathPattern=".*\\.md"
+                    android:scheme="content" />
+                <data android:pathSuffix=".md" />
+            </intent-filter>
 
         </activity>
 

@@ -427,6 +427,31 @@ describe('images and files', () => {
   });
 });
 
+describe('a Markdown file from another app', () => {
+  it('is copied into the vault only after asking', async () => {
+    let request: unknown = { kind: 'copy', file: 'Mail.md' };
+    handlers['app:openFileTake'] = () => request;
+    handlers['app:openFileCopy'] = () => {
+      seed('Mail.md', 'from a mail');
+      return record('Mail.md');
+    };
+    Object.assign(window.electronAPI, { opensFiles: true });
+    seed('A.md');
+    await start();
+    expect($('[role=dialog]')!.textContent).toContain('Mail.md is not in the open vault');
+    await click(byText('Cancel'));
+    expect(called('app:openFileCopy')).toEqual([]);
+
+    listeners.get('app:openFileRequested')!(undefined);
+    await settle();
+    request = null;
+    await click(byText('Copy into vault'));
+    expect(state().activeNoteId).toBe('id-Mail.md');
+    expect($('.ProseMirror')!.textContent).toBe('from a mail');
+    Object.assign(window.electronAPI, { opensFiles: false });
+  });
+});
+
 describe('sidebar', () => {
   it('has its close button next to the others, not above them', async () => {
     await start();

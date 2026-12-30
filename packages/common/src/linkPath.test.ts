@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   decodeLinkPath,
   encodeLinkPath,
+  isAndroidFileLink,
   resolveLinkTarget,
   rewriteLinkDestinations,
 } from './linkPath.js';
@@ -37,6 +38,13 @@ describe('resolveLinkTarget', () => {
   ])('%s -> %s', (note, href, expected) => {
     expect(resolveLinkTarget(note, href)).toEqual(expected);
   });
+});
+
+it('links to files of an Android device are recognised and never rewritten', () => {
+  const href = 'content://com.android.externalstorage.documents/document/primary%3Aa%281%29.pdf';
+  expect(isAndroidFileLink(href)).toBe(true);
+  expect(isAndroidFileLink('content/a.pdf')).toBe(false);
+  expect(resolveLinkTarget('a/b.md', href)).toEqual({ kind: 'blocked' });
 });
 
 describe('rewriteLinkDestinations', () => {

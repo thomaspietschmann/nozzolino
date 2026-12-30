@@ -8,9 +8,10 @@ import { IPC } from '@notes-app/common';
 let base = '';
 type Handler = (event: unknown, ...args: unknown[]) => Promise<unknown>;
 const handlers = new Map<string, Handler>();
+let picked: string[] = [];
 vi.mock('electron', () => ({
   app: { getPath: () => join(base, 'userData') },
-  dialog: {},
+  dialog: { showOpenDialog: async () => ({ filePaths: picked }) },
   shell: {},
   ipcMain: { handle: (channel: string, handler: Handler) => void handlers.set(channel, handler) },
 }));
@@ -48,6 +49,18 @@ describe('vaults in the main process', () => {
     expect(await invoke(IPC.VAULT_INSPECT, dir('one'))).toMatchObject({ noteCount: 1 });
     await invoke(IPC.VAULT_OPEN, dir('one'));
     expect(await invoke(IPC.VAULT_INSPECT, dir('one'))).toBeNull();
+  });
+
+  it('links a chosen file relative to the note, and explains links made on a phone', async () => {
+    await invoke(IPC.VAULT_OPEN, dir('one'));
+    picked = [dir('My (1).pdf')];
+    expect(await invoke(IPC.LINK_PICK_FILE, 'sub/Note.md')).toEqual({
+      name: 'My (1).pdf',
+      href: '../../My%20%281%29.pdf',
+    });
+    picked = [];
+    expect(await invoke(IPC.LINK_PICK_FILE, 'Note.md')).toBeNull();
+    await expect(invoke(IPC.LINK_OPEN, 'Note.md', 'content://x/document/1')).rejects.toThrow('on the phone');
   });
 
   it('a missing folder is an error and leaves the open vault alone', async () => {

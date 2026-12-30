@@ -92,8 +92,6 @@ describe('Acceptance', function () {
     await paletteAction('New note');
     const title = await driver.$('input[aria-label="Note title"]');
     await title.waitForDisplayed();
-    // The app does not keep "Untitled" selected if another note was open before.
-    await driver.execute(() => (document.activeElement as HTMLInputElement).select());
     await waitFor(isKeyboardShown, 'the on-screen keyboard');
     await typeOnKeyboard('zebra');
     await driver.keys(['Enter']);

@@ -32,13 +32,19 @@ class ManifestTest {
     @Test
     fun otherAppsCanOpenMarkdownFiles() {
         val filters = parse("src/main/AndroidManifest.xml").getElementsByTagName("intent-filter")
-        val view = (0 until filters.length).map { filters.item(it) as Element }.single {
-            val action = it.getElementsByTagName("action").item(0) as Element
-            action.getAttribute("android:name") == "android.intent.action.VIEW"
-        }
-        val data = view.getElementsByTagName("data")
-        val accepted = (0 until data.length).map { data.item(it) as Element }
-            .map { it.getAttribute("android:scheme") to it.getAttribute("android:mimeType") }
-        assertEquals(listOf("content" to "text/markdown", "content" to "text/x-markdown"), accepted)
+        val data = (0 until filters.length).map { filters.item(it) as Element }
+            .filter {
+                val action = it.getElementsByTagName("action").item(0) as Element
+                action.getAttribute("android:name") == "android.intent.action.VIEW"
+            }
+            .flatMap { view ->
+                val elements = view.getElementsByTagName("data")
+                (0 until elements.length).map { elements.item(it) as Element }
+            }
+        val types = data.map { it.getAttribute("android:mimeType") }.filter { it.isNotEmpty() }
+        assertEquals(listOf("text/markdown", "text/x-markdown", "*/*"), types)
+        // Without a known type only by name: the app must not offer itself for every file.
+        val anyType = data.single { it.getAttribute("android:mimeType") == "*/*" }
+        assertEquals(".*\\\\.md", anyType.getAttribute("android:pathPattern"))
     }
 }

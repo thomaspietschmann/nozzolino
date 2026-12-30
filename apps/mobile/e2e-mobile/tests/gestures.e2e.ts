@@ -90,7 +90,6 @@ describe('M6.3 — Mobile gestures', function () {
     await paletteAction('New note');
     const title = await driver.$('input[aria-label="Note title"]');
     await title.waitForDisplayed();
-    await driver.execute(() => (document.activeElement as HTMLInputElement).select());
     await driver.keys(['Regression Test Note']);
     await driver.keys(['Enter']);
     await waitFor(async () => (await countNoteRows()) === before + 1, 'one more entry');
