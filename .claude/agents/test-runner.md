@@ -20,7 +20,7 @@ All commands run from the repo root unless a package is specified.
 - **Lint:** `pnpm lint` (eslint .). Auto-fix only if explicitly asked: `pnpm lint -- --fix`.
 - **Build (if asked to verify compilation):** `pnpm build`
 
-The vitest workspace is defined in `vitest.workspace.ts` (projects: common, vault, search,
+The vitest workspace is defined in `vitest.config.ts` (projects: common, vault, search,
 graph, sync, mobile, ui, and any added later such as server/import). Respect that config.
 
 ## How to work

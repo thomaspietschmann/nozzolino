@@ -19,7 +19,7 @@ Dependencies: none. All subsequent phases depend on this phase being complete.
 11. Write shared utility: `serializeFrontmatter(frontmatter: Frontmatter, body: string): string`; unit test against known fixtures.
 12. Write shared utility: `parseWikiLinks(content: string): Relationship[]` with regex for `[[Title||TYPE]]` and `[[Title]]`; unit test edge cases (pipes in title, missing type, nested brackets).
 13. Write shared utility: `replaceWikiLinkTarget(content: string, oldTitle: string, newTitle: string): string`; unit test rename propagation.
-14. Add Vitest at root level as the single test runner; configure `vitest.workspace.ts` pointing at each package.
+14. Add Vitest at root level as the single test runner; configure `vitest.config.ts` pointing at each package.
 15. Set up GitHub Actions workflow `ci.yml`: install pnpm, run typecheck, lint, and test on push and pull request to `main`.
 
 ---

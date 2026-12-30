@@ -76,7 +76,7 @@ sync via the user's existing Syncthing, and conflict resolution.
 - Root `tsconfig.base.json`: strict mode, `moduleResolution: bundler`, path aliases
 - ESLint flat config: TypeScript rules, React rules, no-floating-promises
 - Prettier at root
-- Vitest: `vitest.workspace.ts` pointing at each package
+- Vitest: `vitest.config.ts` pointing at each package
 - `packages/common`: `parseFrontmatter`, `serializeFrontmatter`, `parseWikiLinks`, `replaceWikiLinkTarget` — all with unit tests and fixtures
 - GitHub Actions `ci.yml`: typecheck → lint → test on every push/PR to `main`
 

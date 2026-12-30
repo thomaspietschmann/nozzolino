@@ -1,5 +1,5 @@
 /**
- * Store unit tests — run in jsdom (vitest.workspace.ts 'ui' entry).
+ * Store unit tests — run in jsdom (vitest.config.ts 'ui' entry).
  *
  * Key regression covered: the mobile bridge emits a synchronous
  * `vault:fileChanged{event:'add'}` event *before* `ipc.createFile` resolves.
