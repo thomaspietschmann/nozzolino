@@ -9,8 +9,13 @@ import { useVaultUi } from '../vaultUi.js';
 import { TagResultRow, tagEntriesFor } from './TagResults.js';
 
 export function CommandPalette() {
+  const searchOpen = useStore((s) => s.searchOpen);
+  // Mounted anew each time it opens, so it starts with an empty state.
+  return searchOpen ? <OpenPalette /> : null;
+}
+
+function OpenPalette() {
   const {
-    searchOpen,
     searchQuery,
     selectedTags,
     notes,
@@ -42,25 +47,22 @@ export function CommandPalette() {
     return () => clearTimeout(t);
   }, [searchQuery]);
 
-  // Focus input when palette opens; reset index
   useEffect(() => {
-    if (searchOpen) {
-      setTimeout(() => inputRef.current?.focus(), 0);
-      setSelectedIndex(0);
-      setDebounced('');
-    }
-  }, [searchOpen]);
+    setTimeout(() => inputRef.current?.focus(), 0);
+  }, []);
 
   // Reset selection when results change
-  const selectedTagsKey = selectedTags.join(',');
-  useEffect(() => {
+  const resultsKey = [debounced, ...selectedTags].join('\n');
+  const [shownResultsKey, setShownResultsKey] = useState(resultsKey);
+  if (resultsKey !== shownResultsKey) {
+    setShownResultsKey(resultsKey);
     setSelectedIndex(0);
-  }, [debounced, selectedTagsKey]);
+  }
 
   const close = useCallback(() => {
     setSearchOpen(false);
   }, [setSearchOpen]);
-  useBack(searchOpen, close);
+  useBack(true, close);
 
   const allTags = getAllTags(notes);
 
@@ -240,8 +242,6 @@ export function CommandPalette() {
       close();
     }
   };
-
-  if (!searchOpen) return null;
 
   return (
     <>

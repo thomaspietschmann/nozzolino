@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback, useMemo } from 'react';
+import { useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import {
   EditorView,
   TextSelection,
@@ -31,7 +31,9 @@ export function NoteEditor({ content, noteId, autoFocus = true }: NoteEditorProp
   // AppShell keys this component per opened note, so an instance only ever holds
   // one note; the ref merely follows a changed id of that same note.
   const noteIdRef = useRef(noteId);
-  noteIdRef.current = noteId;
+  useLayoutEffect(() => {
+    noteIdRef.current = noteId;
+  }, [noteId]);
   // The save currently running, so overlapping flushes do not write the same text twice.
   const runningSave = useRef<{ doc: unknown; done: Promise<void> } | null>(null);
   // Always holds the callbacks of the latest render; editor plugins reach them
@@ -150,17 +152,20 @@ export function NoteEditor({ content, noteId, autoFocus = true }: NoteEditorProp
     [notes, selectNote]
   );
 
-  optsRef.current = {
-    saveImage,
-    resolveImageSrc,
-    openLink,
-    linkForFile,
-    getSuggestions,
-    getTypeSuggestions,
-    isResolved,
-    onCreateNote,
-    onNavigate,
-  };
+  // Before the effects below, which create the view and restyle its links.
+  useLayoutEffect(() => {
+    optsRef.current = {
+      saveImage,
+      resolveImageSrc,
+      openLink,
+      linkForFile,
+      getSuggestions,
+      getTypeSuggestions,
+      isResolved,
+      onCreateNote,
+      onNavigate,
+    };
+  });
   const editorOptions = useMemo<EditorCallbacks>(() => {
     const current = () => optsRef.current!;
     return {

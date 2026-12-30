@@ -12,12 +12,20 @@ interface FrontmatterPanelProps {
 export function FrontmatterPanel({ noteId }: FrontmatterPanelProps) {
   const note = useStore((s) => s.notes.find((n) => n.id === noteId));
   const { selectNote, setTags } = useStore();
-  const [backlinks, setBacklinks] = useState<NoteRecord[]>([]);
+  const [loaded, setLoaded] = useState<{ noteId: string; backlinks: NoteRecord[] } | null>(null);
+  // Never show the links of the previous note while those of this one load.
+  const backlinks = loaded?.noteId === noteId ? loaded.backlinks : [];
   const [newTag, setNewTag] = useState('');
 
   useEffect(() => {
-    setBacklinks([]);
-    ipc.getBacklinks(noteId).then(setBacklinks).catch(() => setBacklinks([]));
+    let current = true;
+    const show = (backlinks: NoteRecord[]) => {
+      if (current) setLoaded({ noteId, backlinks });
+    };
+    ipc.getBacklinks(noteId).then(show).catch(() => show([]));
+    return () => {
+      current = false;
+    };
   }, [noteId]);
 
   if (!note) return null;

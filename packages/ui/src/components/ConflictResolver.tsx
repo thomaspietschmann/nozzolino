@@ -41,30 +41,36 @@ export function ConflictResolver({ conflict }: { conflict: ConflictRecord }) {
 
   const close = useCallback(() => setActiveConflict(null), [setActiveConflict]);
 
-  const load = useCallback(async () => {
-    setError(null);
-    try {
-      // Save pending edits first so that they are part of the "current" version.
-      // Resolving would drop unsaved text; the save error banner explains why.
-      if (!(await flushPendingEdits())) return close();
-      const [file, other] = await Promise.all([
-        readIfExists(notePath),
-        readIfExists(conflictFilePath),
-      ]);
-      const draft = getMergeDraft(vaultRoot, conflictFilePath);
-      if (other === null && !draft) throw new Error('The conflict copy no longer exists.');
-      const current = file ?? '';
-      setMerge({
-        current,
-        text: draft?.text ?? current,
-        base: draft?.base ?? current,
-        other: other ?? draft!.other,
-        otherMissing: other === null,
-      });
-    } catch (err) {
-      setError(errorMessage(err));
-    }
-  }, [notePath, conflictFilePath, vaultRoot, flushPendingEdits, close]);
+  /** Null if pending edits could not be saved. */
+  const readMerge = useCallback(async (): Promise<Merge | null> => {
+    // Save pending edits first so that they are part of the "current" version.
+    if (!(await flushPendingEdits())) return null;
+    const [file, other] = await Promise.all([readIfExists(notePath), readIfExists(conflictFilePath)]);
+    const draft = getMergeDraft(vaultRoot, conflictFilePath);
+    if (other === null && !draft) throw new Error('The conflict copy no longer exists.');
+    const current = file ?? '';
+    return {
+      current,
+      text: draft?.text ?? current,
+      base: draft?.base ?? current,
+      other: other ?? draft!.other,
+      otherMissing: other === null,
+    };
+  }, [notePath, conflictFilePath, vaultRoot, flushPendingEdits]);
+
+  const load = useCallback(
+    () =>
+      readMerge().then(
+        (next) => {
+          // Resolving would drop unsaved text; the save error banner explains why.
+          if (!next) return close();
+          setError(null);
+          setMerge(next);
+        },
+        (err: unknown) => setError(errorMessage(err))
+      ),
+    [readMerge, close]
+  );
 
   useEffect(() => void load(), [load]);
 

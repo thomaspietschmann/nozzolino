@@ -20,9 +20,12 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
   const [renameError, setRenameError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
+  // Follow another note, or a new title of this one.
+  const [shownTitle, setShownTitle] = useState(note?.title);
+  if (note?.title !== shownTitle) {
+    setShownTitle(note?.title);
     setTitle(note?.title ?? '');
-  }, [note?.title]);
+  }
 
   useEffect(() => {
     if (!editing) return;

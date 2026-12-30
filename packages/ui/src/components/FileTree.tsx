@@ -48,31 +48,17 @@ function buildTree(notes: NoteRecord[], emptyFolders: string[]): TreeNode[] {
   return rootNodes;
 }
 
-function collectFolderKeys(nodes: TreeNode[]): Set<string> {
-  const keys = new Set<string>();
-  const walk = (list: TreeNode[]) => {
-    for (const n of list) {
-      if (n.kind === 'folder') {
-        keys.add(n.pathKey);
-        walk(n.children);
-      }
-    }
-  };
-  walk(nodes);
-  return keys;
-}
-
 type VisibleItem =
   | { kind: 'folder'; pathKey: string; name: string; depth: number; expanded: boolean }
   | { kind: 'note'; record: NoteRecord; depth: number };
 
-function buildVisible(nodes: TreeNode[], expandedFolders: Set<string>, depth = 0): VisibleItem[] {
+function buildVisible(nodes: TreeNode[], collapsedFolders: Set<string>, depth = 0): VisibleItem[] {
   const items: VisibleItem[] = [];
   for (const node of nodes) {
     if (node.kind === 'folder') {
-      const expanded = expandedFolders.has(node.pathKey);
+      const expanded = !collapsedFolders.has(node.pathKey);
       items.push({ kind: 'folder', pathKey: node.pathKey, name: node.name, depth, expanded });
-      if (expanded) items.push(...buildVisible(node.children, expandedFolders, depth + 1));
+      if (expanded) items.push(...buildVisible(node.children, collapsedFolders, depth + 1));
     } else {
       items.push({ kind: 'note', record: node.record, depth });
     }
@@ -97,25 +83,13 @@ export function FileTree({ notes }: FileTreeProps) {
   useEffect(() => void refreshFolders(), [pathsKey, refreshFolders]);
 
   const tree = buildTree(notes, emptyFolders);
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => collectFolderKeys(tree));
+  // Folders are open unless closed by the user, so new ones need no extra step.
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set());
 
-  // Keep expandedFolders current when new folders appear (e.g. note moved into new subdir)
-  useEffect(() => {
-    const allKeys = collectFolderKeys(buildTree(notes, emptyFolders));
-    setExpandedFolders((prev) => {
-      const next = new Set(prev);
-      let changed = false;
-      for (const k of allKeys) {
-        if (!next.has(k)) { next.add(k); changed = true; }
-      }
-      return changed ? next : prev;
-    });
-  }, [notes, emptyFolders]);
-
-  const visible = buildVisible(tree, expandedFolders);
+  const visible = buildVisible(tree, collapsedFolders);
 
   const toggleFolder = useCallback((pathKey: string) => {
-    setExpandedFolders((prev) => {
+    setCollapsedFolders((prev) => {
       const next = new Set(prev);
       if (next.has(pathKey)) next.delete(pathKey);
       else next.add(pathKey);
