@@ -30,8 +30,8 @@ export interface AnytypeObject {
 export interface PreparedAttachment {
   /** Vault-relative POSIX path (e.g. "files/report.pdf"). */
   vaultPath: string;
-  /** Base64-encoded file contents. */
-  base64: string;
+  /** Reads the contents as base64. Only when writing, so that one file at a time is in memory. */
+  readBase64: () => Promise<string>;
 }
 
 /** A note ready to be written to the vault. */
@@ -66,6 +66,6 @@ export interface ImportSummary {
   renamed: RenamedFile[];
   /** Files left out: already in the vault (never overwritten). */
   skipped: string[];
-  /** Referenced attachments that are not part of the export. */
+  /** Referenced attachments that are not part of the export or too large. */
   missingAttachments: string[];
 }

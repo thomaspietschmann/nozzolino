@@ -115,7 +115,7 @@ describe('prepareImport', () => {
 
     const pdf = attachments.find((a) => a.vaultPath === 'files/report.pdf');
     expect(pdf).toBeDefined();
-    expect(pdf!.base64.length).toBeGreaterThan(0);
+    expect((await pdf!.readBase64()).length).toBeGreaterThan(0);
     // Verify it round-trips to the correct vaultPath
     expect(pdf!.vaultPath).toBe('files/report.pdf');
   });
@@ -128,7 +128,7 @@ describe('prepareImport', () => {
     expect(pdf).toBeDefined();
 
     const original = await source.readBinary('files/report.pdf');
-    const decoded = Buffer.from(pdf!.base64, 'base64');
+    const decoded = Buffer.from(await pdf!.readBase64(), 'base64');
     expect(decoded).toEqual(Buffer.from(original));
   });
 

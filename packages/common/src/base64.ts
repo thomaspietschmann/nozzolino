@@ -16,19 +16,23 @@ const LOOKUP = (() => {
   return table;
 })();
 
+const CODES = new TextEncoder().encode(ALPHABET);
+const PADDING = '='.charCodeAt(0);
+
 export function bytesToBase64(bytes: Uint8Array): string {
-  let out = '';
   const len = bytes.length;
-  for (let i = 0; i < len; i += 3) {
+  // Collected as bytes: a string built character by character takes a multiple of the memory.
+  const out = new Uint8Array(Math.ceil(len / 3) * 4);
+  for (let i = 0, p = 0; i < len; i += 3) {
     const b0 = bytes[i]!;
     const b1 = i + 1 < len ? bytes[i + 1]! : 0;
     const b2 = i + 2 < len ? bytes[i + 2]! : 0;
-    out += ALPHABET[b0 >> 2];
-    out += ALPHABET[((b0 & 0x03) << 4) | (b1 >> 4)];
-    out += i + 1 < len ? ALPHABET[((b1 & 0x0f) << 2) | (b2 >> 6)] : '=';
-    out += i + 2 < len ? ALPHABET[b2 & 0x3f] : '=';
+    out[p++] = CODES[b0 >> 2]!;
+    out[p++] = CODES[((b0 & 0x03) << 4) | (b1 >> 4)]!;
+    out[p++] = i + 1 < len ? CODES[((b1 & 0x0f) << 2) | (b2 >> 6)]! : PADDING;
+    out[p++] = i + 2 < len ? CODES[b2 & 0x3f]! : PADDING;
   }
-  return out;
+  return new TextDecoder().decode(out);
 }
 
 export function base64ToBytes(b64: string): Uint8Array {

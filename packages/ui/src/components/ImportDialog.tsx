@@ -177,7 +177,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             />
             <FileList
               testId="import-missing"
-              title="Attachments missing from the export"
+              title="Attachments missing from the export or too large"
               items={summary.missingAttachments}
             />
             {phase === 'done' && (

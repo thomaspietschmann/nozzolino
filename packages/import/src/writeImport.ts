@@ -52,7 +52,7 @@ export async function writeImport(
       skipped.push(att.vaultPath);
     } else {
       // No onDidWrite for binaries — they are not tracked by the text index.
-      await ctx.vaultFS.writeBinaryFile(att.vaultPath, att.base64);
+      await ctx.vaultFS.writeBinaryFile(att.vaultPath, await att.readBase64());
     }
     onProgress?.(++done, total);
   }

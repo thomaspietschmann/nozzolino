@@ -60,5 +60,8 @@ target is not part of the export are left as-is and counted as “unresolved” 
   gets another name and the links in the imported notes are adjusted.
 - Existing notes are never overwritten. A note whose name is taken is renamed; the preview lists
   renamed files, skipped files (already in the vault) and attachments missing from the export.
+- An archive with more than 100,000 files, 200 MB of notes or about 10 GB of data is refused.
+  A single attachment of more than 250 MB is left out; the preview lists it.
+- Attachments never get a hidden name: `.name` is stored as `name`.
 - The Anytype API cannot create `@`-mentions programmatically — only manual `@` linking in the
   Anytype app produces links the export will follow.

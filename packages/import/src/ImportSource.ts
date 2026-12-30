@@ -12,6 +12,8 @@ export interface ImportSource {
   readText(path: string): Promise<string>;
   /** Reads a file as raw bytes. */
   readBinary(path: string): Promise<Uint8Array>;
+  /** Whether a file is too large to be imported. A source without limits leaves this out. */
+  isTooLarge?(path: string): boolean;
 }
 
 // ─── MemoryImportSource ───────────────────────────────────────────────────────

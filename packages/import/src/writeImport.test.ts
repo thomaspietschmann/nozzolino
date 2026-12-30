@@ -126,7 +126,7 @@ describe('writeImport', () => {
   it('writes binary attachments to the vault via writeBinaryFile', async () => {
     const { vaultFS, ctx } = await buildCtx();
     const attachments: PreparedAttachment[] = [
-      { vaultPath: 'files/report.pdf', base64: 'dGVzdHBkZg==' },
+      { vaultPath: 'files/report.pdf', readBase64: async () => 'dGVzdHBkZg==' },
     ];
 
     const source = new MemoryImportSource(SAMPLE_FILES);
@@ -141,7 +141,7 @@ describe('writeImport', () => {
   it('includes attachments in onProgress total', async () => {
     const { ctx } = await buildCtx();
     const attachments: PreparedAttachment[] = [
-      { vaultPath: 'files/report.pdf', base64: 'dGVzdA==' },
+      { vaultPath: 'files/report.pdf', readBase64: async () => 'dGVzdA==' },
     ];
 
     const source = new MemoryImportSource(SAMPLE_FILES);
@@ -161,7 +161,7 @@ describe('writeImport', () => {
     const onDidWrite = vi.fn();
     ctx.onDidWrite = onDidWrite;
     const attachments: PreparedAttachment[] = [
-      { vaultPath: 'files/report.pdf', base64: 'dGVzdA==' },
+      { vaultPath: 'files/report.pdf', readBase64: async () => 'dGVzdA==' },
     ];
 
     const source = new MemoryImportSource(SAMPLE_FILES);

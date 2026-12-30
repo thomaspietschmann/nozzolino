@@ -27,8 +27,8 @@ export interface PrepareOptions {
  * Parse and map an Anytype import bundle into vault-ready notes and attachments.
  * This is a pure "preview" step — no vault writes occur.
  *
- * Attachments are deduplicated, read as binary from the source and
- * base64-encoded so they can be written verbatim via `writeBinaryFile`.
+ * Attachments are deduplicated. Their contents are only read by `writeImport`, or here to
+ * compare them with a file that is already in the vault.
  * A link is only rewritten when its file has to be stored under another path.
  */
 export async function prepareImport(
@@ -58,7 +58,18 @@ export async function prepareImport(
   };
 }
 
-/** Read the referenced files and choose where each one goes in the vault. */
+/**
+ * The app does not show hidden files, and other programs take some for their settings
+ * (`.obsidian`, `.stignore`), so an import must not create any.
+ */
+function visiblePath(path: string): string {
+  return path
+    .split('/')
+    .map((segment) => segment.replace(/^\.+/, '') || 'file')
+    .join('/');
+}
+
+/** Find the referenced files and choose where each one goes in the vault. */
 async function planAttachments(
   source: ImportSource,
   objects: AnytypeObject[],
@@ -75,15 +86,15 @@ async function planAttachments(
   const skipped: string[] = [];
   const missing = new Set<string>();
 
-  async function isSameFile(path: string, base64: string): Promise<boolean> {
+  async function isSameFile(path: string, readBase64: () => Promise<string>): Promise<boolean> {
     try {
-      return (await vaultFS!.readBinaryFile(path)).replace(/\s/g, '') === base64;
+      return (await vaultFS!.readBinaryFile(path)).replace(/\s/g, '') === (await readBase64());
     } catch {
       return false; // e.g. a folder of that name
     }
   }
 
-  async function allocate(wanted: string, base64: string): Promise<string> {
+  async function allocate(wanted: string, readBase64: () => Promise<string>): Promise<string> {
     const dir = posixDirname(wanted);
     const name = posixBasename(wanted);
     const dot = name.lastIndexOf('.');
@@ -93,13 +104,13 @@ async function planAttachments(
     for (let n = 1; ; n++) {
       const candidate = posixJoin(dir === '.' ? '' : dir, `${stem}${n > 1 ? ` ${n}` : ''}${ext}`);
       const present = existingByKey.get(foldFileName(candidate));
-      if (present !== undefined && (await isSameFile(present, base64))) {
+      if (present !== undefined && (await isSameFile(present, readBase64))) {
         skipped.push(present);
         return present;
       }
       if (present === undefined && !allocated.has(foldFileName(candidate))) {
         allocated.add(foldFileName(candidate));
-        attachments.push({ vaultPath: candidate, base64 });
+        attachments.push({ vaultPath: candidate, readBase64 });
         if (candidate !== wanted) renamed.push({ from: wanted, to: candidate });
         return candidate;
       }
@@ -116,18 +127,18 @@ async function planAttachments(
       const found = [normalizeRelative(posixJoin(posixDirname(obj.sourcePath), decoded)), asWritten]
         .map((p) => (p === null ? undefined : sourceFiles.get(p.normalize('NFC'))))
         .find((p) => p !== undefined);
-      if (found === undefined) {
-        missing.add(decoded);
+      if (found === undefined || source.isTooLarge?.(found)) {
+        missing.add(found === undefined ? decoded : `${decoded} (too large)`);
         continue;
       }
 
       // Notes land in the vault root, so the link as written must stay valid from there
-      const wanted = asWritten ?? found;
+      const wanted = visiblePath(asWritten ?? found);
       const key = `${found}\0${wanted}`;
       let target = targets.get(key);
       if (target === undefined) {
-        const base64 = bytesToBase64(await source.readBinary(found));
-        target = await allocate(wanted, base64);
+        const readBase64 = async () => bytesToBase64(await source.readBinary(found));
+        target = await allocate(wanted, readBase64);
         targets.set(key, target);
       }
 

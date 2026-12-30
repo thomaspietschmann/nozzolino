@@ -5,6 +5,7 @@ export type { AnytypeObject, PreparedNote, PreparedAttachment, ImportSummary, Re
 export type { ImportSource } from './ImportSource.js';
 export { MemoryImportSource, DirImportSource } from './ImportSource.js';
 export { ZipImportSource } from './ZipImportSource.js';
+export type { ZipLimits } from './ZipImportSource.js';
 
 // Pipeline stages
 export { parseAnytypeBundle } from './anytypeMarkdownParser.js';
