@@ -5,7 +5,7 @@
 import { expect } from 'expect';
 import {
   byTestId, centerOf, clickText, editorText, hideKeyboard, isSidebarOpen, openNote, openVaultFolder,
-  paletteAction, resetApp, setSidebar, sh, swipe, toNative, toWebView, touch, waitFor,
+  paletteAction, resetApp, setSidebar, sh, startApp, swipe, toNative, toWebView, touch, waitFor,
   waitForVault, writeFile,
 } from '../support/device';
 
@@ -64,6 +64,8 @@ describe('M6.3 — Mobile gestures', function () {
     const { width, y } = await driver.execute(() => ({ width: window.innerWidth, y: window.innerHeight / 2 }));
     await swipe({ x: width - 4, y }, { x: width - 260, y }, 250);
     await driver.pause(1000);
+    // This is Android's gesture for Back, which may have left the app.
+    await startApp();
     expect(await isSidebarOpen()).toBe(false);
   });
 
