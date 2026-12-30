@@ -43,4 +43,7 @@ If a device is lost, start the server with a new token and enter it on the other
   them are uploaded, too.
 - The desktop app opens documents of the vault in other programs without a question. Their safety
   is up to those programs.
+- The AppImage runs without the sandbox of Chromium on systems that do not let normal programs
+  create user namespaces, for example Ubuntu 23.10 and newer. The `.deb` package keeps the sandbox
+  there.
 - The server has no protection against overload except the size limit for uploads.

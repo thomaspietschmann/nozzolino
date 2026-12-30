@@ -125,6 +125,7 @@ describe('desktop package', () => {
       fileAssociations?: { ext: string; mimeType: string }[];
       linux: { executableName: string; icon: string };
       deb: { depends: string[]; afterInstall: string };
+      appImage?: { executableArgs?: string[] };
     };
   };
 
@@ -144,6 +145,12 @@ describe('desktop package', () => {
     // Ubuntu 24.04 renamed ALSA; "libasound2" alone lets apt pick an OSS stand-in the app cannot start with.
     expect(pkg.build.deb.depends).toContain('libasound2t64 | libasound2');
     expect(read(`apps/desktop/${pkg.build.deb.afterInstall}`)).toContain('apparmor_restrict_unprivileged_userns');
+  });
+
+  it('does not switch off the sandbox in the menu entry of the AppImage', () => {
+    // electron-builder adds --no-sandbox there unless the arguments are given. AppRun still adds
+    // it on systems that cannot run the sandbox.
+    expect(pkg.build.appImage?.executableArgs).toEqual([]);
   });
 
   it('is registered for Markdown files', () => {
