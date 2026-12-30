@@ -3,6 +3,8 @@
  * tag search in the command palette.
  */
 import { test, expect } from '@playwright/test';
+import { readFile } from 'fs/promises';
+import { join } from 'path';
 import { launch, cleanup, sidebar } from './helpers.js';
 import type { TestCtx } from './helpers.js';
 
@@ -99,4 +101,70 @@ test('typing a tag name in the palette offers the tagged notes', async () => {
   await expect(tags).toContainText('#research');
   await tags.getByRole('button', { name: 'Beta' }).dispatchEvent('mousedown');
   await expect(ctx.page.locator('h1.cursor-text', { hasText: 'Beta' })).toBeVisible();
+});
+
+test.describe('text typed in the panel', () => {
+  let own: TestCtx;
+  let node: { x: number; y: number };
+  const panel = () => own.page.getByTestId('graph-relations');
+  const editor = () => panel().locator('.ProseMirror');
+  const close = () => panel().getByRole('button', { name: 'Close relationships' }).click();
+  const alpha = () => readFile(join(own.vaultDir, 'Alpha.md'), 'utf-8');
+
+  /** Makes every save take a while, or fail. */
+  const saves = (mode: 'slow' | 'failing' | 'normal') =>
+    own.app.evaluate(({ ipcMain }, mode) => {
+      type Handler = (...args: unknown[]) => unknown;
+      const handlers = (ipcMain as unknown as { _invokeHandlers: Map<string, Handler> })._invokeHandlers;
+      const store = globalThis as unknown as { originalWrite?: Handler };
+      const original = (store.originalWrite ??= handlers.get('file:write')!);
+      handlers.set('file:write', async (...args) => {
+        if (mode === 'failing') throw new Error('disk full');
+        if (mode === 'slow') await new Promise((done) => setTimeout(done, 700));
+        return original(...args);
+      });
+    }, mode);
+
+  test.beforeEach(async () => {
+    own = await launch({ 'Alpha.md': fm('note-alpha') + 'Start\n' });
+    await own.page.keyboard.press('Control+g');
+    const canvas = own.page.locator('canvas').first();
+    await expect(canvas).toBeVisible();
+    const box = (await canvas.boundingBox())!;
+    // The only node is in the middle.
+    node = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    await expect(async () => {
+      await own.page.mouse.click(node.x, node.y);
+      await expect(editor()).toContainText('Start', { timeout: 1_000 });
+    }).toPass();
+    await editor().locator('p').first().click();
+    await own.page.keyboard.press('End');
+  });
+  test.afterEach(() => cleanup(own));
+
+  test('survives closing the panel and tapping the node again during the save', async () => {
+    await saves('slow');
+    await own.page.keyboard.type(' one');
+    await close();
+    await expect(panel()).toBeHidden();
+    await own.page.mouse.click(node.x, node.y);
+    await editor().locator('p').first().click();
+    await own.page.keyboard.press('End');
+    await own.page.keyboard.type(' two');
+    await close();
+    await expect(panel()).toBeHidden();
+    await expect.poll(alpha).toContain('Start one two');
+  });
+
+  test('keeps the panel open while it cannot be saved', async () => {
+    await saves('failing');
+    await own.page.keyboard.type(' one');
+    await close();
+    await expect(own.page.getByText('disk full')).toBeVisible();
+    await expect(editor()).toContainText('Start one');
+    await saves('normal');
+    await close();
+    await expect(panel()).toBeHidden();
+    expect(await alpha()).toContain('Start one');
+  });
 });

@@ -31,7 +31,7 @@ interface TooltipState {
 
 export function GraphView() {
   const { notes, activeNoteId, activeNoteContent, editorSession, accent, theme } = useStore();
-  const { selectNote, setGraphOpen } = useStore();
+  const { selectNote, setGraphOpen, flushPendingEdits } = useStore();
 
   const containerRef = useRef<HTMLDivElement>(null);
   const cyRef = useRef<cytoscape.Core | null>(null);
@@ -57,7 +57,13 @@ export function GraphView() {
   const touchedRef = useRef(false);
   const [tooltip, setTooltip] = useState<TooltipState | null>(null);
 
-  useBack(panelId !== null, () => setPanelId(null));
+  // The panel holds the only copy of text that is not saved yet, so it stays while a save
+  // runs or if it fails.
+  const closePanel = useCallback(async () => {
+    if (await flushPendingEdits()) setPanelId(null);
+  }, [flushPendingEdits]);
+
+  useBack(panelId !== null, () => void closePanel());
 
   // A note opened from elsewhere (sidebar, palette) restarts the expansion there.
   const previousActiveRef = useRef(activeNoteId);
@@ -75,13 +81,15 @@ export function GraphView() {
   }, [activeNoteId]);
 
   // Clicking a node: add its neighbours, list its relationships and open the note
-  const focusNode = useCallback((id: string) => {
+  const focusNode = useCallback(async (id: string) => {
+    // Another node takes the editor of the panel away.
+    if (!(await flushPendingEdits())) return;
     if (id !== previousActiveRef.current) tappedRef.current.add(id);
     setFocalId(id);
     setPanelId(id);
     setExpandedIds((prev) => (prev.has(id) ? prev : new Set([...prev, id])));
     void selectNote(id);
-  }, [selectNote]);
+  }, [selectNote, flushPendingEdits]);
 
   // Without a note to centre on, only the full view makes sense
   const fullView = showFull || focalId === null;
@@ -224,7 +232,7 @@ export function GraphView() {
     updateEdgeLabels();
     cy.on('zoom', updateEdgeLabels);
 
-    cy.on('tap', 'node', (evt) => focusNode(evt.target.data('id') as string));
+    cy.on('tap', 'node', (evt) => void focusNode(evt.target.data('id') as string));
 
     // Hover: show custom tooltip
     cy.on('mouseover', 'node', (evt) => {
@@ -428,12 +436,12 @@ export function GraphView() {
           <GraphRelationsPanel
             notes={notes}
             noteId={panelId}
-            onFocus={focusNode}
+            onFocus={(id) => void focusNode(id)}
             onOpen={() => {
               void selectNote(panelId);
               void setGraphOpen(false);
             }}
-            onClose={() => setPanelId(null)}
+            onClose={() => void closePanel()}
           >
             {panelId === activeNoteId && activeNoteContent !== null && (
               // No focus: it would open the keyboard of a phone with every tapped node.
