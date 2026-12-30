@@ -116,6 +116,8 @@ although the gesture does not work for a finger.
   `appium-uiautomator2-driver` in `package.json`.
 - **"strict mode violation"**: `$` accepts exactly one match. Narrow the selector down, or
   use `$$` if there may be several.
+- **All tests of one file fail with "WebView never appeared"**: On an emulator with the Play
+  Store, an update of the WebView may arrive during the run and ends the app. Run it again.
 - **SAF picker text varies by Android version**: The test uses `android:id/button1`
   (resource ID) instead of button text — this is stable across Android 10–15.
 - **App not installed**: Make sure `./gradlew assembleDebug installDebug` completed
