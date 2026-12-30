@@ -22,7 +22,7 @@ export function AddRelationshipButton() {
       // Keep the cursor in the editor: the link goes there.
       onMouseDown={(e) => e.preventDefault()}
       onClick={openRelationshipDialog}
-      className="p-1.5 rounded transition-colors text-sm leading-none shrink-0 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300"
+      className="p-1.5 rounded-sm transition-colors text-sm leading-none shrink-0 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300"
     >
       ⇄
     </button>
@@ -121,14 +121,14 @@ function Dialog() {
           <button
             type="button"
             onClick={close}
-            className="px-3 py-1.5 rounded text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            className="px-3 py-1.5 rounded-sm text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={!name}
-            className="px-3 py-1.5 rounded bg-accent text-white disabled:opacity-40"
+            className="px-3 py-1.5 rounded-sm bg-accent text-white disabled:opacity-40"
           >
             {isMissing ? 'Create note and insert link' : 'Insert link'}
           </button>
@@ -193,10 +193,10 @@ function Field({ label, value, onChange, inputRef, suggestions, onAccept }: Fiel
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onKeyDown={onKeyDown}
-        className="px-2 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 outline-none focus:border-accent"
+        className="px-2 py-1.5 rounded-sm border border-zinc-300 dark:border-zinc-700 bg-transparent text-zinc-900 dark:text-zinc-100 outline-hidden focus:border-accent"
       />
       {isShown && (
-        <ul className="max-h-40 overflow-y-auto rounded border border-zinc-200 dark:border-zinc-700">
+        <ul className="max-h-40 overflow-y-auto rounded-sm border border-zinc-200 dark:border-zinc-700">
           {suggestions.map((suggestion, i) => (
             <li
               key={suggestion}

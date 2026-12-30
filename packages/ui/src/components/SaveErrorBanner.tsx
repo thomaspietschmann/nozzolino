@@ -6,7 +6,7 @@ export function SaveErrorBanner() {
   if (!saveError) return null;
 
   const buttonClass =
-    'shrink-0 px-2 py-1 rounded border border-rose-400/60 hover:bg-rose-500/20 transition-colors';
+    'shrink-0 px-2 py-1 rounded-sm border border-rose-400/60 hover:bg-rose-500/20 transition-colors';
   return (
     <div
       role="alert"

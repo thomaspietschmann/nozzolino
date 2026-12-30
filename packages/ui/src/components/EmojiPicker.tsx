@@ -35,7 +35,7 @@ export function EmojiPicker({ noteId, className = '' }: { noteId: string; classN
         aria-label={emoji ? `Change emoji ${emoji}` : 'Add emoji'}
         title={emoji ? 'Change emoji' : 'Add emoji'}
         onClick={() => setOpen(true)}
-        className={`shrink-0 leading-none rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 ${className} ${
+        className={`shrink-0 leading-none rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 ${className} ${
           emoji ? '' : 'opacity-30 grayscale hover:opacity-70'
         }`}
       >
@@ -50,7 +50,7 @@ export function EmojiPicker({ noteId, className = '' }: { noteId: string; classN
               const typed = firstEmoji(e.target.value);
               if (typed) choose(typed);
             }}
-            className="w-full px-2 py-1.5 rounded bg-zinc-200 dark:bg-zinc-800 outline-none focus:ring-1 ring-accent"
+            className="w-full px-2 py-1.5 rounded-sm bg-zinc-200 dark:bg-zinc-800 outline-hidden focus:ring-1 ring-accent"
           />
           <div className="grid grid-cols-8 gap-1 overflow-y-auto min-h-0">
             {SUGGESTIONS.map((suggestion) => (
@@ -58,7 +58,7 @@ export function EmojiPicker({ noteId, className = '' }: { noteId: string; classN
                 key={suggestion}
                 aria-label={suggestion}
                 onClick={() => choose(suggestion)}
-                className="p-1 text-xl leading-none rounded hover:bg-zinc-100 dark:hover:bg-zinc-800"
+                className="p-1 text-xl leading-none rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800"
               >
                 {suggestion}
               </button>

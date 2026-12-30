@@ -23,7 +23,7 @@ export function Sidebar() {
       // Mobile: fixed off-canvas drawer (z-40, full height, slides in/out).
       // ≥md: static flex child that slides in next to the note.
       // Invisible when closed, so that Tab does not reach it.
-      'fixed inset-y-0 left-0 z-40 w-72 max-w-[80vw] transform transition-[transform,margin,visibility] duration-200 ease-out'
+      'fixed inset-y-0 left-0 z-40 w-72 max-w-[80vw] transform transition-[translate,margin,visibility] duration-200 ease-out'
       + (sidebarOpen ? ' translate-x-0 md:ml-0' : ' -translate-x-full invisible md:-ml-60')
       + ' md:static md:z-auto md:w-60 md:max-w-none md:translate-x-0'
       + ' shrink-0 flex flex-col bg-zinc-50 dark:bg-zinc-900 border-r border-zinc-200 dark:border-zinc-800 select-none'
@@ -50,28 +50,28 @@ export function Sidebar() {
           <button
             title="New note"
             onClick={() => void createNote()}
-            className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-lg leading-none"
+            className="p-1.5 rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-lg leading-none"
           >
             +
           </button>
           <button
             title={viewMode === 'alpha' ? 'Switch to by month' : 'Switch to A–Z'}
             onClick={toggleViewMode}
-            className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none whitespace-nowrap"
+            className="p-1.5 rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none whitespace-nowrap"
           >
             {viewMode === 'alpha' ? '📅' : 'A–Z'}
           </button>
           <button
             title="Keyboard shortcuts"
             onClick={toggleHelp}
-            className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none"
+            className="p-1.5 rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none"
           >
             ⌨
           </button>
           <button
             title="Settings"
             onClick={() => setShowSettings((v) => !v)}
-            className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none"
+            className="p-1.5 rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none"
           >
             ⚙
           </button>
@@ -79,7 +79,7 @@ export function Sidebar() {
           <button
             aria-label="Close sidebar"
             onClick={() => setSidebarOpen(false)}
-            className="p-1.5 rounded text-sm leading-none text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white md:hidden"
+            className="p-1.5 rounded-sm text-sm leading-none text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white md:hidden"
           >
             ✕
           </button>
@@ -96,7 +96,7 @@ export function Sidebar() {
             <div className="flex gap-2">
               <button
                 onClick={() => setTheme('dark')}
-                className={`flex-1 text-xs py-1 rounded border transition-colors ${
+                className={`flex-1 text-xs py-1 rounded-sm border transition-colors ${
                   theme === 'dark'
                     ? 'border-accent bg-accent/20 text-white'
                     : 'border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500'
@@ -106,7 +106,7 @@ export function Sidebar() {
               </button>
               <button
                 onClick={() => setTheme('light')}
-                className={`flex-1 text-xs py-1 rounded border transition-colors ${
+                className={`flex-1 text-xs py-1 rounded-sm border transition-colors ${
                   theme === 'light'
                     ? 'border-accent bg-accent/20 text-white'
                     : 'border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500'
@@ -139,14 +139,14 @@ export function Sidebar() {
           <div className="space-y-1.5">
             <button
               onClick={() => void exportVault()}
-              className="w-full text-xs py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
+              className="w-full text-xs py-1.5 rounded-sm border border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
             >
               ↓ Export vault to ZIP…
             </button>
             <button
               data-testid="import-anytype-button"
               onClick={() => setShowImport(true)}
-              className="w-full text-xs py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
+              className="w-full text-xs py-1.5 rounded-sm border border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
             >
               ↑ Import from Anytype…
             </button>

@@ -62,7 +62,7 @@ export function SyncIndicator() {
 }
 
 const BUTTON =
-  'px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50';
+  'px-3 py-1.5 rounded-sm border border-zinc-300 dark:border-zinc-700 text-xs text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50';
 
 function SyncPanel() {
   const store = useStore();

@@ -259,7 +259,7 @@ function OpenPalette() {
             type="text"
             data-testid="palette-input"
             placeholder="Search notes… (Ctrl+K)"
-            className="flex-1 bg-transparent text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 outline-none text-sm"
+            className="flex-1 bg-transparent text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 outline-hidden text-sm"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -272,7 +272,7 @@ function OpenPalette() {
               ✕
             </button>
           )}
-          <kbd className="ml-3 text-xs text-zinc-400 dark:text-zinc-600 border border-zinc-300 dark:border-zinc-700 rounded px-1 py-0.5">Esc</kbd>
+          <kbd className="ml-3 text-xs text-zinc-400 dark:text-zinc-600 border border-zinc-300 dark:border-zinc-700 rounded-sm px-1 py-0.5">Esc</kbd>
         </div>
 
         {/* Tag filter chips */}
@@ -370,9 +370,9 @@ function OpenPalette() {
 
         {/* Footer hint */}
         <div className="px-4 py-2 border-t border-zinc-200 dark:border-zinc-800 flex items-center gap-3 text-xs text-zinc-400 dark:text-zinc-600">
-          <span><kbd className="border border-zinc-300 dark:border-zinc-700 rounded px-1">↑↓</kbd> navigate</span>
-          <span><kbd className="border border-zinc-300 dark:border-zinc-700 rounded px-1">↵</kbd> open</span>
-          <span><kbd className="border border-zinc-300 dark:border-zinc-700 rounded px-1">Esc</kbd> close</span>
+          <span><kbd className="border border-zinc-300 dark:border-zinc-700 rounded-sm px-1">↑↓</kbd> navigate</span>
+          <span><kbd className="border border-zinc-300 dark:border-zinc-700 rounded-sm px-1">↵</kbd> open</span>
+          <span><kbd className="border border-zinc-300 dark:border-zinc-700 rounded-sm px-1">Esc</kbd> close</span>
         </div>
       </div>
     </>

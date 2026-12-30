@@ -75,7 +75,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
             leaveTitle();
           }}
           aria-label="Note title"
-          className="flex-1 min-w-0 text-2xl font-bold bg-transparent text-zinc-900 dark:text-zinc-100 outline-none border-b border-accent"
+          className="flex-1 min-w-0 text-2xl font-bold bg-transparent text-zinc-900 dark:text-zinc-100 outline-hidden border-b border-accent"
         />
       ) : (
         <h1
@@ -101,7 +101,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
           // Keep the cursor in the editor: the table goes there.
           onMouseDown={(e) => e.preventDefault()}
           onClick={insertTableInActiveEditor}
-          className="p-1.5 rounded transition-colors text-sm leading-none shrink-0 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300"
+          className="p-1.5 rounded-sm transition-colors text-sm leading-none shrink-0 hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300"
         >
           ▦
         </button>
@@ -110,7 +110,7 @@ export function NoteHeader({ noteId }: NoteHeaderProps) {
       <button
         title={graphOpen ? 'Show editor (Ctrl+G)' : 'Show graph (Ctrl+G)'}
         onClick={() => void toggleGraph()}
-        className={`p-1.5 rounded transition-colors text-sm leading-none shrink-0 ${
+        className={`p-1.5 rounded-sm transition-colors text-sm leading-none shrink-0 ${
           graphOpen
             ? 'bg-accent/20 text-white border border-accent'
             : 'hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-400 dark:text-zinc-500 hover:text-zinc-600 dark:hover:text-zinc-300'

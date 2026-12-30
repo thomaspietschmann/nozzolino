@@ -93,7 +93,7 @@ export function FrontmatterPanel({ noteId }: FrontmatterPanelProps) {
               onChange={(e) => setNewTag(e.target.value)}
               onKeyDown={handleAddTag}
               placeholder="Add tag…"
-              className="px-2 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-xs outline-none w-24 placeholder-zinc-500 dark:placeholder-zinc-600"
+              className="px-2 py-0.5 rounded-full bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 text-xs outline-hidden w-24 placeholder-zinc-500 dark:placeholder-zinc-600"
             />
           </dd>
           {note.tags.length > TAG_SOFT_CAP && (

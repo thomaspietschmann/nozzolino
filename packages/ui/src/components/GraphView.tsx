@@ -305,7 +305,7 @@ export function GraphView() {
         {/* Depth toggle */}
         <button
           onClick={() => setShowFull((v) => !v)}
-          className={`px-2 py-1 text-xs rounded border transition-colors ${
+          className={`px-2 py-1 text-xs rounded-sm border transition-colors ${
             fullView
               ? 'border-accent bg-accent/20 text-white'
               : 'border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'
@@ -320,7 +320,7 @@ export function GraphView() {
               title="Less depth"
               disabled={depth <= 1}
               onClick={() => setDepth(depth - 1)}
-              className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 disabled:opacity-40"
+              className="px-2 py-1 rounded-sm border border-zinc-300 dark:border-zinc-700 disabled:opacity-40"
             >
               −
             </button>
@@ -329,7 +329,7 @@ export function GraphView() {
               title="More depth"
               disabled={!canExpand}
               onClick={() => setDepth(depth + 1)}
-              className="px-2 py-1 rounded border border-zinc-300 dark:border-zinc-700 disabled:opacity-40"
+              className="px-2 py-1 rounded-sm border border-zinc-300 dark:border-zinc-700 disabled:opacity-40"
             >
               +
             </button>
@@ -351,14 +351,14 @@ export function GraphView() {
                 setSelectedRelTypes([]);
               }
             }}
-            className="w-36 px-2 py-1 text-xs rounded border border-zinc-300 dark:border-zinc-700 bg-transparent outline-none focus:border-accent"
+            className="w-36 px-2 py-1 text-xs rounded-sm border border-zinc-300 dark:border-zinc-700 bg-transparent outline-hidden focus:border-accent"
           />
         )}
         {relTypeChips.map((type) => (
           <button
             key={type}
             onClick={() => toggleRelType(type)}
-            className={`px-2 py-1 text-xs rounded border transition-colors ${
+            className={`px-2 py-1 text-xs rounded-sm border transition-colors ${
               selectedRelTypes.includes(type)
                 ? 'border-accent bg-accent/20 text-white'
                 : 'border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400 hover:border-zinc-400 dark:hover:border-zinc-500 hover:text-zinc-700 dark:hover:text-zinc-200'
@@ -374,28 +374,28 @@ export function GraphView() {
         <button
           title="Zoom in"
           onClick={zoomIn}
-          className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors font-mono text-sm leading-none"
+          className="p-1.5 rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors font-mono text-sm leading-none"
         >
           +
         </button>
         <button
           title="Zoom out"
           onClick={zoomOut}
-          className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors font-mono text-sm leading-none"
+          className="p-1.5 rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors font-mono text-sm leading-none"
         >
           −
         </button>
         <button
           title="Fit to view"
           onClick={fitView}
-          className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-xs leading-none"
+          className="p-1.5 rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-xs leading-none"
         >
           ⊡
         </button>
         <button
           title="Close graph (Ctrl+G)"
           onClick={() => setGraphOpen(false)}
-          className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-xs leading-none"
+          className="p-1.5 rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-xs leading-none"
         >
           ✕
         </button>
@@ -404,11 +404,14 @@ export function GraphView() {
       <div className="flex-1 flex flex-col md:flex-row min-h-0 overflow-hidden">
         {/* Graph canvas + tooltip, both positioned within this relative container */}
         <div className="flex-1 relative overflow-hidden" onTouchEndCapture={endPinch} onTouchCancelCapture={endPinch}>
-          <div ref={containerRef} className="absolute inset-0" />
+          {/* Cytoscape makes its own container `position: relative`, so another element fills the area. */}
+          <div className="absolute inset-0">
+            <div ref={containerRef} className="h-full" />
+          </div>
 
           {tooltip !== null && (
             <div
-              className="absolute pointer-events-none z-10 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded px-2 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 shadow-lg max-w-48"
+              className="absolute pointer-events-none z-10 bg-zinc-100 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-sm px-2 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 shadow-lg max-w-48"
               style={{ left: tooltip.x, top: tooltip.y }}
             >
               <div className="font-medium truncate">{tooltip.title}</div>

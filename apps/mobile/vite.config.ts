@@ -1,10 +1,8 @@
-import { createRequire } from 'module';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'path';
 import { devCsp } from '../../scripts/viteDevCsp.ts';
-
-const _require = createRequire(import.meta.url);
 
 export default defineConfig({
   root: '.',
@@ -36,13 +34,5 @@ export default defineConfig({
       chokidar: resolve('./src/stubs/chokidar.ts'),
     },
   },
-  plugins: [react(), devCsp()],
-  css: {
-    postcss: {
-      plugins: [
-        _require('tailwindcss')(resolve('tailwind.config.cjs')),
-        _require('autoprefixer'),
-      ],
-    },
-  },
+  plugins: [react(), tailwindcss(), devCsp()],
 });

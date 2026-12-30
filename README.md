@@ -86,7 +86,7 @@ The APK is in `apps/mobile/android/app/build/outputs/apk/debug/`.
 
 Good to know:
 
-- Android 7.0 or newer.
+- Android 7.0 or newer, with "Android System WebView" 111 or newer (the Play Store updates it).
 - You pick the vault folder with the Android folder picker.
 - A sync server needs `https://` with a certificate that Android trusts, except at home or in a
   VPN. See below.

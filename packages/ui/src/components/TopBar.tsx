@@ -9,7 +9,7 @@ const region = (value: 'drag' | 'no-drag') =>
 
 // Large enough for a finger on a phone.
 const BUTTON =
-  'w-11 h-11 md:w-auto md:h-auto md:p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 leading-none';
+  'w-11 h-11 md:w-auto md:h-auto md:p-1.5 rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 leading-none';
 
 /** Keeps the cursor in the editor. */
 const keepFocus = (e: MouseEvent) => e.preventDefault();

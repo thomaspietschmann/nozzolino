@@ -132,7 +132,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                 <button
                   data-testid="import-pick"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full text-sm py-2 rounded bg-accent/20 border border-accent text-zinc-900 dark:text-white"
+                  className="w-full text-sm py-2 rounded-sm bg-accent/20 border border-accent text-zinc-900 dark:text-white"
                 >
                   Choose .zip…
                 </button>
@@ -141,7 +141,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
               <button
                 data-testid="import-pick"
                 onClick={() => void pick()}
-                className="w-full text-sm py-2 rounded bg-accent/20 border border-accent text-zinc-900 dark:text-white"
+                className="w-full text-sm py-2 rounded-sm bg-accent/20 border border-accent text-zinc-900 dark:text-white"
               >
                 Choose .zip…
               </button>
@@ -210,14 +210,14 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
             <button
               data-testid="import-confirm"
               onClick={() => void run()}
-              className="text-sm px-3 py-1.5 rounded bg-accent/20 border border-accent text-zinc-900 dark:text-white"
+              className="text-sm px-3 py-1.5 rounded-sm bg-accent/20 border border-accent text-zinc-900 dark:text-white"
             >
               Import {summary?.noteCount ?? ''} notes
             </button>
           )}
           <button
             onClick={onClose}
-            className="text-sm px-3 py-1.5 rounded border border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400"
+            className="text-sm px-3 py-1.5 rounded-sm border border-zinc-300 dark:border-zinc-700 text-zinc-500 dark:text-zinc-400"
           >
             {phase === 'done' ? 'Close' : 'Cancel'}
           </button>

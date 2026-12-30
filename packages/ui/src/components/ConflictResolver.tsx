@@ -144,7 +144,7 @@ export function ConflictResolver({ conflict }: { conflict: ConflictRecord }) {
         <h2 className="flex-1 font-semibold text-base truncate">Resolve conflict: {noteTitle}</h2>
         <button
           onClick={close}
-          className="p-1.5 rounded hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none"
+          className="p-1.5 rounded-sm hover:bg-zinc-100 dark:hover:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white transition-colors text-sm leading-none"
           title="Close (Escape)"
         >
           ✕
@@ -214,7 +214,7 @@ export function ConflictResolver({ conflict }: { conflict: ConflictRecord }) {
                 data-testid="merge-text"
                 value={merge.text}
                 onChange={(e) => edit(e.target.value)}
-                className="flex-1 bg-zinc-50 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded p-3 text-sm font-mono text-zinc-900 dark:text-zinc-100 resize-none focus:outline-none focus:border-zinc-400 dark:focus:border-zinc-500 min-h-0"
+                className="flex-1 bg-zinc-50 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 rounded-sm p-3 text-sm font-mono text-zinc-900 dark:text-zinc-100 resize-none focus:outline-hidden focus:border-zinc-400 dark:focus:border-zinc-500 min-h-0"
                 spellCheck={false}
               />
             </div>
@@ -226,14 +226,14 @@ export function ConflictResolver({ conflict }: { conflict: ConflictRecord }) {
       <div className="flex items-center justify-end gap-3 px-4 md:px-6 py-3 border-t border-zinc-200 dark:border-zinc-800 shrink-0">
         <button
           onClick={close}
-          className="px-4 py-2 rounded text-sm text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+          className="px-4 py-2 rounded-sm text-sm text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
         >
           Finish later
         </button>
         <button
           onClick={() => void handleResolve()}
           disabled={saving || !merge}
-          className="px-4 py-2 rounded text-sm font-medium bg-emerald-700 hover:bg-emerald-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="px-4 py-2 rounded-sm text-sm font-medium bg-emerald-700 hover:bg-emerald-600 text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {saving ? 'Saving…' : 'Mark as resolved'}
         </button>
@@ -254,7 +254,7 @@ function DiffColumn({ title, segments, side }: DiffColumnProps) {
       <div className="text-xs text-zinc-500 dark:text-zinc-400 font-medium uppercase tracking-wide mb-1 shrink-0">
         {title}
       </div>
-      <div className="flex-1 overflow-auto rounded bg-zinc-50 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-words min-h-0">
+      <div className="flex-1 overflow-auto rounded-sm bg-zinc-50 dark:bg-zinc-900 border border-zinc-300 dark:border-zinc-700 p-3 font-mono text-xs leading-5 whitespace-pre-wrap break-words min-h-0">
         {segments.map((seg, i) => {
           // 'added' = present in conflict, absent in current; 'removed' = opposite
           const visible =

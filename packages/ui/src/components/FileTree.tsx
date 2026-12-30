@@ -144,7 +144,7 @@ export function FileTree({ notes }: FileTreeProps) {
   return (
     <div
       ref={containerRef}
-      className="flex-1 overflow-y-auto outline-none"
+      className="flex-1 overflow-y-auto outline-hidden"
       tabIndex={0}
       onKeyDown={handleKeyDown}
       onBlur={() => setFocusedIndex(-1)}
@@ -169,7 +169,7 @@ export function FileTree({ notes }: FileTreeProps) {
             <button
               key={item.pathKey}
               ref={(el) => setRowRef(index, el)}
-              className={`w-full text-left pr-3 py-1.5 text-xs font-medium flex items-center gap-1.5 rounded mx-1 transition-colors text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 ${isFocused ? 'ring-1 ring-inset ring-accent/50' : ''}`}
+              className={`w-full text-left pr-3 py-1.5 text-xs font-medium flex items-center gap-1.5 rounded-sm mx-1 transition-colors text-zinc-500 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-800 ${isFocused ? 'ring-1 ring-inset ring-accent/50' : ''}`}
               style={indent}
               data-testid="folder-row"
               onClick={() => toggleFolder(item.pathKey)}

@@ -53,7 +53,7 @@ export function GraphRelationsPanel({ notes, noteId, onFocus, onOpen, onClose, c
         </h3>
         <button
           onClick={onOpen}
-          className="px-2 py-0.5 text-xs rounded border border-zinc-300 dark:border-zinc-700 shrink-0"
+          className="px-2 py-0.5 text-xs rounded-sm border border-zinc-300 dark:border-zinc-700 shrink-0"
         >
           Open note
         </button>

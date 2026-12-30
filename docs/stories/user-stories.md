@@ -625,7 +625,7 @@ the default so that I can use the app in bright environments.
 Acceptance criteria:
 - A light/dark toggle exists in Settings → Appearance
 - Light mode uses a legible, pleasant colour scheme (not just inverted dark mode)
-- The theming system (Tailwind `darkMode: 'class'`) supports adding more themes in the future without a rewrite
+- The theming system (Tailwind `dark` variant on a class) supports adding more themes in the future without a rewrite
 
 ### I4 — Settings screen
 **M1** | As the user, I want a dedicated settings screen so that I can configure the app

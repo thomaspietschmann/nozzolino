@@ -418,7 +418,7 @@ The sidecar directory is hidden (`.meta/`) and excluded from file listings retur
 
 Dark mode is the primary design target. The app ships with two base themes: dark and light. System preference is detected via `window.matchMedia('(prefers-color-scheme: dark)')` and stored in `localStorage` so the user's explicit choice persists across restarts.
 
-Tailwind's `darkMode: 'class'` strategy is used. A `data-theme` attribute on `<html>` drives which class is active. Theme switching is instant — a single class toggle, no page reload.
+Tailwind's `dark` variant follows the `dark` class (`@custom-variant` in `packages/ui/src/styles.css`). A `data-theme` attribute on `<html>` drives which class is active. Theme switching is instant — a single class toggle, no page reload.
 
 ### Accent Color Presets
 

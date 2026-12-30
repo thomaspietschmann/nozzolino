@@ -49,7 +49,7 @@ export function SidebarNotes({ notes, view }: { notes: NoteRecord[]; view: Sideb
             }}
             placeholder="Filter by title or tag…"
             aria-label="Filter notes"
-            className="w-full bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs rounded px-2 py-1 outline-none placeholder-zinc-500 focus:ring-1 ring-accent"
+            className="w-full bg-zinc-200 dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs rounded-sm px-2 py-1 outline-hidden placeholder-zinc-500 focus:ring-1 ring-accent"
           />
           {tags.length > 0 && (
             <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto" data-testid="sidebar-tags">

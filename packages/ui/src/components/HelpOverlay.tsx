@@ -65,7 +65,7 @@ export function HelpOverlay() {
                           {row.keys.map((k) => (
                             <kbd
                               key={k}
-                              className="inline-block border border-zinc-300 dark:border-zinc-600 rounded px-1 py-0.5 text-xs font-mono text-zinc-700 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-800"
+                              className="inline-block border border-zinc-300 dark:border-zinc-600 rounded-sm px-1 py-0.5 text-xs font-mono text-zinc-700 dark:text-zinc-300 bg-zinc-50 dark:bg-zinc-800"
                             >
                               {k}
                             </kbd>
@@ -85,8 +85,8 @@ export function HelpOverlay() {
 
         {/* Footer */}
         <div className="px-5 py-2.5 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-400 dark:text-zinc-600">
-          <span>Modifier key: <kbd className="border border-zinc-300 dark:border-zinc-600 rounded px-1">{MOD}</kbd></span>
-          <span><kbd className="border border-zinc-300 dark:border-zinc-600 rounded px-1">Esc</kbd> close</span>
+          <span>Modifier key: <kbd className="border border-zinc-300 dark:border-zinc-600 rounded-sm px-1">{MOD}</kbd></span>
+          <span><kbd className="border border-zinc-300 dark:border-zinc-600 rounded-sm px-1">Esc</kbd> close</span>
         </div>
       </div>
     </>

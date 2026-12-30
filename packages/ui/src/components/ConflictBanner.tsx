@@ -21,7 +21,7 @@ export function ConflictBanner({ conflict }: ConflictBannerProps) {
       <span className="text-red-600 dark:text-red-300 flex-1">
         This note has a conflict — tap to review versions side by side
       </span>
-      <button className="px-3 py-1 rounded bg-red-700 hover:bg-red-600 text-white text-xs font-medium transition-colors shrink-0">
+      <button className="px-3 py-1 rounded-sm bg-red-700 hover:bg-red-600 text-white text-xs font-medium transition-colors shrink-0">
         {started ? 'Continue merging' : 'Review versions'}
       </button>
     </div>

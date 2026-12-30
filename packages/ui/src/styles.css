@@ -1,6 +1,17 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss" source(none);
+@source "./**/*.{ts,tsx}";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --color-accent: rgb(var(--accent));
+}
+
+@layer base {
+  button:not(:disabled) { cursor: pointer; }
+  input::placeholder,
+  textarea::placeholder { color: var(--color-zinc-400); }
+}
 
 /* ─── Design tokens ─────────────────────────────────────────────────── */
 :root {
@@ -9,7 +20,7 @@
 
 /* ─── ProseMirror editor ─────────────────────────────────────────────── */
 .ProseMirror {
-  @apply outline-none grow;
+  @apply outline-hidden grow;
   position: relative;
   white-space: pre-wrap;
   white-space: break-spaces;
@@ -38,7 +49,7 @@
   white-space: pre;
 }
 .ProseMirror code {
-  @apply bg-zinc-200 dark:bg-zinc-800 rounded px-1.5 py-0.5 text-sm font-mono;
+  @apply bg-zinc-200 dark:bg-zinc-800 rounded-sm px-1.5 py-0.5 text-sm font-mono;
 }
 .ProseMirror pre code { @apply bg-transparent dark:bg-transparent p-0; }
 
@@ -77,7 +88,7 @@
   max-width: calc(100% - 1rem);
 }
 .table-toolbar button {
-  @apply px-2 py-1 rounded whitespace-nowrap hover:bg-zinc-100 dark:hover:bg-zinc-800;
+  @apply px-2 py-1 rounded-sm whitespace-nowrap hover:bg-zinc-100 dark:hover:bg-zinc-800;
 }
 .table-grip {
   @apply absolute z-10 p-0.5 cursor-grab;
@@ -88,7 +99,7 @@
 .table-grip:hover,
 .table-grip.is-dragging { background-color: rgb(var(--accent) / 0.8); }
 .table-grip.is-dragging { cursor: grabbing; }
-.table-drop-indicator { @apply absolute z-20 bg-accent rounded pointer-events-none; }
+.table-drop-indicator { @apply absolute z-20 bg-accent rounded-sm pointer-events-none; }
 .table-controls [hidden],
 .table-controls[hidden] { display: none; }
 
@@ -142,11 +153,11 @@
 }
 
 /* ─── Search hit ─────────────────────────────────────────────────────── */
-.search-match { @apply rounded-sm; background: rgb(var(--accent) / 0.35); }
+.search-match { @apply rounded-xs; background: rgb(var(--accent) / 0.35); }
 
 /* ─── Wikilinks ──────────────────────────────────────────────────────── */
 .wikilink {
-  @apply text-accent cursor-pointer rounded px-0.5 transition-colors;
+  @apply text-accent cursor-pointer rounded-sm px-0.5 transition-colors;
   background: rgb(var(--accent) / 0.08);
   /* Prevent Android native text-selection callout from stealing the long-press gesture */
   user-select: none;
@@ -161,7 +172,7 @@
   text-decoration: underline wavy rgb(239 68 68 / 0.6);
 }
 .wikilink-trigger {
-  @apply bg-accent/10 rounded;
+  @apply bg-accent/10 rounded-sm;
 }
 
 /* ─── Wikilink autocomplete dropdown ─────────────────────────────────── */

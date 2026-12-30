@@ -65,7 +65,7 @@ function MoveNoteDialog({ noteId }: { noteId: string }) {
             data-testid="move-target"
             disabled={busy || folder === current}
             onClick={() => void move(() => folder)}
-            className="w-full text-left px-2 py-1.5 rounded truncate hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40"
+            className="w-full text-left px-2 py-1.5 rounded-sm truncate hover:bg-zinc-100 dark:hover:bg-zinc-800 disabled:opacity-40"
           >
             {folder || 'Vault root'}
           </button>
@@ -82,7 +82,7 @@ function MoveNoteDialog({ noteId }: { noteId: string }) {
           value={newFolder}
           onChange={(e) => setNewFolder(e.target.value)}
           placeholder="New folder…"
-          className="flex-1 min-w-0 px-2 py-1.5 rounded bg-zinc-200 dark:bg-zinc-800 outline-none focus:ring-1 ring-accent"
+          className="flex-1 min-w-0 px-2 py-1.5 rounded-sm bg-zinc-200 dark:bg-zinc-800 outline-hidden focus:ring-1 ring-accent"
         />
         <button className={PRIMARY_BUTTON} disabled={busy || !newFolder.trim()}>Move</button>
       </form>
@@ -119,7 +119,7 @@ function NewFolderDialog({ parent }: { parent: string }) {
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Folder name…"
-          className="w-full px-2 py-1.5 rounded bg-zinc-200 dark:bg-zinc-800 outline-none focus:ring-1 ring-accent"
+          className="w-full px-2 py-1.5 rounded-sm bg-zinc-200 dark:bg-zinc-800 outline-hidden focus:ring-1 ring-accent"
         />
         <ErrorText error={error} />
         <div className="flex justify-end gap-2">
