@@ -5,7 +5,6 @@ import { SHORTCUT_GROUPS, MOD } from '../help/shortcuts.js';
  * Keyboard-shortcut cheatsheet overlay.
  *
  * Opens via:
- *   - '?' global shortcut (guarded — does not fire when focus is in editor / input)
  *   - '⌨' button in the Sidebar header
  *   - "Keyboard shortcuts" action in the command palette
  *

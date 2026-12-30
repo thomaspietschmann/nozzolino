@@ -43,6 +43,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: [`${MOD}+3`], description: 'Heading 3' },
       { keys: [`${MOD}+0`], description: 'Paragraph (remove heading)' },
       { keys: [`${MOD}+>`], description: 'Blockquote' },
+      { keys: [`${MOD}+[`], description: 'Lift out of a list or quote' },
       { keys: [`${MOD}+Z`], description: 'Undo' },
       { keys: [`Shift+${MOD}+Z`], description: 'Redo' },
     ],
