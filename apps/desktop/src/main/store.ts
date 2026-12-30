@@ -2,7 +2,11 @@ import { promises as fs } from 'fs';
 import { join } from 'path';
 import { app } from 'electron';
 import type { SyncSettings } from '@notes-app/common';
+import { decryptToken, encryptToken } from './tokenVault.js';
 import { writeJsonAtomic } from './writeJson.js';
+
+/** Without a keyring the token stays in `syncToken`, readable for this user only. */
+type StoredSync = SyncSettings & { encryptedToken?: string };
 
 interface Settings {
   recentVaults: Array<{ path: string; name: string; lastOpened: string }>;
@@ -10,7 +14,7 @@ interface Settings {
    * Sync settings per vault path. Two vaults must not share a server by accident: each
    * would receive the notes of the other one.
    */
-  vaultSync?: Record<string, SyncSettings>;
+  vaultSync?: Record<string, StoredSync>;
   /** Older versions had one setting for all vaults. */
   sync?: SyncSettings;
 }
@@ -39,8 +43,20 @@ async function load(): Promise<Settings> {
   }
 }
 
+async function protect({ syncToken, ...stored }: StoredSync): Promise<StoredSync> {
+  if (!syncToken) return syncToken === undefined ? stored : { ...stored, syncToken };
+  const encryptedToken = await encryptToken(syncToken);
+  if (encryptedToken) return { ...stored, encryptedToken };
+  return { ...stored, syncToken };
+}
+
 async function save(settings: Settings): Promise<void> {
-  await writeJsonAtomic(settingsPath(), settings);
+  const vaultSync: Record<string, StoredSync> = {};
+  // Also those written by versions that did not encrypt them.
+  for (const [path, stored] of Object.entries(settings.vaultSync ?? {})) {
+    vaultSync[path] = await protect(stored);
+  }
+  await writeJsonAtomic(settingsPath(), { ...settings, vaultSync });
 }
 
 export async function getRecentVaults() {
@@ -59,8 +75,11 @@ export async function addRecentVault(vaultPath: string) {
 }
 
 export async function getSyncConfig(vaultPath: string): Promise<SyncSettings> {
-  const s = await load();
-  return s.vaultSync?.[vaultPath] ?? DEFAULT_SYNC;
+  const stored: StoredSync = (await load()).vaultSync?.[vaultPath] ?? DEFAULT_SYNC;
+  const { encryptedToken, ...config } = stored;
+  if (!encryptedToken) return config;
+  const syncToken = await decryptToken(encryptedToken);
+  return syncToken === null ? config : { ...config, syncToken };
 }
 
 export async function setSyncConfig(vaultPath: string, config: SyncSettings): Promise<void> {

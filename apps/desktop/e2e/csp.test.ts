@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { launch, cleanup, sidebar } from './helpers.js';
 
@@ -69,5 +69,37 @@ test('the content security policy blocks foreign code and nothing the app needs'
   } finally {
     await cleanup(ctx);
     server.close();
+  }
+});
+
+test('no other page gets into the window, where it could reach the files', async () => {
+  const ctx = await launch({ 'Note.md': 'text\n' });
+  const { page, app, vaultDir } = ctx;
+  try {
+    const appPage = page.url();
+    await mkdir(join(vaultDir, 'files'));
+    const foreign = join(vaultDir, 'files', 'foreign.html');
+    await writeFile(foreign, '<title>foreign</title>');
+    await page.evaluate((url) => void (location.href = url), `file://${foreign}`);
+    await page.waitForTimeout(500);
+    expect(page.url()).toBe(appPage);
+    // Playwright still waits for the navigation, so no locators here.
+    expect(await page.evaluate(() => document.title)).toBe('Notes');
+
+    // Even if one did, the main process would not answer it.
+    await app.evaluate(({ BrowserWindow }, path) => BrowserWindow.getAllWindows()[0]!.loadFile(path), foreign);
+    await expect(page).toHaveTitle('foreign');
+    const answer = await page.evaluate(() =>
+      (window as unknown as { electronAPI: { invoke: (c: string) => Promise<unknown> } }).electronAPI
+        .invoke('sync:getConfig')
+        .then(() => 'answered', (err: Error) => err.message),
+    );
+    expect(answer).toContain('Not allowed for this page');
+
+    // No Node.js in the page and its preload script.
+    const sandboxed = await app.evaluate(({ app: main }) => main.getAppMetrics().filter((m) => m.type === 'Tab').map((m) => m.sandboxed));
+    if (process.platform !== 'linux') expect(sandboxed).toEqual([true]);
+  } finally {
+    await cleanup(ctx);
   }
 });

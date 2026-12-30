@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron';
 import { join } from 'path';
+import { APP_PAGE_URL, denyPermissions, guardWindows, handle } from './appPage.js';
 import { registerIpcHandlers } from './ipc';
 import { getMainWindow, setMainWindow } from './mainWindow';
 import { closeVault } from './vaultManager';
@@ -34,10 +35,10 @@ function createWindow() {
     // Alt shows it; the shortcuts of its entries keep working.
     autoHideMenuBar: true,
     webPreferences: {
-      preload: join(import.meta.dirname, '../preload/index.mjs'),
+      preload: join(import.meta.dirname, '../preload/index.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -46,7 +47,7 @@ function createWindow() {
   win.on('closed', () => void closeVault());
   installFlushOnClose(win, {
     app,
-    ipcMain,
+    ipcMain: { handle, removeHandler: (channel) => ipcMain.removeHandler(channel) },
     confirmDiscard: async () => {
       if (isE2E) {
         // Nobody can answer a dialog of a hidden window.
@@ -71,11 +72,7 @@ function createWindow() {
     return { action: 'deny' };
   });
 
-  if (process.env['ELECTRON_RENDERER_URL']) {
-    void win.loadURL(process.env['ELECTRON_RENDERER_URL']);
-  } else {
-    void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
-  }
+  void win.loadURL(APP_PAGE_URL);
 
   return win;
 }
@@ -93,6 +90,7 @@ function showWindow() {
 }
 
 function start() {
+  guardWindows();
   const startFile = fileArgument(process.argv, process.cwd());
   if (startFile) requestOpenFile(startFile);
 
@@ -108,6 +106,7 @@ function start() {
   void app.whenReady().then(() => {
     // Once per process: ipcMain.handle throws when a channel is registered twice.
     registerIpcHandlers();
+    denyPermissions();
     createWindow();
 
     app.on('activate', () => {

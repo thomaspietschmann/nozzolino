@@ -1,7 +1,8 @@
-import { app, ipcMain, dialog } from 'electron';
+import { app, dialog } from 'electron';
 import type { OpenDialogOptions } from 'electron';
 import { IPC } from '@notes-app/common';
 import type { SyncSettings } from '@notes-app/common';
+import { handle } from '../appPage.js';
 import * as vault from '../vaultManager.js';
 import * as settings from '../store.js';
 import * as syncManager from '../syncManager.js';
@@ -13,88 +14,111 @@ function showOpenDialog(options: OpenDialogOptions) {
   return win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options);
 }
 
+/**
+ * Folders and archives that the user has chosen while the app runs. The page cannot open others,
+ * apart from the recent vaults.
+ */
+const chosenPaths = new Set<string>();
+
+function choose(path: string | undefined): string | null {
+  if (path) chosenPaths.add(path);
+  return path ?? null;
+}
+
+function requireChosen(path: string): void {
+  if (!chosenPaths.has(path)) throw new Error(`Not chosen by the user: ${path}`);
+}
+
 export function registerIpcHandlers() {
+  choose(process.env['E2E_VAULT_PATH']);
+
   // ─── Dialog ──────────────────────────────────────────────────────────────
-  ipcMain.handle(IPC.DIALOG_OPEN_FOLDER, async () => {
+  handle(IPC.DIALOG_OPEN_FOLDER, async () => {
     const result = await showOpenDialog({
       properties: ['openDirectory'],
       title: 'Open vault folder',
       // Electron would start in Downloads, which is no place for notes.
       defaultPath: app.getPath('documents'),
     });
-    return result.canceled ? null : (result.filePaths[0] ?? null);
+    return result.canceled ? null : choose(result.filePaths[0]);
   });
 
   // ─── Vault ───────────────────────────────────────────────────────────────
-  ipcMain.handle(IPC.VAULT_OPEN, async (_event, vaultPath: string) => {
+  handle(IPC.VAULT_OPEN, async (_event, vaultPath: string) => {
+    const recent = await settings.getRecentVaults();
+    if (!recent.some((v) => v.path === vaultPath)) requireChosen(vaultPath);
     const notes = await vault.openVault(vaultPath);
     await settings.addRecentVault(vaultPath);
     return notes;
   });
 
-  ipcMain.handle(IPC.VAULT_INSPECT, async (_event, vaultPath: string) => {
+  handle(IPC.VAULT_INSPECT, async (_event, vaultPath: string) => {
     const recent = await settings.getRecentVaults();
     // Opened before, so the user has already agreed.
     if (recent.some((v) => v.path === vaultPath)) return null;
+    requireChosen(vaultPath);
     return vault.inspectVault(vaultPath);
   });
 
-  ipcMain.handle(IPC.VAULT_GET_RECENT, async () => {
+  handle(IPC.VAULT_GET_RECENT, async () => {
     return settings.getRecentVaults();
   });
 
   // ─── Files opened through the OS ────────────────────────────────────────
-  ipcMain.handle(IPC.OPEN_FILE_TAKE, async () => {
+  handle(IPC.OPEN_FILE_TAKE, async () => {
     const recent = await settings.getRecentVaults();
-    return takeOpenFileRequest(
+    const request = await takeOpenFileRequest(
       vault.getVaultRoot(),
       recent.map((v) => v.path),
     );
+    // The page asks before it opens a folder that is not known yet.
+    if (request?.kind === 'note') choose(request.vaultPath);
+    return request;
   });
 
-  ipcMain.handle(IPC.OPEN_FILE_NOTE, async (_event, vaultPath: string, relativePath: string) => {
+  handle(IPC.OPEN_FILE_NOTE, async (_event, vaultPath: string, relativePath: string) => {
     return vault.noteAt(vaultPath, relativePath);
   });
 
   // ─── File operations ─────────────────────────────────────────────────────
-  ipcMain.handle(IPC.FILE_READ, async (_event, relativePath: string) => {
+  handle(IPC.FILE_READ, async (_event, relativePath: string) => {
     return vault.readFile(relativePath);
   });
 
-  ipcMain.handle(
+  handle(
     IPC.FILE_WRITE,
     async (_event, relativePath: string, content: string, base?: string) => {
       return vault.writeFile(relativePath, content, base);
     }
   );
 
-  ipcMain.handle(IPC.FILE_CREATE, async (_event, title: string, dir?: string) => {
+  handle(IPC.FILE_CREATE, async (_event, title: string, dir?: string) => {
     return vault.createFile(title, dir);
   });
 
-  ipcMain.handle(IPC.FILE_MOVE, async (_event, relativePath: string, targetDir: string) => {
+  handle(IPC.FILE_MOVE, async (_event, relativePath: string, targetDir: string) => {
     return vault.moveFile(relativePath, targetDir);
   });
 
-  ipcMain.handle(IPC.FILE_RENAME, async (_event, relativePath: string, newTitle: string) => {
+  handle(IPC.FILE_RENAME, async (_event, relativePath: string, newTitle: string) => {
     return vault.renameFile(relativePath, newTitle);
   });
 
-  ipcMain.handle(IPC.FILE_DELETE, async (_event, relativePath: string) => {
+  handle(IPC.FILE_DELETE, async (_event, relativePath: string) => {
     await vault.deleteFile(relativePath);
   });
 
   // ─── Folders ─────────────────────────────────────────────────────────────
-  ipcMain.handle(IPC.FOLDER_CREATE, async (_event, parent: string, name: string) => {
+  handle(IPC.FOLDER_CREATE, async (_event, parent: string, name: string) => {
     return vault.createFolder(parent, name);
   });
 
-  ipcMain.handle(IPC.FOLDER_LIST, async () => {
+  handle(IPC.FOLDER_LIST, async () => {
     return vault.listFolders();
   });
 
   // ─── Frontmatter patch ───────────────────────────────────────────────────
-  ipcMain.handle(
+  handle(
     IPC.FILE_UPDATE_FRONTMATTER,
     async (
       _event,
@@ -106,38 +130,38 @@ export function registerIpcHandlers() {
   );
 
   // ─── Backlinks ───────────────────────────────────────────────────────────
-  ipcMain.handle(IPC.VAULT_GET_BACKLINKS, async (_event, noteId: string) => {
+  handle(IPC.VAULT_GET_BACKLINKS, async (_event, noteId: string) => {
     return vault.getIndex()?.getBacklinks(noteId) ?? [];
   });
 
-  ipcMain.handle(IPC.VAULT_GET_RELATIONSHIP_TYPES, async () => {
+  handle(IPC.VAULT_GET_RELATIONSHIP_TYPES, async () => {
     return vault.getIndex()?.getRelationshipTypes() ?? [];
   });
 
   // ─── Image ───────────────────────────────────────────────────────────────
-  ipcMain.handle(IPC.IMAGE_SAVE, async (_event, base64: string, ext: string, activePath: string) => {
+  handle(IPC.IMAGE_SAVE, async (_event, base64: string, ext: string, activePath: string) => {
     return vault.saveImage(base64, ext, activePath || 'untitled.md');
   });
 
-  ipcMain.handle(IPC.IMAGE_READ, async (_event, notePath: string, src: string) => {
+  handle(IPC.IMAGE_READ, async (_event, notePath: string, src: string) => {
     return vault.readImage(notePath, src);
   });
 
   // ─── Links ───────────────────────────────────────────────────────────────
-  ipcMain.handle(IPC.LINK_OPEN, async (_event, notePath: string, href: string) => {
+  handle(IPC.LINK_OPEN, async (_event, notePath: string, href: string) => {
     await vault.openLink(notePath, href);
   });
 
-  ipcMain.handle(IPC.LINK_PICK_FILE, async (_event, notePath: string) => {
+  handle(IPC.LINK_PICK_FILE, async (_event, notePath: string) => {
     return vault.pickFileLink(notePath);
   });
 
-  ipcMain.handle(IPC.LINK_FOR_FILE, async (_event, notePath: string, absolutePath: string) => {
+  handle(IPC.LINK_FOR_FILE, async (_event, notePath: string, absolutePath: string) => {
     return vault.linkForFile(notePath, absolutePath);
   });
 
   // ─── Sync / conflict resolution ──────────────────────────────────────────
-  ipcMain.handle(
+  handle(
     IPC.SYNC_RESOLVE_CONFLICT,
     async (
       _event,
@@ -150,7 +174,7 @@ export function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle(
+  handle(
     IPC.SYNC_CREATE_CONFLICT_FROM_EXTERNAL,
     async (_event, notePath: string, timestamp: string) => {
       return vault.createConflictFromExternal(notePath, timestamp);
@@ -158,49 +182,51 @@ export function registerIpcHandlers() {
   );
 
   // ─── Sync — server mode (M7) ──────────────────────────────────────────────
-  ipcMain.handle(IPC.SYNC_GET_CONFIG, async () => {
+  handle(IPC.SYNC_GET_CONFIG, async () => {
     const root = vault.getVaultRoot();
     return root ? settings.getSyncConfig(root) : null;
   });
 
-  ipcMain.handle(IPC.SYNC_SET_CONFIG, async (_event, config: SyncSettings) => {
+  handle(IPC.SYNC_SET_CONFIG, async (_event, config: SyncSettings) => {
     const root = vault.getVaultRoot();
     if (!root) throw new Error('No vault open');
     await settings.setSyncConfig(root, config);
     vault.applySyncConfig(config);
   });
 
-  ipcMain.handle(IPC.SYNC_TEST_CONNECTION, async (_event, url: string, token: string) => {
+  handle(IPC.SYNC_TEST_CONNECTION, async (_event, url: string, token: string) => {
     return syncManager.testConnection(url, token);
   });
 
-  ipcMain.handle(IPC.SYNC_FORCE_SYNC, async (_event, remind?: boolean) => {
+  handle(IPC.SYNC_FORCE_SYNC, async (_event, remind?: boolean) => {
     await syncManager.forceSync(remind);
   });
 
   // ─── Export ──────────────────────────────────────────────────────────────
-  ipcMain.handle(IPC.EXPORT_ZIP, async () => {
+  handle(IPC.EXPORT_ZIP, async () => {
     return vault.exportZip();
   });
 
   // ─── Import — Anytype (M8) ────────────────────────────────────────────────
-  ipcMain.handle(IPC.IMPORT_ANYTYPE_PICK, async () => {
+  handle(IPC.IMPORT_ANYTYPE_PICK, async () => {
     // E2E injection: skip the native dialog when a fixture path is provided.
     const injected = process.env['E2E_IMPORT_ZIP'];
-    if (injected) return injected;
+    if (injected) return choose(injected);
     const result = await showOpenDialog({
       title: 'Import from Anytype',
       properties: ['openFile'],
       filters: [{ name: 'Anytype export', extensions: ['zip'] }],
     });
-    return result.canceled ? null : (result.filePaths[0] ?? null);
+    return result.canceled ? null : choose(result.filePaths[0]);
   });
 
-  ipcMain.handle(IPC.IMPORT_ANYTYPE_PREVIEW, async (_event, filePath: string) => {
+  handle(IPC.IMPORT_ANYTYPE_PREVIEW, async (_event, filePath: string) => {
+    requireChosen(filePath);
     return vault.importAnytypePreview(filePath);
   });
 
-  ipcMain.handle(IPC.IMPORT_ANYTYPE_RUN, async (_event, filePath: string) => {
+  handle(IPC.IMPORT_ANYTYPE_RUN, async (_event, filePath: string) => {
+    requireChosen(filePath);
     return vault.importAnytypeRun(filePath);
   });
 }

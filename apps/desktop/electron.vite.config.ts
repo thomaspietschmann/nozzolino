@@ -25,6 +25,8 @@ export default defineConfig({
     },
     build: {
       outDir: 'dist/preload',
+      // A sandboxed preload script has to be CommonJS.
+      rollupOptions: { output: { format: 'cjs', entryFileNames: 'index.cjs' } },
     },
   },
   renderer: {

@@ -277,13 +277,16 @@ export async function readImage(notePath: string, src: string): Promise<VaultIma
   return readImageOp(getCtx(), notePath, src);
 }
 
-/** File types that run code when opened; a link in a synced note must not start them silently. */
-const EXECUTABLE_EXTENSIONS = new Set([
-  '.action', '.app', '.appimage', '.applescript', '.appref-ms', '.bat', '.chm', '.cmd', '.com',
-  '.command', '.cpl', '.desktop', '.dmg', '.exe', '.fileloc', '.hta', '.inetloc', '.jar', '.jnlp',
-  '.js', '.jse', '.lnk', '.msc', '.msi', '.pif', '.pkg', '.prefpane', '.ps1', '.py', '.pyw', '.reg',
-  '.run', '.scf', '.scpt', '.scptd', '.scr', '.sh', '.terminal', '.tool', '.url', '.vb', '.vbe',
-  '.vbs', '.webloc', '.workflow', '.wsf', '.wsh',
+/**
+ * File types that open without a question: no program runs what is in them. A link in a synced
+ * note may point to any file that was synced along with it. HTML and SVG are missing because
+ * they can contain scripts.
+ */
+const HARMLESS_EXTENSIONS = new Set([
+  '.md', '.txt', '.csv', '.tsv', '.log', '.json', '.yaml', '.yml', '.bib',
+  '.pdf', '.epub', '.docx', '.xlsx', '.pptx', '.odt', '.ods', '.odp', '.rtf', '.pages', '.numbers', '.key',
+  '.png', '.jpg', '.jpeg', '.gif', '.webp', '.avif', '.bmp', '.tif', '.tiff', '.heic', '.ico',
+  '.mp3', '.m4a', '.aac', '.wav', '.flac', '.ogg', '.opus', '.mp4', '.m4v', '.mov', '.mkv', '.webm', '.avi',
 ]);
 
 /** Opens the destination of a link in a note with the default app of the OS. */
@@ -298,7 +301,7 @@ export async function openLink(notePath: string, href: string): Promise<void> {
   }
 
   const file = isAbsolute(target.path) ? target.path : join(currentVaultRoot, target.path);
-  if (target.kind === 'outside' || EXECUTABLE_EXTENSIONS.has(extname(file.replace(/[. ]+$/, '')).toLowerCase())) {
+  if (target.kind === 'outside' || !HARMLESS_EXTENSIONS.has(extname(file).toLowerCase())) {
     const options: MessageBoxOptions = {
       type: 'question',
       message: 'Open this file?',
