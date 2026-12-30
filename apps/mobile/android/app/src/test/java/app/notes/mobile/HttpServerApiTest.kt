@@ -1,7 +1,9 @@
 package app.notes.mobile
 
+import mockwebserver3.Dispatcher
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import mockwebserver3.RecordedRequest
 import okhttp3.Headers
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
@@ -112,5 +114,60 @@ class HttpServerApiTest {
         assertFalse(api.delete("a.md", "1"))
         reply(500)
         assertThrows(IOException::class.java) { api.delete("a.md", "1") }
+    }
+
+    @Test
+    fun proofIsNeededForPlainHttpToOtherDevices() {
+        for (url in listOf("http://192.168.1.10:8080", "HTTP://nas.lan", "http://127.0.0.1.example")) {
+            assertEquals(url, true, needsProof(url))
+        }
+        for (url in listOf("https://notes.example", "http://localhost:8080", "http://127.0.0.1:1", "http://[::1]")) {
+            assertEquals(url, false, needsProof(url))
+        }
+    }
+
+    @Test
+    fun proofIsTheValueOfTheServer() {
+        // Also in server/test/health.test.ts and serverProof.test.ts.
+        assertEquals(
+            "e1599fca19e26710d1675d55606568918da0d5725822e10af5c251cd970f1d58",
+            serverProof("secret", "0123456789abcdef0123456789abcdef"),
+        )
+    }
+
+    /** Answers like a server that knows [token], or like another device if that is null. */
+    private fun serve(token: String?) {
+        http.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val challenge = request.url.queryParameter("challenge")
+                if (challenge == null) return MockResponse(200, headersOf(), "[]")
+                val proof = token?.let { ""","proof":"${serverProof(it, challenge)}"""" } ?: ""
+                return MockResponse(200, headersOf(), """{"ok":true$proof}""")
+            }
+        }
+    }
+
+    @Test
+    fun theTokenOnlyGoesToAServerThatKnowsIt() {
+        var time = 0L
+        val api = HttpServerApi(OkHttpClient(), http.url("/").toString(), "secret", true) { time }
+        for (other in listOf(null, "other")) {
+            serve(other)
+            assertThrows(IOException::class.java) { api.list() }
+            assertThrows(IOException::class.java) { api.put("a.md", "x".toByteArray(), null) }
+            repeat(2) { assertNull(http.takeRequest().headers["Authorization"]) }
+        }
+        serve("secret")
+        api.list()
+        api.list()
+        assertEquals("/api/health", http.takeRequest().url.encodedPath)
+        repeat(2) { assertEquals("Bearer secret", http.takeRequest().headers["Authorization"]) }
+
+        // Later, in another network.
+        time += 60_000_000_000
+        serve(null)
+        assertThrows(IOException::class.java) { api.list() }
+        assertNull(http.takeRequest().headers["Authorization"])
+        assertEquals(8, http.requestCount)
     }
 }

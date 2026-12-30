@@ -1,13 +1,19 @@
 package app.notes.mobile
 
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 import java.net.URLEncoder
+import java.security.SecureRandom
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 /** [etag] is what the server claims for [bytes]; null if a proxy dropped the header. */
 class Download(val bytes: ByteArray, val etag: String?)
@@ -30,17 +36,62 @@ interface ServerApi {
     fun delete(path: String, ifMatch: String): Boolean
 }
 
+/**
+ * Whether the server has to prove itself before it gets the token: over plain HTTP anybody can
+ * answer at the address, e.g. in a hotel network. Mirrors serverProof.ts in packages/sync.
+ */
+fun needsProof(serverUrl: String): Boolean {
+    val url: HttpUrl = serverUrl.trim().toHttpUrlOrNull() ?: return false
+    val isLoopback = url.host == "localhost" || url.host == "::1" ||
+        Regex("""127\.\d+\.\d+\.\d+""").matches(url.host)
+    return !url.isHttps && !isLoopback
+}
+
+/** What only a server that knows the token can answer. Same as in server/src/auth.ts. */
+fun serverProof(token: String, challenge: String): String {
+    val mac = Mac.getInstance("HmacSHA256")
+    mac.init(SecretKeySpec(token.trim().toByteArray(), "HmacSHA256"))
+    return mac.doFinal("notes-app sync server\n$challenge".toByteArray())
+        .joinToString("") { "%02x".format(it) }
+}
+
+/** The client is made for one pass; [needsProof] only differs from the default in tests. */
 class HttpServerApi(
     private val http: OkHttpClient,
     baseUrl: String,
     private val token: String,
+    private val needsProof: Boolean = needsProof(baseUrl),
+    private val now: () -> Long = System::nanoTime,
 ) : ServerApi {
-    private val filesUrl = "${baseUrl.trimEnd('/')}/api/files"
+    private companion object {
+        /** During a long pass the device may get into another network. */
+        const val PROOF_LIFETIME_NS = 30_000_000_000L
+    }
 
-    private fun request(path: String? = null): Request.Builder =
-        Request.Builder()
+    private val apiUrl = "${baseUrl.trimEnd('/')}/api"
+    private val filesUrl = "$apiUrl/files"
+    private var provenAt: Long? = null
+
+    /** Throws instead of sending the token to a server that has not proven itself. */
+    private fun request(path: String? = null): Request.Builder {
+        if (needsProof && provenAt.let { it == null || now() - it >= PROOF_LIFETIME_NS }) prove()
+        return Request.Builder()
             .url(if (path == null) filesUrl else "$filesUrl/${encodePath(path)}")
             .header("Authorization", "Bearer $token")
+    }
+
+    private fun prove() {
+        provenAt = null
+        val challenge = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
+        val health = Request.Builder().url("$apiUrl/health?challenge=$challenge").build()
+        http.newCall(health).execute().use { res ->
+            requireSuccess(res)
+            if (JSONObject(res.body.string()).optString("proof") != serverProof(token, challenge)) {
+                throw IOException("the server did not prove that it knows the token")
+            }
+        }
+        provenAt = now()
+    }
 
     /** Encode each path segment but keep the slashes (matches SyncClient.encodePath). */
     private fun encodePath(path: String): String =

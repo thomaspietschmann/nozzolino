@@ -10,6 +10,8 @@ import app.notes.mobile.SyncAction.PUSH
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
+import org.json.JSONObject
+import java.io.File
 
 class SyncRulesTest {
     @Test
@@ -59,22 +61,22 @@ class SyncRulesTest {
     /** The same addresses as in serverUrl.test.ts. */
     @Test
     fun plainHttpIsOnlyForPrivateAddresses() {
-        val allowed = listOf(
-            "https://notes.example.com", "http://10.0.0.2:8080", " HTTP://10.0.0.2:8080 ",
-            "http://192.168.1.5", "http://172.16.0.1", "http://172.31.255.1",
-            "http://100.64.0.7:8080", "http://[fd00::2]:8080", "http://[fe80::1]",
-            "http://nas.lan:8080", "http://server.home.arpa", "http://localhost:8080",
-        )
-        val refused = listOf(
-            "http://notes.example.com", "http://8.8.8.8", "http://172.32.0.1", "http://100.128.0.1",
-            "http://192.169.1.1", "http://10.0.0.2.example.com", "http://10.0.0.2@example.com",
-            "http://evil-lan", "http://fd00.example.com", "http://[2001:db8::1]", "ftp://10.0.0.2",
-            "10.0.0.2:8080", "",
-        )
+        val cases = JSONObject(File("../../../../packages/sync/src/serverUrlCases.json").readText())
+        fun urls(key: String) = cases.getJSONArray(key).let { list -> List(list.length(), list::getString) }
+        val allowed = urls("allowed")
+        val refused = urls("refused")
         for (url in allowed) assertEquals(url, true, serverUrlAllowed(url))
         for (url in refused) assertEquals(url, false, serverUrlAllowed(url))
         assertEquals(true, SyncConfig("server", "http://10.0.0.2", "t", "content://v").isRunnable)
         assertEquals(false, SyncConfig("server", "http://8.8.8.8", "t", "content://v").isRunnable)
+    }
+
+    @Test
+    fun linkedFilesLeaveRoomForVaultFolders() {
+        assertEquals(true, mayLinkAnotherFile(kept = 99, sdk = 29))
+        assertEquals(false, mayLinkAnotherFile(kept = 100, sdk = 29))
+        assertEquals(true, mayLinkAnotherFile(kept = 479, sdk = 30))
+        assertEquals(false, mayLinkAnotherFile(kept = 480, sdk = 30))
     }
 
     @Test

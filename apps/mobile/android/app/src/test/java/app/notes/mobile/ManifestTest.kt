@@ -29,6 +29,12 @@ class ManifestTest {
         }
     }
 
+    /** The template of Capacitor shares the whole storage, which this app does not need. */
+    @Test
+    fun sharesNoFilesWithOtherApps() {
+        assertEquals(0, parse("src/main/AndroidManifest.xml").getElementsByTagName("provider").length)
+    }
+
     @Test
     fun otherAppsCanOpenMarkdownFiles() {
         val filters = parse("src/main/AndroidManifest.xml").getElementsByTagName("intent-filter")

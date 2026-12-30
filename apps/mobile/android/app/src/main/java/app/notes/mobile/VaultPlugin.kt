@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.util.Base64
@@ -251,6 +252,11 @@ class VaultPlugin : Plugin() {
         val uri = result.data?.data
         if (result.resultCode != Activity.RESULT_OK || uri == null) {
             call.resolve(JSObject().put("uri", JSObject.NULL).put("name", ""))
+            return
+        }
+        val kept = context.contentResolver.persistedUriPermissions
+        if (kept.none { it.uri == uri } && !mayLinkAnotherFile(kept.size, Build.VERSION.SDK_INT)) {
+            call.reject("too many files outside the vault are linked. Copy it into the vault folder first.")
             return
         }
         try {

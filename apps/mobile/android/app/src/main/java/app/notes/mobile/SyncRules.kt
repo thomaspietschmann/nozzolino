@@ -20,7 +20,11 @@ fun isSyncable(path: String): Boolean {
     return !name.contains(".sync-conflict-") && !name.endsWith(".tmp")
 }
 
-private val PRIVATE_NAME = Regex("(^|\\.)(localhost|local|lan|internal|home\\.arpa)$")
+/** Names of home networks. One without a dot, such as "nas", is never a public one either. */
+private val PRIVATE_NAME = Regex("^[^.]+$|\\.(localhost|local|lan|internal|home\\.arpa)$")
+
+/** Unusual spellings of an IPv4 address, e.g. 167772165. OkHttp takes them for names. */
+private val NUMBER = Regex("0x[0-9a-f]*|[0-9]+")
 
 /**
  * Whether the app may connect to a server address: any with HTTPS, but plain HTTP only to a
@@ -31,17 +35,26 @@ fun serverUrlAllowed(address: String): Boolean {
     return url.isHttps || isPrivateHost(url.host)
 }
 
-/** [host] as OkHttp reports it: in lower case, an IPv6 address without brackets. */
-private fun isPrivateHost(host: String): Boolean {
+/** [fullHost] as OkHttp reports it: in lower case, an IPv6 address without brackets. */
+private fun isPrivateHost(fullHost: String): Boolean {
+    val host = fullHost.removeSuffix(".")
+    if (NUMBER.matches(host)) return false
     if (':' in host) {
         return host == "::1" || Regex("^(f[cd]..|fe[89ab].):").containsMatchIn(host)
     }
-    val ipv4 = Regex("""(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}""").matchEntire(host)
+    val ipv4 = Regex("""(0|[1-9]\d{0,2})\.(\d{1,3})\.\d{1,3}\.\d{1,3}""").matchEntire(host)
         ?: return PRIVATE_NAME.containsMatchIn(host)
     val (a, b) = ipv4.destructured.toList().map(String::toInt)
     return a == 10 || a == 127 || (a == 100 && b in 64..127) || (a == 169 && b == 254) ||
         (a == 172 && b in 16..31) || (a == 192 && b == 168)
 }
+
+/**
+ * Whether the app may keep access to one more file outside the vault. Android keeps 128 such
+ * grants per app (512 from Android 11) and silently drops the oldest beyond that, which is
+ * probably the one for the vault folder.
+ */
+fun mayLinkAnotherFile(kept: Int, sdk: Int): Boolean = kept < if (sdk >= 30) 480 else 100
 
 enum class SyncAction {
     /** Both sides are equal; record the etag. */

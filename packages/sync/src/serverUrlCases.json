@@ -1,0 +1,41 @@
+{
+  "allowed": [
+    "https://notes.example.com",
+    "http://10.0.0.2:8080",
+    " HTTP://10.0.0.2:8080 ",
+    "http://192.168.1.5",
+    "http://172.16.0.1",
+    "http://172.31.255.1",
+    "http://100.64.0.7:8080",
+    "http://[fd00::2]:8080",
+    "http://[fe80::1]",
+    "http://nas.lan:8080",
+    "http://server.home.arpa",
+    "http://localhost:8080",
+    "http://nas:8080",
+    "http://NAS",
+    "http://my-server",
+    "http://nas.local."
+  ],
+  "refused": [
+    "http://notes.example.com",
+    "http://8.8.8.8",
+    "http://172.32.0.1",
+    "http://100.128.0.1",
+    "http://192.169.1.1",
+    "http://10.0.0.2.example.com",
+    "http://10.0.0.2@example.com",
+    "http://home.evil-lan",
+    "http://fd00.example.com",
+    "http://notes.example.com.",
+    "http://[2001:db8::1]",
+    "http://167772165",
+    "http://0x0a000001",
+    "http://134744072",
+    "http://10.1",
+    "http://010.0.0.1",
+    "ftp://10.0.0.2",
+    "10.0.0.2:8080",
+    ""
+  ]
+}
