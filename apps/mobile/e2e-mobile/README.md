@@ -47,6 +47,33 @@ pnpm test
 pnpm test:gestures
 ```
 
+The specs reset the settings of the app (`pm clear`) and use their own folders
+`NotesE2E…` in the internal storage. Your notes stay, but the app forgets which vault was
+open. Typing on the on-screen keyboard expects Gboard in English.
+
+With several devices connected, choose one with `ANDROID_UDID=emulator-5554 pnpm test`.
+
+### Sync tests
+
+`sync.e2e.ts` is skipped unless it knows a server. The app only accepts HTTPS, so put a
+proxy with a certificate of your own CA in front of the bundled server:
+
+```bash
+# server/ in Docker, with an empty folder as its vault
+docker build -t notes-app-test-server server
+docker network create notes-app-test
+docker run -d --name notes-app-test-server --network notes-app-test \
+  -e SYNC_TOKEN=e2e-token -v "$VAULT_DIR":/data notes-app-test-server
+# plus any HTTPS proxy, e.g. nginx on port 18443; its certificate needs
+# subjectAltName=IP:10.0.2.2, which is this computer as seen from the emulator
+
+# a debug APK that trusts the CA; release builds never do
+./gradlew assembleDebug installDebug -PtestCa=/path/to/ca.crt
+
+E2E_SYNC_URL=https://10.0.2.2:18443 E2E_SYNC_TOKEN=e2e-token \
+  E2E_SYNC_VAULT="$VAULT_DIR" pnpm test     # deletes the contents of VAULT_DIR
+```
+
 Appium server is started automatically by the `@wdio/appium-service` — no
 separate `appium &` needed.
 
@@ -60,9 +87,8 @@ separate `appium &` needed.
 | `automationName` | `UiAutomator2` |
 | `appPackage` | `app.notes.mobile` |
 | `appActivity` | `.MainActivity` |
-| `noReset` | `true` (keeps granted SAF permission between runs) |
+| `noReset` | `true` (the specs reset the app themselves) |
 
-Set `noReset: false` (or comment out) to test the first-open / folder-picker flow.
 Uncomment `appium:app` in `wdio.conf.ts` to reinstall the APK on every run.
 
 ## Context switching
@@ -82,28 +108,12 @@ await driver.switchContext('WEBVIEW_app.notes.mobile');
 await driver.switchContext('NATIVE_APP');
 ```
 
-## Gesture cheat-sheet
+## Gestures
 
-```typescript
-// Edge swipe (native context — reliable screen coords)
-await driver.execute('mobile: swipeGesture', {
-  left: 0, top: height * 0.5, width: 40, height: 10,
-  direction: 'right', percent: 0.9,
-});
-
-// Long-press a WebView element
-await driver.execute('mobile: longClickGesture', {
-  elementId: element.elementId,
-  duration: 600,  // ms
-});
-
-// Pinch-zoom a WebView element
-await driver.execute('mobile: pinchOpenGesture', {
-  elementId: element.elementId,
-  percent: 0.5,
-  speed: 2500,
-});
-```
+`support/device.ts` has helpers for real touches (`touch`, `swipe`, `pullDown`), the
+on-screen keyboard and the system pickers. They go through Android's input, so system
+gestures apply as well. Events dispatched with JavaScript bypass those and can pass
+although the gesture does not work for a finger.
 
 ## Troubleshooting
 

@@ -48,6 +48,23 @@ android {
     }
 }
 
+// Debug builds can trust the private CA of a local sync server, for the e2e tests:
+//   ./gradlew assembleDebug -PtestCa=/path/to/ca.crt
+// Release builds never contain it.
+def testCa = findProperty('testCa')
+if (testCa) {
+    def generated = layout.buildDirectory.dir('generated/testCa').get().asFile
+    copy {
+        from testCa
+        into "$generated/raw"
+        rename { 'test_ca.crt' }
+    }
+    android.sourceSets.debug {
+        manifest.srcFile 'src/testCa/AndroidManifest.xml'
+        res.srcDirs += ['src/testCa/res', generated]
+    }
+}
+
 repositories {
     flatDir{
         dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
