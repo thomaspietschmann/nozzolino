@@ -44,7 +44,7 @@ See `source-reconciliation.md` for the four concrete conflicts that were found a
 | [0004](adr/0004-file-format-frontmatter.md) | File Format & Frontmatter Schema | Accepted |
 | [0005](adr/0005-attachment-storage.md) | Attachment Storage — Sibling Folder | Accepted |
 | [0006](adr/0006-note-identity-uuid.md) | Note Identity — Lazy UUID Assignment | Accepted |
-| [0007](adr/0007-search-lunr.md) | Full-Text Search — Lunr.js | Accepted |
+| [0007](adr/0007-search-lunr.md) | Full-Text Search — exact substring (Lunr.js replaced) | Accepted |
 | [0008](adr/0008-graph-cytoscape.md) | Graph View — Cytoscape.js + fcose | Accepted |
 | [0009](adr/0009-sync-strategy.md) | Sync Strategy — Syncthing + Bundled Server | Accepted |
 | [0010](adr/0010-external-edit-reconciliation.md) | External Edit Reconciliation | Accepted |

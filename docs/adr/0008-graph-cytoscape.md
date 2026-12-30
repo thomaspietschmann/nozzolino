@@ -61,8 +61,8 @@ visible nodes (depth default: 1; "Full graph" toggle disables the filter).
 
 ### Layout
 
-`fcose` is run once on mount (`animate: false`). Every filter change or depth expansion
-destroys and recreates the Cytoscape instance so fcose can re-lay out cleanly. The layout
+`fcose` is run once on mount (`animate: false`). When the visible elements change (filter,
+depth, links), the Cytoscape instance is destroyed and recreated so fcose can re-lay out cleanly. The layout
 result is **not persisted** — re-opening the graph re-runs the layout. This is explicitly
 permitted by the requirements ("force-directed, rearranges on each open — acceptable").
 
@@ -79,7 +79,8 @@ permitted by the requirements ("force-directed, rearranges on each open — acce
 
 The graph toggle lives in `NoteHeader` (⬡ button) and the global shortcut `Ctrl/Cmd+G`.
 `graphOpen` state lives in the Zustand store; focal note, depth, and rel-type filter are
-local state inside `GraphView` (reset on each open).
+local state inside `GraphView` (reset on each open). Without an open note the graph shows the
+whole vault. Clicking a node adds its neighbours and lists its outgoing and incoming links.
 
 ---
 
@@ -115,4 +116,5 @@ than in Cytoscape.
 - The layout is not stable across sessions (re-runs on open). The user cannot pin nodes to
   fixed positions. This is explicitly accepted in the requirements.
 - Cytoscape's built-in touch zoom covers the Android pinch-to-zoom requirement without any
-  custom gesture code in the Capacitor layer.
+  custom gesture code in the Capacitor layer. In addition, pinching far beyond the usual zoom range
+changes the neighbour depth.

@@ -50,8 +50,8 @@ file change arrives.
 2. **Save the external version to disk** as a conflict file (using the same naming convention
    as Syncthing: `<note-stem>.sync-conflict-<timestamp>.md`).
 3. **Add a `ConflictRecord`** to `conflictsSlice` for this note.
-4. **Surface the conflict banner** at the top of the note: "This file was changed externally
-   while you were editing. Tap to review versions side by side."
+4. **Surface the conflict banner** at the top of the note: "This note has a conflict — tap to
+   review versions side by side"
 5. The user resolves the conflict using the same M5 conflict resolution UI (side-by-side diff,
    manual merge, "Mark as resolved").
 
@@ -90,6 +90,6 @@ the other direction and never overwrites a save that happened after it read the 
 - The conflict banner must distinguish between "conflict from Syncthing" (the external file
   is a `.sync-conflict-` file) and "conflict from external edit during session" (the conflict
   file was created by the app). Both use the same resolution UI; the banner copy can be generic.
-- On Android, the mtime poller fires on a 30-second interval. The collision window for Case 2
+- On Android, the mtime poller fires on a 60-second interval. The collision window for Case 2
   is wider than on desktop (where `chokidar` reports changes after about 300 ms). The check at
   save time (see "Timing edge case") covers this window on both platforms.

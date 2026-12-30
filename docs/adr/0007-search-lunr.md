@@ -1,85 +1,52 @@
-# ADR-0007: Full-Text Search — Lunr.js
+# ADR-0007: Full-Text Search — exact substring scan (Lunr.js replaced)
 
-- **Date:** 2026-06-22
-- **Status:** Accepted
-- **Source:** `technical-guidelines.md` §6 (Authoritative)
+- **Date:** 2026-06-22, revised 2026-12-30
+- **Status:** Accepted (replaces the original decision for Lunr.js)
+- **Source:** `requirements.md` §Search, which outranks `technical-guidelines.md` §6
 
 ---
 
 ## Context
 
-The app needs full-text search across note body content. Search results must appear within
-300ms of the user stopping typing. The vault will contain at most a few hundred notes (hard
-cap in requirements: will not reach 1,000). The app runs offline with no guaranteed network
-connection. Search must work on both desktop and Android.
+`requirements.md` asks for case-insensitive, **exact substring** search over note bodies, without
+fuzzy or approximate matching. The vault holds a few hundred notes at most.
+
+The first implementation used Lunr.js with a wildcard suffix (`term*`). It did not meet the
+requirement: Lunr matches word prefixes, not substrings, and it stems the indexed words but not
+wildcard terms, so ordinary words such as "running" or "services" found nothing.
 
 ---
 
 ## Decision
 
-**In-process full-text search using Lunr.js** (`lunr` npm package).
-
-The Lunr index lives in `packages/search` and is built over `NoteRecord.bodyText`
-(plain text stripped of Markdown syntax) and `NoteRecord.title`. It is rebuilt whenever
-the `VaultIndex` changes, debounced 1 second after the last change event.
-
-### Index scope
-
-- **Indexed:** `bodyText` (frontmatter excluded), `title`
-- **Not indexed:** `tags`, `emoji`, `uuid`, `created`, `modified`
-- Tags are searchable via a separate code path (direct lookup in `tagIndex`), not via Lunr.
-
-### Query behaviour
+`packages/search` keeps the normalised title and body of every note in memory and scans them.
+No search library is used.
 
 | Behaviour | Implementation |
 |---|---|
-| Case-insensitive | Lunr default (lowercase normalization) |
-| Substring / prefix match | Wildcard suffix query: `term*` |
-| Tag filter | Applied post-Lunr as a set intersection on `NoteRecord.tags`; bypasses Lunr when there is no text query |
-| Snippet extraction | First 150-character window in `bodyText` containing the query term |
-| Debounce | 300ms from last keystroke in the UI layer (not in `packages/search`) |
-| Result shape | `{ noteId: string, title: string, snippet: string, score: number }` |
+| Matching | Literal substring, case-insensitive and Unicode-aware |
+| Several words | Each word must occur in the title or body, in any order |
+| Ranking | Title matches first, then an exact phrase in the body, then by title |
+| Body | Frontmatter excluded. Both the Markdown text (so code and link targets are found) and the text without formatting are searched |
+| Tags | Not part of full-text search; tag names are matched and filtered separately |
+| Snippet | About 150 characters around the first match |
+| Debounce | 300 ms in the UI |
 
-### Incremental update
-
-Exposing `addToIndex(note)`, `updateInIndex(note)`, `removeFromIndex(id)` functions avoids
-rebuilding the full Lunr index on every file change. Full rebuild happens only on vault open
-or when the vault root changes.
-
-### Result rendering
-
-The search modal renders results as a flat list. `react-window` virtualisation is used
-even though at <1,000 notes it is technically unnecessary — it costs nothing to add and
-prevents any rendering issue if a query returns many results.
+The index is rebuilt completely after the notes change (debounced). Preparing the texts is cheap
+at this size, so no Web Worker is involved.
 
 ---
 
 ## Alternatives Rejected
 
-**SQLite FTS (via `better-sqlite3` or `sql.js`):**
-Works well but adds a persistent database file. This violates the "no hidden database" principle
-and requires a migration strategy. Overkill at <1,000 notes.
-
-**Flexsearch:**
-Faster than Lunr at large scale but has less predictable tokenization behaviour and a less
-stable API. Lunr's behaviour is well-documented and its index structure is inspectable.
-
-**Server-side search (sending queries to the sync server):**
-Requires network. The app must work fully offline. Rejected.
-
-**Fuse.js (fuzzy search):**
-Requirements specify exact substring matching, not fuzzy/approximate. Fuse.js's primary
-feature is the thing explicitly excluded.
+- **Lunr.js / Flexsearch:** token based; cannot do arbitrary substrings.
+- **SQLite FTS:** adds a database file, against the "files first" principle.
+- **Server-side search:** needs a network; the app must work offline.
+- **Fuse.js:** fuzzy matching, which the requirements exclude.
 
 ---
 
 ## Consequences
 
-- Lunr's wildcard query (`term*`) matches prefixes, not arbitrary substrings. A search for
-  `arch` will not match `architecture` unless `arch` is the start of a token. Lunr tokenizes
-  on word boundaries. This approximates the "exact substring" requirement adequately for most
-  queries (searching for the beginning of a word is the common case). True arbitrary substring
-  search would require a trigram index, which is unnecessary complexity at this scale.
-- Lunr index rebuild on vault open is synchronous and takes <50ms for 500 notes on any modern
-  machine. No async chunking needed.
-- On Android, the Lunr index is rebuilt in a Capacitor Web Worker to avoid blocking the UI thread.
+- Each query scans all notes. `packages/search` has a performance test for several hundred notes.
+- There is no query syntax and no relevance score beyond the ranking above.

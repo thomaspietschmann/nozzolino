@@ -35,7 +35,7 @@ The editor is the most complex component. Key requirements that constrain the ch
 | Standard block nodes | `doc`, `paragraph`, `heading` (1–6), `blockquote`, `code_block` (with `language` attr), `horizontal_rule`, `hard_break` |
 | List nodes | `ordered_list`, `bullet_list`, `list_item` |
 | Table nodes | `table`, `table_row`, `table_cell`, `table_header` (from `prosemirror-tables`) |
-| `image` | `src`, `alt`, `title` attrs; `src` is relative to vault root |
+| `image` | `src`, `alt`, `title` attrs; `src` is relative to the note's folder |
 | `wiki_link` | Custom inline node. Attrs: `target` (note title string), `rel_type` (relationship type string or null) |
 | Marks | `em`, `strong`, `code`, `link`, `strikethrough` |
 
@@ -43,25 +43,30 @@ The editor is the most complex component. Key requirements that constrain the ch
 
 | Plugin | Purpose |
 |---|---|
-| `cursor-reveal` | `DecorationSet` that strips render-hiding decorations from the current block; re-applies on blur/cursor-leave |
-| `wikilink-input-rule` | Triggers on `[[`; opens autocomplete via Zustand action; inserts `wiki_link` node on confirm |
-| `wikilink-hover` | On `mouseover` of a `wiki_link` node → opens quick-peek panel |
-| `syntax-highlight` | Node view for `code_block`; applies `highlight.js` decorations (not DOM mutation) |
-| `table-drag` | Node view wrapping `prosemirror-tables`; adds drag handles for rows and columns |
-| `image-paste` | `handlePaste`; intercepts `image/*` clipboard data; writes via `VaultFS`; inserts `image` node |
+| `cursorReveal` | Shows raw syntax at the cursor position only |
+| `wikilinkAutocomplete` | Suggestions for note titles after `[[` and relationship types after `\|\|` |
+| `wikilink` | Marks links to missing notes and offers to create them |
+| `syntaxHighlight` | `highlight.js` decorations in code blocks (no DOM mutation) |
+| `tables`, `tableControls` | Table shape, toolbar and drag handles for rows and columns |
+| `images` | Image paste into the note's folder, image display |
+| `links`, `tasks`, `inputRules`, `keymaps` | Links and file drop, task checkboxes, Markdown shortcuts |
+
+The quick-peek overlay is a React component in `packages/ui`.
 
 ### Syntax highlight languages
 
 Exactly **7** registered languages: `bash`, `java`, `rust`, `ruby`, `javascript`, `typescript`, `kotlin`.
-`highlight.js` auto-detect fallback is enabled for code blocks with no explicit language attr.
+Code blocks without a language, or with another one, are not highlighted.
 (Note: `action-items.md` counted 8 by treating auto-detect as a language. This is incorrect —
 see `source-reconciliation.md` Conflict 4.)
 
 ### Markdown round-trip
 
-- Parse: `prosemirror-markdown` `defaultMarkdownParser` extended with a custom wiki-link tokenizer
-  that handles `[[Title]]` and `[[Title||TYPE]]` patterns.
-- Serialize: `MarkdownSerializer` extended to write `wiki_link` nodes back to `[[Title||TYPE]]` syntax.
+- Parse: a private `markdown-it` instance with extra rules (wiki-links, tables, strikethrough,
+  tasks, footnotes) feeding a `prosemirror-markdown` `MarkdownParser`.
+- Serialize: blocks that were not edited are written back exactly as they were read. Edited blocks
+  are written by a `MarkdownSerializer`, which may normalise their style (for example reference
+  links become inline links).
 
 ---
 

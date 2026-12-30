@@ -29,13 +29,13 @@ The app does **not** bundle or manage Syncthing. The user runs Syncthing indepen
 The app's obligations are:
 
 1. **Atomic writes:** All file writes go through `atomicWrite(path, content)`:
-   write to `<path>.tmp` then `fs.renameSync` to the final path. Syncthing never sees a
-   partial file.
+   write to a hidden `.<name>.tmp` next to the file, then rename it into place. Syncthing
+   never sees a partial note.
 2. **No file locks:** `chokidar` is watch-only. The app never holds an exclusive file lock.
 3. **Conflict file detection:** Syncthing names conflict copies `note.sync-conflict-*.md`.
    The `chokidar` watcher detects `add` events matching this pattern and routes them to
    the `conflictsSlice`.
-4. **Auto-refresh:** External `change` events from `chokidar` (or mtime polling on Android)
+4. **Auto-refresh:** External `change` events from `chokidar` (or mtime polling every 60 s on Android)
    trigger re-indexing. Behaviour when the editor is open: see [ADR-0010](0010-external-edit-reconciliation.md).
 
 No further Syncthing integration is needed. Syncthing handles transport, encryption, delta sync.
@@ -73,21 +73,13 @@ No three-way merge, no CRDT. Manual merge only.
 
 #### OCI image
 
-```
-FROM node:22-alpine
-WORKDIR /app
-COPY package*.json ./
-RUN npm ci --omit=dev
-COPY dist/ ./dist/
-EXPOSE 8080
-VOLUME ["/data"]
-ENV VAULT_DIR=/data
-CMD ["node", "dist/index.js"]
-```
-
-Single `docker run` with `SYNC_TOKEN` env var and a volume mount is the full deployment.
-The server refuses to start while `SYNC_TOKEN` is missing, empty or `changeme`.
-HTTPS is handled by a reverse proxy (Caddy or nginx) in front of the container.
+See `server/Dockerfile` (multi-stage, `node:22-alpine`, `VAULT_DIR=/data`, `PORT=8080`).
+A `docker run` with `SYNC_TOKEN` and a volume mount is the whole deployment. The server refuses to
+start while `SYNC_TOKEN` is missing, blank or `changeme`. `/api/health` needs no token; everything
+under `/api/files` does. Uploads are limited to 50 MB. CORS is open for all origins, because the
+Android WebView calls the API from `https://localhost`; access is protected by the token alone.
+HTTPS is handled by a reverse proxy (Caddy or nginx) in front of the container. Android requires
+`https://` with a publicly trusted certificate.
 
 ### Sync status
 
@@ -116,9 +108,10 @@ Conflicts and failed saves turn the dot red in every mode.
   copy the notes of each vault into the other one through the server. Settings from versions
   that shared them go to the vault used last.
 - **Moved files do not count as a mass deletion.** A new file with the same content, or a note
-  with the same name, accounts for one missing file.
-- **Atomic writes** mean the app briefly creates a `.tmp` file next to every note on save.
-  Syncthing will ignore `.tmp` files if the user adds `**.tmp` to the Syncthing ignore list.
+  with the same name, accounts for one missing file. The JavaScript engine and the native Android
+  pass apply the same rule.
+- **Atomic writes** mean the app briefly creates a `.tmp` file next to a note on save.
+  Syncthing ignores such files if the user adds `*.tmp` to the Syncthing ignore list.
   This is a recommendation to document, not an automatic configuration.
 - **No rate limiting** on the sync server. This is a single-user, self-hosted server.
   Rate limiting would add complexity with no security benefit. (This overrides

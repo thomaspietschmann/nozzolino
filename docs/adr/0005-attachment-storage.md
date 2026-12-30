@@ -76,15 +76,8 @@ requirements. Requirements win (see `source-reconciliation.md`).
 
 - The attachment folder name is the note stem. If the note is renamed, the attachment
   folder must also be renamed, and the relative references in the note body must be updated.
-  The rename propagation function (`replaceWikiLinkTarget` in `packages/common`) handles
-  link rewriting; the `file:rename` IPC handler must also rename the sibling folder.
-- The `VaultScanner` must treat `<note-stem>/` directories as attachment folders, not as
-  subdirectories containing child notes. The convention: a directory whose name exactly
-  matches the stem of a sibling `.md` file is an attachment folder, not a note folder.
-- If the user creates a folder named identically to a note stem (rare, but possible in
-  external editors), the indexer treats it as the attachment folder for that note.
-  The user is responsible for avoiding this collision in external editors.
-- The `chokidar` watcher watches the vault recursively and will emit events for files
-  inside attachment folders. The indexer must ignore events for files at paths that are
-  inside an attachment folder (i.e., inside a folder that is a sibling to a `.md` file
-  with a matching name).
+  Renaming and moving a note (`packages/vault`, `vaultOps`) take the folder along and rewrite
+  the references.
+- There is no special treatment of attachment folders when scanning: every folder is scanned, and
+  a `.md` file inside an attachment folder is a note like any other.
+- The watcher watches the vault recursively; only `.md` files become notes.

@@ -76,8 +76,8 @@ password/alias secrets.
 After a release the server image is available on GHCR:
 
 ```bash
-docker run -d \
-  -p 8080:8080 \
+docker run -d --restart unless-stopped \
+  -p 127.0.0.1:8080:8080 \
   -e SYNC_TOKEN=your-secret-token \
   -v notes-data:/data \
   ghcr.io/<owner>/<repo>-server:v0.1.0
@@ -86,3 +86,20 @@ docker run -d \
 Replace `<owner>/<repo>` with your GitHub repository (lowercased). The server
 listens on port `8080`, stores the vault in the `/data` volume, and
 authenticates requests with `SYNC_TOKEN`.
+
+`SYNC_TOKEN` is mandatory: the server refuses to start when it is missing, blank or
+`changeme`. The server speaks plain HTTP, so publish it only through a reverse proxy
+with HTTPS. The Android app requires `https://` with a publicly trusted certificate.
+
+## Android limits
+
+- Android 7.0 (API 24) or newer; the app targets API 36.
+- A release APK can only update an installed one that was signed with the same key.
+  A locally built debug APK must be uninstalled first.
+- Background sync (server mode) runs about every 5 minutes at best. Doze and battery
+  savers can delay it for hours.
+
+## Not yet verified
+
+The workflows have not run on GitHub yet, the AppImage and .deb have not been tried on
+Linux, and nothing has been tested on a real Android device.

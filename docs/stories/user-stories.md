@@ -1,5 +1,11 @@
 # User Stories
 
+> These stories are the original plan, not a description of the app. For what the app does, see
+> [features.md](../features.md). Known differences: search is an exact substring scan without Lunr
+> (D1, D2), results show no folder path (D2), there is no permanent foreground service (G2, see
+> [roadmap.md](../roadmap.md)), no `@capacitor/gesture` (G3), no Web Worker (G7), and the ZIP
+> export shows no progress and does not open the folder (H1).
+
 Stories are grouped by epic. Each story has an ID, a milestone assignment, and acceptance
 criteria. All acceptance criteria are written as observable, testable behaviours.
 
@@ -291,8 +297,8 @@ any note by a word or phrase it contains.
 Acceptance criteria:
 - Search covers body text only — YAML frontmatter is not included in results
 - Search is case-insensitive
-- Search is exact substring (prefix match per token): searching `arch` finds notes containing `architecture`
-- No fuzzy/approximate matching — only exact prefix hits
+- Search is exact substring: searching `chitec` finds notes containing `architecture`
+- No fuzzy/approximate matching
 
 ### D2 — Search results with snippets
 **M3** | As the user, I want search results to show the note title plus a snippet of surrounding
@@ -302,7 +308,7 @@ Acceptance criteria:
 - Each result shows: note title, parent folder path, 150-character snippet of body text
   surrounding the first match
 - The matching term(s) are highlighted with a `<mark>` element inside the snippet
-- Results are ordered by Lunr relevance score
+- Title matches come first
 
 ### D3 — Debounced search modal
 **M3** | As the user, I want search results to appear automatically 300ms after I stop

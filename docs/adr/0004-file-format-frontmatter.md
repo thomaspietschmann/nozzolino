@@ -22,7 +22,7 @@ terminal without opening the app. This constrains every decision about the on-di
 - The filename stem (without `.md` extension) is the canonical title of the note.
 - There is no separate title index — the filename is the title. Link resolution uses the filename.
 - No proprietary database is the primary store. An in-memory `VaultIndex` is built at runtime
-  from the files and is never persisted to disk (except for UUID sidecars — see [ADR-0006](0006-note-identity-uuid.md)).
+  from the files and is never persisted to disk (note ids live in the frontmatter, see [ADR-0006](0006-note-identity-uuid.md)).
 
 ### Frontmatter schema
 
@@ -48,7 +48,7 @@ Body content here.
 
 ### Rules
 
-- YAML frontmatter is always present after the first app save. The parser writes it if absent.
+- YAML frontmatter is present after the first app save. Reading a note never writes it.
 - The `# H1` heading in the body is optional and independent of the filename/title.
 - `tags` is a YAML list, never a comma-string — this is the single source of truth for tags.
 - `modified` is always updated by the app on save, even if the user only changed frontmatter.
@@ -94,8 +94,7 @@ takes under 200ms on desktop and under 3s on a mid-range Android device. The sim
 
 - Renaming a note requires updating the filename. This triggers rename propagation of all
   `[[OldTitle]]` links vault-wide. See `packages/common` `replaceWikiLinkTarget`.
-- Note titles must be valid filenames. The editor must prevent or escape characters that
-  are invalid on Linux (`/`) and Android. Titles with these characters are rejected at
-  create/rename time with a clear error.
+- Note titles must be valid filenames. Characters that are not allowed (`/ \ : * ? " < > |`)
+  are replaced by `-`. A rename to a title that is already taken is refused.
 - External editors that modify `modified` or add their own frontmatter fields will cause
-  spurious `chokidar` events. The indexer handles unknown frontmatter fields by preserving them.
+  additional `chokidar` events. The indexer handles unknown frontmatter fields by preserving them.

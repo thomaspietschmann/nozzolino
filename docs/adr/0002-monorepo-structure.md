@@ -22,28 +22,28 @@ the boundaries between distinct subsystems.
 pnpm workspaces monorepo with the following package layout:
 
 ```
-notesthingy/
+notes-app/
 ├── apps/
-│   ├── desktop/          # Electron shell — main.ts, preload.ts, electron-builder config
-│   └── android/          # Capacitor project — Kotlin plugins, AndroidManifest.xml
+│   ├── desktop/          # Electron shell (main, preload, renderer), electron-builder config
+│   └── mobile/           # Capacitor app; Kotlin code under android/; Appium tests
 ├── packages/
-│   ├── ui/               # All React components — shared 100% between desktop and Android
-│   ├── editor/           # ProseMirror schema, plugins, extensions
-│   ├── vault/            # VaultFS interface + implementations, NoteParser, VaultIndex, chokidar watcher
-│   ├── search/           # Lunr index wrapper, indexer, query function
-│   ├── graph/            # Cytoscape element builder, layout helpers
-│   ├── sync/             # Sync client (Syncthing poller + server client)
+│   ├── ui/               # All React components and the store, shared by both apps
+│   ├── editor/           # ProseMirror schema, plugins, Markdown round trip
+│   ├── vault/            # VaultFS interface, NodeVaultFS, scanner, index, vault operations
+│   ├── search/           # Exact substring search and tag helpers
+│   ├── graph/            # Cytoscape element builder and graph helpers
+│   ├── sync/             # SyncEngine, SyncClient, conflict naming
+│   ├── import/           # Anytype import
 │   └── common/           # Shared types, constants, utility functions, IPC channel names
-├── server/               # Bundled sync server (Node.js + Express)
-├── docker/               # Dockerfile, docker-compose.yml
+├── server/               # Bundled sync server (Node.js + Express) with its Dockerfile
 └── pnpm-workspace.yaml
 ```
 
 ### Platform abstraction
 
-`packages/vault` exposes a `VaultFS` interface. Two concrete implementations:
-- `NodeVaultFS`: uses Node.js `fs` module (desktop main process)
-- `CapacitorVaultFS`: uses `@capacitor/filesystem` plugin (Android)
+`packages/vault` exposes a `VaultFS` interface. The desktop uses `NodeVaultFS` (Node.js `fs`).
+The Android implementation lives in `apps/mobile` and calls the Kotlin `VaultPlugin`
+(Storage Access Framework).
 
 Nothing else in the shared packages (`ui`, `editor`, `search`, `graph`) touches the
 platform directly. All file I/O flows through `VaultFS`.
@@ -55,7 +55,7 @@ platform directly. All file I/O flows through `VaultFS`.
 **Granularity reflects real dependency boundaries:**
 The editor (`packages/editor`) depends on ProseMirror but has no knowledge of files.
 The vault (`packages/vault`) handles files but has no knowledge of UI.
-Search (`packages/search`) depends on vault for the index input but not on the editor.
+Search (`packages/search`) works on note records and does not depend on the editor.
 Keeping them separate makes the dependency graph explicit and prevents accidental coupling.
 
 **`VaultFS` abstraction is the key seam:**
@@ -79,7 +79,7 @@ without loading the editor.
 
 - More `package.json` files to maintain. Accepted — the boundary clarity is worth the overhead.
 - Cross-package TypeScript path aliases must be configured in `tsconfig.base.json` and referenced
-  in each package's `tsconfig.json`. The Vite and Jest/Vitest configs in each package must also
+  in each package's `tsconfig.json`. The Vite and Vitest configs in each package must also
   resolve workspace aliases.
 - Adding a new shared utility means deciding which package it belongs to. This is intentional —
   it prevents the "common" package from becoming a dumping ground.

@@ -35,8 +35,8 @@ Rules:
 - `[[` and `]]` are the delimiters.
 - The `||` separator is used because `|` alone is used in Markdown tables.
   Double-pipe avoids ambiguity and is visually distinctive.
-- The title is the exact filename stem of the target note (case-sensitive on Linux;
-  the indexer uses a case-sensitive lookup).
+- The title is the filename stem of the target note. Links are resolved without regard to
+  upper and lower case.
 - The relationship type is everything between `||` and `]]`. It may contain spaces and
   most punctuation. It is stored verbatim.
 - A wiki-link with no matching note on disk is valid syntax; it renders with a
@@ -47,9 +47,10 @@ Rules:
 The canonical regex lives in `packages/common/src/wikilinks.ts`:
 
 ```typescript
-export const WIKILINK_REGEX = /\[\[([^\]|]+?)(?:\|\|([^\]]+?))?\]\]/g;
+export const WIKILINK_REGEX = /\[\[([^\]|]+?)(?:\\?\|\\?\|([^\]]+?))?\]\]/;
 // Group 1: title
 // Group 2: relationship type (optional)
+// Inside table cells the pipes are escaped: [[Title\|\|TYPE]]
 ```
 
 This regex is the only place in the codebase that defines what a wikilink looks like.
@@ -59,8 +60,7 @@ All other packages (`editor`, `vault`, `search`, `graph`) import from `packages/
 
 - Triggered in the editor when the user types `[[`.
 - Suggestions are note titles from the in-memory `VaultIndex`.
-- After `||`, suggestions are previously used relationship types from the `VaultIndex`
-  (`relationshipTypeIndex: Set<string>`).
+- After `||`, suggestions are the relationship types used anywhere in the vault.
 - Free-text entry is always allowed — the user can type a new relationship type inline.
 
 ---
@@ -96,11 +96,10 @@ resolution happens at runtime via the `titleToPath` index.
   a hyperlink. This is an acceptable trade-off for the "files first" principle.
 - **Greppability:** `grep '[[' vault/` or `grep 'client of' vault/` finds all links of
   a given type. The syntax is designed to be grep-friendly.
-- **Case sensitivity:** Note titles are case-sensitive on Linux (the filesystem is case-sensitive).
-  A link to `[[my note]]` will not resolve to `My Note.md`. The editor must display a
-  validation warning for this. Autocomplete helps prevent case mismatches.
-- **Pipes in titles:** A note title containing `||` would break the parser. The app must
-  reject note titles containing `||` at create/rename time (validation in the title input).
+- **Case:** `[[my note]]` resolves to `My Note.md`, also on Linux, and a rename rewrites it.
+  Other tools that are case-sensitive may not follow such a link.
+- **Pipes in titles:** A note title containing `||` would break the parser. The app replaces
+  `|` in titles with `-` at create and rename time.
   This is an edge case that is unlikely in practice.
 - **Non-standard Markdown:** Any Markdown processor that renders the vault files as HTML
   (e.g., a static site generator) will not render wiki-links as hyperlinks without a plugin.

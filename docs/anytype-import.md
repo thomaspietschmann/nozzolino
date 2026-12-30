@@ -43,7 +43,8 @@ follows real `@`-mention links and pulls the connected graph.
 3. Choose the exported `.zip`. A preview shows note / tag / link / attachment counts.
 4. Click **Import**. Notes, tags, wikilinks and attachments are written into the open vault.
 
-Import currently runs on the desktop app.
+Import works in the desktop app and in the Android app. Very large exports may be too big
+for a phone.
 
 ## How links resolve
 
@@ -55,6 +56,9 @@ target is not part of the export are left as-is and counted as “unresolved” 
 ## Limitations
 
 - **Markdown export only** — not the Protobuf/`.pb.json` format.
-- Attachments are copied verbatim into `files/`; existing body references already point there.
+- Attachments are copied into `files/`. If a different file already has that name, the new one
+  gets another name and the links in the imported notes are adjusted.
+- Existing notes are never overwritten. A note whose name is taken is renamed; the preview lists
+  renamed files, skipped files (already in the vault) and attachments missing from the export.
 - The Anytype API cannot create `@`-mentions programmatically — only manual `@` linking in the
   Anytype app produces links the export will follow.

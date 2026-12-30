@@ -16,10 +16,12 @@ This guide covers everything the notes app can do, how to use it, and all keyboa
 8. [File tree & navigation](#file-tree--navigation)
 9. [Month view](#month-view)
 10. [Sync & conflicts](#sync--conflicts)
-11. [Image paste](#image-paste)
-12. [Themes & accent colour](#themes--accent-colour)
-13. [Keyboard shortcut reference](#keyboard-shortcut-reference)
-14. [Markdown autoformat reference](#markdown-autoformat-reference)
+11. [Export](#export)
+12. [Import from Anytype](#import-from-anytype)
+13. [Image paste](#image-paste)
+14. [Themes & accent colour](#themes--accent-colour)
+15. [Keyboard shortcut reference](#keyboard-shortcut-reference)
+16. [Markdown autoformat reference](#markdown-autoformat-reference)
 
 ---
 
@@ -27,7 +29,7 @@ This guide covers everything the notes app can do, how to use it, and all keyboa
 
 When you first open the app, you are prompted to pick a **vault folder** — a plain directory on disk where all your notes will live as `.md` files. Notes are never stored in a proprietary database; you can open them in any text editor at any time.
 
-If the folder already has contents, the app asks before it indexes them. On the next start it reopens the last vault. To use another one, click the **vault name** at the top of the sidebar, or choose **Switch vault…** in the command palette.
+If the folder already has contents, the app asks before it indexes them (once per folder). An empty vault shows only one hint: **Create your first note**. On the next start it reopens the last vault. To use another one, click the **vault name** at the top of the sidebar, or choose **Switch vault…** in the command palette.
 
 ---
 
@@ -39,7 +41,7 @@ Ways to do it:
 1. Press `Ctrl+N` / `⌘N`, or click the **`+`** button in the sidebar header.
 2. Open the command palette (`Ctrl+K` / `⌘K`) and choose **New note** (or type a title and press Enter when "New note" is selected).
 3. Right-click (or long-press) a folder in the folder tree and choose **New note here**.
-4. Type `[[My New Note]]` anywhere in an existing note and click the unresolved link — the app creates the note for you.
+4. Type `[[My New Note]]` in a note and click the red link. The app creates the note.
 
 A new note is empty and starts in its title. Type the title and press **Enter** to continue in the text.
 
@@ -49,11 +51,15 @@ Click it in the sidebar, or open it via the command palette (`Ctrl+K`).
 
 ### Renaming a note
 
-Click the note's title in the top header bar of the editor, edit it, and press **Enter** or click away. All `[[wikilinks]]` pointing to the old title are automatically rewritten.
+Click the title above the text, edit it, and press **Enter** or click away. All `[[wikilinks]]` to the old title are rewritten. A title that is already taken is refused, so no note is overwritten.
 
 ### Deleting a note
 
-Click the **⋯** menu in the note header and choose **Delete**.
+Click **⋮** in the top bar and choose **Delete note**, or right-click (long-press) the note in the sidebar. The app asks first. There is no trash and no version history.
+
+### Saving
+
+Notes are saved one second after you stop typing, and when you leave the note or close the app. If saving fails, a red banner says why.
 
 ---
 
@@ -76,8 +82,11 @@ All shortcuts use **`Ctrl`** on Linux/Windows and **`⌘`** on macOS.
 | `Ctrl/⌘+3` | Heading 3 |
 | `Ctrl/⌘+0` | Paragraph (remove heading) |
 | `Ctrl/⌘+>` | Blockquote |
+| `Ctrl/⌘+[` | Lift out of a list or quote |
 | `Ctrl/⌘+Z` | Undo |
 | `Shift+Ctrl/⌘+Z` | Redo |
+
+Code blocks are highlighted for bash, java, rust, ruby, javascript, typescript and kotlin.
 
 ### List shortcuts
 
@@ -125,7 +134,7 @@ While the cursor is in a table, a toolbar above it adds and removes rows and col
 
 ### Links to files and web pages
 
-Type `[text](url)`, paste a URL over selected text, or drop a file from your file manager onto the note. Dropped files are linked with a relative path, not copied; dropped images are embedded. `Ctrl/⌘+click` (or a tap on Android) opens the link in your browser or in the default app for the file. The app asks before it opens files outside of the vault.
+Type `[text](url)`, paste a URL over selected text, or drop a file from your file manager onto the note. On the desktop, dropped files are linked with a relative path, not copied; dropped images are embedded. `Ctrl/⌘+click` (or a tap on Android) opens the link in your browser or in the default app for the file. The app asks before it opens files outside of the vault.
 
 ### What happens to Markdown written elsewhere
 
@@ -154,11 +163,15 @@ Open the **metadata panel** via the command palette (`Ctrl+K` → "Toggle metada
 
 Press **`Ctrl+K`** (`⌘K`) to open the command palette at any time.
 
-- **Search** — type to full-text search across all notes. Results rank by relevance.
+- **Search** — type to search titles and note text. It finds exact parts of words, ignores upper and lower case, and does not guess (no fuzzy search). With several words, each must occur. Title hits come first. The result shows the text around the match.
+- **Find a tag** — type a tag name to see the tag and its notes.
 - **Filter by tag** — tap a tag chip below the search bar to narrow results to notes with that tag.
 - **Navigate** — use `↑`/`↓` to move through results, `Enter` to open, `Esc` to close.
 - **Actions** — at the bottom of the palette you'll find vault-wide actions:
   - **New note** — creates a note (uses the current search text as the title).
+  - **Add relationship…** and **Insert table** — for the open note.
+  - **Move note to folder…**, **New folder…**, **Switch vault…**
+  - **Open / close graph view**
   - **Toggle metadata panel** — opens/closes the frontmatter & backlinks panel.
   - **Export vault to ZIP…** — exports all notes and attachments as a ZIP archive. On Android the system asks where to save it.
   - **Keyboard shortcuts** — opens the shortcut overlay.
@@ -167,13 +180,16 @@ Press **`Ctrl+K`** (`⌘K`) to open the command palette at any time.
 
 ## Graph view
 
-Press **`Ctrl+G`** (`⌘G`) to toggle the **graph view** for the current note. The graph shows all notes and their wikilink relationships, with the active note highlighted.
+Press **`Ctrl+G`** (`⌘G`) or click **⬡** to open or close the graph. It starts with the current note and its direct neighbours. Without an open note it shows the whole vault. Nodes show the note's emoji, or else the first letter of its title. Arrows carry the relationship type (in the full view only when zoomed in).
 
-- **Pan** — click and drag the canvas.
-- **Zoom** — scroll wheel or pinch.
-- **Click a node** — opens that note.
+- **Pan** — drag the canvas.
+- **Zoom** — scroll wheel, pinch, or the **+** / **−** / **⊡** buttons.
+- **Click a node** — adds its neighbours, opens the note behind the graph and lists its outgoing and incoming links. From that list you can jump to another note or open one.
+- **Depth** — **−** and **+** next to "Depth" show fewer or more steps of neighbours. On a phone, pinching far out or far in does the same.
+- **Full graph / Neighbours** — switches between the whole vault and the neighbourhood.
+- **Relationship types** — click the chips, or type in the field and press `Enter`. `Esc` in the field clears the filter.
 
-Press `Ctrl+G` again (or `Esc`) to return to the editor.
+The layout is computed anew each time, so positions change.
 
 ---
 
@@ -197,7 +213,7 @@ Click the smiley next to the note's title, or in the metadata panel, and choose 
 
 ## File tree & navigation
 
-The sidebar is hidden while you write. Open or hide it with the **☰** button or `Ctrl+\` / `⌘\` (the key next to Enter on many non-US keyboards).
+The sidebar is hidden while you write. Open or hide it with the **☰** button or `Ctrl+\` / `⌘\` (the key next to Enter on many non-US keyboards). On Android you can also swipe from the left edge.
 
 At its top you can filter all notes by title and tag. Click **A–Z** for the **folder tree**, where notes inside subfolders of your vault appear nested under their folder.
 
@@ -206,6 +222,7 @@ At its top you can filter all notes by title and tag. Click **A–Z** for the **
 - **Keyboard navigation** inside the tree: use `↑`/`↓` to move focus, `Enter` to open, `←`/`→` to collapse/expand folders.
 - **+ New folder**, or **New folder here…** in the menu of a folder, creates a folder.
 - **Move to folder…** in the menu of a note moves it together with its attachments. Links are updated, and an existing note is never overwritten.
+- Folders cannot be renamed or deleted in the app. Use your file manager.
 
 ---
 
@@ -229,7 +246,7 @@ The app supports two sync mechanisms (choose under **Settings → Sync**):
 Open the sidebar **⚙ Settings** panel → **Sync** and pick a mode:
 
 - **Syncthing** — the app only watches files and resolves conflicts; transport is handled externally.
-- **Server** — enter the server **URL** and **token**, then **Test** the connection. The app syncs when
+- **Server** — enter the server **URL** and **token**, then **Save**. **Test** only checks that the server answers, not the token. The app syncs when
   it starts, about two seconds after each save, as soon as the network is back, and every 60 seconds
   to pick up changes from other devices. To sync by hand, click the status dot → **Sync now**, or pull
   down the note list or a note on a touch screen.
@@ -239,7 +256,7 @@ Open the sidebar **⚙ Settings** panel → **Sync** and pick a mode:
 - **None** — no sync.
 
 The settings belong to the open vault, so two vaults never mix through one server. A folder opened as
-a vault for the first time does not sync with a server until you set one up for it.
+a vault for the first time does not sync with a server until you set one up for it. (Older versions had one setting for all vaults. It was given to the vault used last; set up the others again.)
 
 #### Background sync on Android (server mode)
 
@@ -259,19 +276,26 @@ that first sync has finished. With Syncthing, background sync is Syncthing's job
 
 ### Running the bundled sync server
 
-The server is a small self-hosted container (single user). Run it on a home server or VPS:
+The server is one small container for a single user. `SYNC_TOKEN` is required: without it,
+or with `changeme`, the server does not start. Use a long random value (`openssl rand -hex 32`).
+
+After a release the image is on GHCR (or build it with `docker build -t notes-sync-server ./server`):
 
 ```bash
-docker run -d \
-  -e SYNC_TOKEN=your-secret-token \
-  -p 8080:8080 \
-  -v /path/to/your/vault:/data \
-  ghcr.io/<owner>/notes-app-server:latest
+docker run -d --restart unless-stopped \
+  -e SYNC_TOKEN=your-token \
+  -p 127.0.0.1:8080:8080 \
+  -v /path/to/server-vault:/data \
+  ghcr.io/<owner>/<repo>-server:latest
 ```
 
-Put HTTPS in front of it with a reverse proxy (Caddy/nginx); the Android app does not connect to
-plain `http://` addresses. Then in the app set **Sync → Server**,
-URL = your server URL, token = `SYNC_TOKEN`.
+Put **HTTPS** in front of it with a reverse proxy (Caddy, nginx). The server itself speaks
+plain HTTP. In the app, set **Server**, URL = your `https://` address, token = `SYNC_TOKEN`.
+
+- The Android app does not connect to plain `http://` addresses, and it does not accept
+  self-signed certificates or private certificate authorities.
+- The desktop app accepts `http://`, which is only reasonable inside a trusted network or VPN.
+- Files larger than 50 MB are rejected by the server.
 
 ### Sync status dot
 
@@ -298,6 +322,12 @@ The merge view covers only the note area. You can look at other notes in between
 
 ---
 
+## Export
+
+**Export vault to ZIP…** (command palette or **⚙**) packs all notes, attachments and folders. Hidden files and `.tmp` files are left out, and the archive does not contain itself. On Android the system asks where to save it.
+
+---
+
 ## Import from Anytype
 
 Migrate an existing Anytype vault. Export your Anytype space as **Markdown** (a `.zip`), then in the app:
@@ -306,14 +336,15 @@ Migrate an existing Anytype vault. Export your Anytype space as **Markdown** (a 
 2. Choose the exported `.zip`. A **preview** shows how many notes, tags and links will be imported.
 3. Click **Import** to write the notes into your vault.
 
-The importer maps Anytype **relations → tags** and **internal links → `[[wikilinks]]`**. Attachments are
-counted in the preview but not copied in this version. Import currently runs on desktop.
+The importer maps the Anytype **Tag** relation to tags and internal links to `[[wikilinks]]`. Attachments are
+copied into `files/`. Existing notes and files are never overwritten. See
+[anytype-import.md](anytype-import.md). Import works on desktop and Android.
 
 ---
 
 ## Image paste
 
-Paste an image (from clipboard) directly into the editor. The app saves it as a file in a sibling folder named after the note and inserts a Markdown `![](note-name/image.png)` link relative to the note. Renaming the note renames the folder and updates the links.
+Paste an image (from clipboard) directly into the editor. The app saves it as a file in a sibling folder named after the note and inserts a Markdown `![](note-name/image.png)` link relative to the note. Renaming or moving the note takes the folder along and updates the links.
 
 ---
 
@@ -335,7 +366,10 @@ Full reference. Modifier key: **`Ctrl`** on Linux/Windows, **`⌘`** on macOS.
 | Shortcut | Action |
 |---|---|
 | `Ctrl/⌘+K` | Open command palette / search |
+| `Ctrl/⌘+N` | New note |
 | `Ctrl/⌘+G` | Toggle graph view |
+| `Ctrl/⌘+\` | Show or hide the sidebar |
+| `Ctrl/⌘+↵` | Create the missing note of the link before the cursor |
 | `⌨` button | Open keyboard shortcut overlay |
 | `Esc` | Close overlay / deselect |
 
@@ -352,6 +386,7 @@ Full reference. Modifier key: **`Ctrl`** on Linux/Windows, **`⌘`** on macOS.
 | `Ctrl/⌘+3` | Heading 3 |
 | `Ctrl/⌘+0` | Paragraph (remove heading) |
 | `Ctrl/⌘+>` | Blockquote |
+| `Ctrl/⌘+[` | Lift out of a list or quote |
 | `Ctrl/⌘+Z` | Undo |
 | `Shift+Ctrl/⌘+Z` | Redo |
 

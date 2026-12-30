@@ -14,6 +14,8 @@ Runs on **Linux desktop** (Electron) and **Android** (Capacitor). Both platforms
 
 ## Screenshots
 
+These pictures are from an older version. The app looks different today.
+
 | Note editor | Rich Markdown |
 |---|---|
 | ![Note list with sidebar](apps/desktop/docs/screenshots/02-note-list.png) | ![Markdown note with headings, lists and wikilinks](apps/desktop/docs/screenshots/03-markdown.png) |
@@ -24,11 +26,11 @@ Runs on **Linux desktop** (Electron) and **Android** (Capacitor). Both platforms
 
 ---
 
-## Requirements
+## What you need
 
 | Tool | Version |
 |---|---|
-| [Node.js](https://nodejs.org/) | ≥ 22 |
+| [Node.js](https://nodejs.org/) | 22 or newer |
 | [pnpm](https://pnpm.io/) | 9.x |
 
 **Install pnpm** (if you don't have it):
@@ -40,43 +42,111 @@ corepack install -g pnpm@9
 
 ---
 
-## Quick start
+## Quick start (desktop)
 
 ```bash
 # 1. Install all dependencies
 pnpm install
 
-# 2. Launch the desktop app in development mode
-pnpm --filter @notes-app/desktop dev
+# 2. Build the shared packages (needed once, and after you change them)
+pnpm build
 
-# 3. (Optional) Run checks
+# 3. Start the desktop app
+pnpm --filter @notes-app/desktop dev
+```
+
+A window opens. Click **Open vault folder** and pick a folder. An empty folder is fine.
+Your notes are saved there as plain `.md` files.
+
+To build an installable Linux app (AppImage and .deb):
+
+```bash
+pnpm build
+pnpm --filter @notes-app/desktop package   # result: apps/desktop/release/
+```
+
+---
+
+## Android app
+
+You need the Android SDK (set `ANDROID_HOME`) and JDK 21.
+
+```bash
+pnpm build
+pnpm --filter @notes-app/mobile build
+pnpm --filter @notes-app/mobile exec cap sync android
+cd apps/mobile/android && ./gradlew assembleDebug
+```
+
+The APK is in `apps/mobile/android/app/build/outputs/apk/debug/`.
+
+Good to know:
+
+- Android 7.0 or newer.
+- You pick the vault folder with the Android folder picker.
+- A sync server needs `https://` with a certificate that Android trusts. See below.
+- Background sync is not punctual. Android decides when it runs.
+
+---
+
+## Sync
+
+You have two choices. Both are optional.
+
+- **Syncthing** (default): you run Syncthing yourself. It syncs the vault folder.
+- **Your own sync server**: a small container that you run.
+
+### Sync server
+
+```bash
+# Make a long random token and keep it. The app needs the same one.
+openssl rand -hex 32
+
+docker build -t notes-sync-server ./server
+docker run -d --restart unless-stopped \
+  -e SYNC_TOKEN=paste-your-token-here \
+  -p 127.0.0.1:8080:8080 \
+  -v /path/to/server-vault:/data \
+  notes-sync-server
+```
+
+1. **`SYNC_TOKEN` is required.** The server does not start without it.
+2. **Use HTTPS.** Put a reverse proxy in front of the server. With
+   [Caddy](https://caddyserver.com/) this is the whole config:
+
+   ```
+   sync.example.com {
+       reverse_proxy 127.0.0.1:8080
+   }
+   ```
+
+3. In the app, open the sidebar, click **⚙**, pick **Server**, enter URL and token, click **Save**.
+
+Plain `http://` works on the desktop only. Do not use it over the internet: the token would be
+readable. Android also rejects self-signed certificates and private certificate authorities.
+
+The **Test** button only checks that the server answers. It does not check the token. If the
+token is wrong, the status dot in the top right corner turns red.
+
+Files larger than 50 MB are not accepted by the server.
+
+---
+
+## Development
+
+```bash
 pnpm typecheck   # TypeScript strict mode
 pnpm lint        # ESLint
-pnpm test        # Vitest unit tests
-pnpm build       # Build all packages
+pnpm test        # unit tests (Vitest)
+
+# End-to-end tests
+pnpm build
+pnpm --filter @notes-app/desktop build
+pnpm --filter @notes-app/desktop test:e2e     # desktop (Playwright)
+pnpm --filter @notes-app/mobile-e2e test      # Android (Appium, needs an emulator)
 ```
 
-### Self-hosted sync server (optional)
-
-Instead of Syncthing you can run the bundled server and point the app at it
-(**Settings → Sync → Server**):
-
-```bash
-docker build -t notes-sync-server ./server
-docker run -d -e SYNC_TOKEN=your-secret -p 8080:8080 \
-  -v /path/to/vault:/data notes-sync-server
-```
-
-The server only starts with a `SYNC_TOKEN` you chose yourself. The Android app needs an
-`https://` address, so put a reverse proxy (Caddy, nginx) with HTTPS in front of the server.
-A plain `http://` address works on the desktop only.
-
-### End-to-end tests
-
-```bash
-pnpm --filter @notes-app/desktop test:e2e   # Electron (Playwright)
-pnpm --filter @notes-app/mobile-e2e test     # Android (Appium; needs an emulator + JDK 21+)
-```
+The Android tests with Appium have not been run against the current version.
 
 ---
 
@@ -86,9 +156,9 @@ pnpm --filter @notes-app/mobile-e2e test     # Android (Appium; needs an emulato
 notes-app/
 ├── packages/           Shared TypeScript packages (used by all platforms)
 │   ├── common/         Types, constants, frontmatter parser, wikilink utilities
-│   ├── editor/         ProseMirror schema + plugins  (added in M1)
+│   ├── editor/         ProseMirror schema + plugins  (M1)
 │   ├── vault/          File system abstraction, note indexer, file watcher  (M1)
-│   ├── search/         Full-text search via Lunr.js  (M3)
+│   ├── search/         Full-text search, exact substring  (M3)
 │   ├── graph/          Graph data model for Cytoscape  (M4)
 │   ├── sync/           Sync client + bidirectional SyncEngine  (M5/M7)
 │   ├── import/         Anytype import (parser + relation/link mapping)  (M8)
@@ -100,9 +170,9 @@ notes-app/
 └── docs/               Architecture decisions (ADRs), user stories, roadmap
 ```
 
-See [`docs/roadmap.md`](docs/roadmap.md) for the full build plan.
-All milestones **M0–M8 are complete**: desktop + Android, Syncthing **and** self-hosted server
-sync with conflict resolution, full-text search, graph view, and Anytype import.
+See [`docs/roadmap.md`](docs/roadmap.md) for the build plan and what is still missing.
+The features of milestones M0–M8 are built. Several were only finished later.
+Nothing was tested on a real Android device yet.
 
 ---
 
@@ -115,14 +185,9 @@ sync with conflict resolution, full-text search, graph view, and Anytype import.
 
 ---
 
-## Contributing / running in development
+## Contributing
 
-This is a personal-use project. There is no contribution process.
-
-To run the app: `pnpm --filter @notes-app/desktop dev` — opens an Electron window.
-Select a folder containing Markdown files (or an empty folder) to start editing.
-
-Notes are saved as plain `.md` files. No database, no lock-in.
+This is a personal project. There is no contribution process.
 
 ---
 

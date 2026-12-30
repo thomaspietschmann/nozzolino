@@ -20,12 +20,46 @@
 | M5 | Sync (Syncthing) | F, H(export) | ✓ |
 | M6 | Android | G | ✓ |
 | **── MVP boundary ──** | | | |
-| M7 | Bundled sync server ✅ | F(server) | — |
-| M8 | Anytype import ✅ | H(import) | — |
+| M7 | Bundled sync server | F(server) | — |
+| M8 | Anytype import | H(import) | — |
 
-> **Post-MVP status:** M7 and M8 are now implemented and tested. The full app
-> (M0–M8) ships desktop + Android, Syncthing **and** self-hosted server sync, plus
-> Anytype import.
+## Actual state (2026-12-30)
+
+The M0–M8 descriptions below are the **plan**. Earlier versions of this file called everything
+done when parts were missing or broken.
+
+**Completed later**, although listed under an earlier milestone:
+
+- M1: visual table editor, keeping externally written Markdown intact, images shown in the editor,
+  links to files, emoji picker, folders and moving notes, sidebar hidden while writing,
+  confirmation before indexing, reopening the last vault, `.md` file association, dense layout,
+  magenta accent
+- M2: typing `[[Title||TYPE]]` inline, type suggestions, creating a missing note from the link,
+  rendered quick-peek, relationship action in palette and toolbar
+- M3: real substring search (Lunr.js was removed, [ADR-0007](adr/0007-search-lunr.md)), tags by name
+- M4: visible edge labels, depth control, list of outgoing and incoming links, type search
+- M5: truthful sync dot with error details on every screen
+- M6: ZIP export on Android, pull-to-sync, search and tags reachable on the phone, server sync
+  from the app (CORS), background sync without overwriting or mass deletion
+
+**Differs from the plan:**
+
+- Background sync uses no permanent foreground service (see M6)
+- No Web Worker, incremental indexing, `react-window` or `@capacitor/gesture`
+- Settings have no "Import" or "Export" section of their own; both are buttons under **⚙**
+- The mtime poller on Android runs every 60 s, and the Android app lives in `apps/mobile`, not `apps/android`
+- CI builds and tests Android in `ci.yml`; releases come from `release.yml`
+- The desktop e2e job in CI is informational only
+
+**Still open:**
+
+- Nothing has been tested on a real Android device; cold start was never measured
+- The release workflows have not run; AppImage and .deb are untried on Linux
+- Folders cannot be renamed or deleted in the app
+- The graph layout gets slow towards 800 notes
+- The **Test** button of the server settings does not check the token
+
+---
 
 The MVP (M0–M6) delivers: Linux desktop + Android, plain-Markdown vault,
 WYSIWYG editor, wiki-links with relationships, full-text search, graph view,
@@ -97,10 +131,10 @@ target note and all links update automatically. Hovering a link shows the target
 **Goal:** Any note is reachable in under 3 keystrokes from anywhere in the app.
 
 **Scope:**
-- `packages/search`: Lunr.js index over `NoteRecord.bodyText` + `title`; incremental update (add/update/remove per note change); debounced full rebuild (1s after last change)
-- Search query: wildcard suffix (`term*`) for substring; case-insensitive; body only (frontmatter excluded)
+- `packages/search`: exact substring search over title and body, rebuilt after changes ([ADR-0007](adr/0007-search-lunr.md))
+- Search query: case-insensitive; frontmatter excluded
 - Result shape: `{ noteId, title, snippet }` — snippet = 150-char window around first match with `<mark>` highlight
-- Tag filter: multi-select chips; AND logic; bypasses Lunr when no query text, reads `tagIndex` directly
+- Tag filter: multi-select chips; AND logic; without query text the notes are only filtered by tag
 - Search UI: Command-palette modal triggered by `Ctrl+K`; 300ms debounce; title search, tag filter, vault-wide actions (new note, export, settings); keyboard navigation (↑↓ Enter); dismiss on selection or Escape
 - Search result click: close modal, navigate to note, scroll to first match
 - Month-based browsing in sidebar (grouped by `modified` date)
@@ -165,16 +199,16 @@ and close to desktop feature parity.
 - `VaultPlugin` (Kotlin): `readFile`, `writeFile`, `listFiles`, `renameFile`, `deleteFile`, `statFile` — implements the `VaultFS` interface in the Capacitor sandbox
 - Background sync (Kotlin, server mode only): when the app goes to the background, `SyncForegroundService` runs one pass (type `dataSync`, notification visible only during the pass) and stops itself; after that `SyncWorker` (WorkManager) syncs about every 5 minutes while online (a chain of one-time work, with 15-minute periodic work as a fallback). There is no permanent foreground service, because Android 15+ limits `dataSync` services to 6 hours per day. The system may delay runs in Doze, for hours if the phone lies idle. Conflicts are left to the app, which resolves them when it is opened. Not yet validated on a real device
 - `SyncPlugin` (Kotlin): forwards the sync config, shares the ETag store and hands the vault over between the JS engine (app visible) and background sync (app hidden)
-- Web Worker index build: `VaultIndex.build()` runs in a Capacitor Web Worker; progress events populate the sidebar incrementally; target: <3s cold-start for ~500 notes on mid-range device
-- mtime polling watcher: 30s interval when foregrounded; paused in the background, one catch-up poll on return
+- Target: <3s cold-start for ~500 notes on mid-range device (not measured; the index is built without a Web Worker)
+- mtime polling watcher: 60s interval when foregrounded; paused in the background, one catch-up poll on return
 - Gestures:
-  - Edge swipe (within 20px of left edge) → sidebar via `@capacitor/gesture`
+  - Edge swipe from the left edge → sidebar
   - Long-press `[[link]]` (500ms touch hold) → quick-peek overlay
   - Pinch to zoom → graph (Cytoscape built-in)
   - Pull down on the note list or a note at its top → `forceSync()`
 - Responsive layout: below 768px sidebar collapses to off-canvas drawer; editor padding adjusted
 - `AndroidManifest.xml`: internet permission, foreground service permission, `android:largeHeap="true"`
-- CI: `android-build.yml` workflow: on `v*` tag, build signed release APK, upload to GitHub Releases (sideload; Play Store deferred)
+- CI: `release.yml` workflow: on `v*` tag, build signed release APK, upload to GitHub Releases (sideload; Play Store deferred)
 - Gradle signing: keystore as encrypted CI secret
 
 **Done when:** App installs via sideload APK. Notes are readable and editable. Background sync
@@ -191,7 +225,7 @@ with conflict resolution. No proprietary services. Usable as a daily driver.
 
 ---
 
-## M7 — Bundled Sync Server (post-MVP) — ✅ DONE
+## M7 — Bundled Sync Server (post-MVP) — ✅ built
 
 **Goal:** An alternative to Syncthing: a self-hosted, OCI-containerised sync server that the
 user can run on their home server or VPS.
@@ -211,12 +245,12 @@ user can run on their home server or VPS.
 - Integration tests for all routes: supertest; happy path, 409, 401, 404
 - `ghcr.io` publish in `release.yml` CI workflow
 
-**Done when:** `docker run -e SYNC_TOKEN=… -v /my/vault:/data ghcr.io/…/notesthingy-server`
+**Done when:** `docker run -e SYNC_TOKEN=… -v /my/vault:/data ghcr.io/<owner>/<repo>-server`
 starts the server. Desktop and Android clients sync to it. Conflicts surface via the M5 flow.
 
 ---
 
-## M8 — Anytype Import (post-MVP) — ✅ DONE
+## M8 — Anytype Import (post-MVP) — ✅ built
 
 **Goal:** Migrate the user's existing data from Anytype into the vault.
 
@@ -226,7 +260,7 @@ starts the server. Desktop and Android clients sync to it. Conflicts surface via
 - Map Anytype internal links → `[[Title]]` wiki-links
 - Write output `.md` files into the vault
 - Import UI: Settings → Import → file picker (`.zip`); preview (note count + mapping summary); progress indicator
-- Attachment handling: TBD — volume and Anytype attachment types not yet specified in requirements
+- Attachment handling: files in the export are copied into `files/`
 
 **Note:** The exact Anytype export schema must be confirmed before implementation starts.
 Requirements mark this as TBD on volume/attachment types.
