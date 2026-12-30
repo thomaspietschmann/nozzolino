@@ -2,7 +2,9 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'path';
+import { readFileSync } from 'fs';
 import { devCsp } from '../../scripts/viteDevCsp.ts';
+import { thirdPartyNotices } from '../../scripts/viteNotices.ts';
 
 export default defineConfig({
   root: '.',
@@ -34,5 +36,5 @@ export default defineConfig({
       chokidar: resolve('./src/stubs/chokidar.ts'),
     },
   },
-  plugins: [react(), tailwindcss(), devCsp()],
+  plugins: [react(), tailwindcss(), devCsp(), thirdPartyNotices(readFileSync('android/NOTICES.txt', 'utf8'))],
 });

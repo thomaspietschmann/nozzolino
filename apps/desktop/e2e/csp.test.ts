@@ -103,3 +103,18 @@ test('no other page gets into the window, where it could reach the files', async
     await cleanup(ctx);
   }
 });
+
+test('the help shows the licences of the bundled packages', async () => {
+  const ctx = await launch({ 'Note.md': 'text\n' });
+  const { page } = ctx;
+  try {
+    await page.getByTitle('Keyboard shortcuts').click();
+    await page.getByRole('button', { name: 'Third-party licenses' }).click();
+    const notices = page.getByTestId('licenses');
+    for (const name of ['react-dom', 'prosemirror-view', 'cytoscape', 'Chromium']) {
+      await expect(notices).toContainText(name);
+    }
+  } finally {
+    await cleanup(ctx);
+  }
+});

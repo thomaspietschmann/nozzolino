@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useBack } from '../back.js';
 import { useStore } from '../store.js';
 import { SHORTCUT_GROUPS, MOD } from '../help/shortcuts.js';
@@ -12,12 +13,24 @@ import { SHORTCUT_GROUPS, MOD } from '../help/shortcuts.js';
  * Closes via Esc or clicking the backdrop.
  */
 export function HelpOverlay() {
-  const { helpOpen, setHelpOpen } = useStore();
+  return useStore((s) => s.helpOpen) ? <OpenHelpOverlay /> : null;
+}
 
-  const close = () => setHelpOpen(false);
-  useBack(helpOpen, close);
-
-  if (!helpOpen) return null;
+function OpenHelpOverlay() {
+  /** Text of the licenses while they are shown. */
+  const [licenses, setLicenses] = useState<string | null>(null);
+  const toggleLicenses = async () => {
+    if (licenses !== null) {
+      setLicenses(null);
+      return;
+    }
+    // Written by scripts/viteNotices.ts at build time; the dev server does not have it.
+    const url = new URL('./third-party-notices.js', document.baseURI).href;
+    const module = (await import(/* @vite-ignore */ url).catch(() => null)) as { default: string } | null;
+    setLicenses(module?.default ?? 'Only built versions of the app contain this list.');
+  };
+  const close = () => useStore.getState().setHelpOpen(false);
+  useBack(true, close);
 
   return (
     <>
@@ -46,8 +59,17 @@ export function HelpOverlay() {
           </button>
         </div>
 
+        {licenses !== null && (
+          <pre
+            data-testid="licenses"
+            className="overflow-y-auto flex-1 p-5 text-xs whitespace-pre-wrap text-zinc-600 dark:text-zinc-400"
+          >
+            {licenses}
+          </pre>
+        )}
+
         {/* Shortcut groups */}
-        <div className="overflow-y-auto flex-1 p-5 grid grid-cols-1 sm:grid-cols-2 gap-6">
+        <div className={`${licenses !== null ? 'hidden' : 'grid'} overflow-y-auto flex-1 p-5 grid-cols-1 sm:grid-cols-2 gap-6`}>
           {SHORTCUT_GROUPS.map((group) => (
             <section key={group.title}>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-400 dark:text-zinc-500 mb-2">
@@ -86,6 +108,9 @@ export function HelpOverlay() {
         {/* Footer */}
         <div className="px-5 py-2.5 border-t border-zinc-200 dark:border-zinc-800 flex items-center justify-between text-xs text-zinc-400 dark:text-zinc-600">
           <span>Modifier key: <kbd className="border border-zinc-300 dark:border-zinc-600 rounded-sm px-1">{MOD}</kbd></span>
+          <button onClick={() => void toggleLicenses()} className="underline">
+            {licenses !== null ? 'Keyboard shortcuts' : 'Third-party licenses'}
+          </button>
           <span><kbd className="border border-zinc-300 dark:border-zinc-600 rounded-sm px-1">Esc</kbd> close</span>
         </div>
       </div>

@@ -3,6 +3,13 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { resolve } from 'path';
 import { devCsp } from '../../scripts/viteDevCsp.ts';
+import { thirdPartyNotices } from '../../scripts/viteNotices.ts';
+
+const MORE_NOTICES = `## Other parts of the desktop app
+
+The packages in node_modules of resources/app.asar contain their licence files. Those of Electron and
+Chromium are in the folder of the program (LICENSE.electron.txt, LICENSES.chromium.html).
+`;
 
 export default defineConfig({
   main: {
@@ -46,6 +53,6 @@ export default defineConfig({
         '@': resolve('../../packages/ui/src'),
       },
     },
-    plugins: [react(), tailwindcss(), devCsp()],
+    plugins: [react(), tailwindcss(), devCsp(), thirdPartyNotices(MORE_NOTICES)],
   },
 });
