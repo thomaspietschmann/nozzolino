@@ -140,7 +140,9 @@ describe('desktop package', () => {
   });
 
   it('declares the libraries it does not start without and handles restricted namespaces', () => {
-    expect(pkg.build.deb.depends).toEqual(expect.arrayContaining(['libgtk-3-0', 'libasound2', 'libgbm1']));
+    expect(pkg.build.deb.depends).toEqual(expect.arrayContaining(['libgtk-3-0', 'libgbm1']));
+    // Ubuntu 24.04 renamed ALSA; "libasound2" alone lets apt pick an OSS stand-in the app cannot start with.
+    expect(pkg.build.deb.depends).toContain('libasound2t64 | libasound2');
     expect(read(`apps/desktop/${pkg.build.deb.afterInstall}`)).toContain('apparmor_restrict_unprivileged_userns');
   });
 

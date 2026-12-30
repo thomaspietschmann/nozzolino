@@ -93,7 +93,7 @@ jobs:
           grep -q '^Icon=notes-app$' root/usr/share/applications/notes-app.desktop
           test -x root/opt/Notes/notes-app
           test -f root/usr/share/icons/hicolor/48x48/apps/notes-app.png
-          dpkg-deb -f ./*.deb Depends | grep -q libasound2
+          dpkg-deb -f ./*.deb Depends | grep -q 'libasound2t64 | libasound2'
 
   server-image:
     runs-on: ubuntu-latest
