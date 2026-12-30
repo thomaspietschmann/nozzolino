@@ -20,7 +20,7 @@ or similar modern ecosystems; Go and PHP are explicitly excluded.
 
 ### Desktop (Linux)
 - **Runtime:** Node.js via **Electron**
-- **UI Framework:** React 18 + TypeScript
+- **UI Framework:** React 19 + TypeScript
 - **IPC:** Electron `contextBridge` + typed `ipcRenderer`/`ipcMain` channels
 - **Build tool:** `electron-vite` (main, preload, renderer) + `electron-builder` (packaging)
 
@@ -51,7 +51,7 @@ React Native's bridge and separate component model (no DOM, no ProseMirror decor
 would require maintaining two UI trees and porting the entire editor.
 
 **Zustand over Redux/Jotai:**
-Minimal boilerplate, works with React 18 concurrent mode, slice pattern maps cleanly to the
+Minimal boilerplate, works with concurrent rendering, slice pattern maps cleanly to the
 domain (vault, notes, sync are naturally separate slices).
 
 **Tailwind + design tokens:**

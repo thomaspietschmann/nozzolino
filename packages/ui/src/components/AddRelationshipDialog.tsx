@@ -142,7 +142,7 @@ interface FieldProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  inputRef: RefObject<HTMLInputElement>;
+  inputRef: RefObject<HTMLInputElement | null>;
   suggestions: string[];
   /** Called when a suggestion was taken over. */
   onAccept?: () => void;

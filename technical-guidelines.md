@@ -9,7 +9,7 @@
 ### Desktop (Linux)
 
 - **Runtime**: Node.js via Electron
-- **UI Framework**: React 18 with TypeScript
+- **UI Framework**: React 19 with TypeScript
 - **Renderer**: Chromium (Electron's built-in) — acceptable per requirements, and it gives us a unified DOM environment across desktop and mobile web views
 - **IPC**: Electron's `contextBridge` + `ipcRenderer`/`ipcMain` with typed channels
 - **Build tool**: Vite (fast HMR, native ESM, excellent TypeScript support)
@@ -27,7 +27,7 @@ Capacitor is chosen over React Native because we share 100% of the React compone
 ### Shared
 
 - **Language**: TypeScript throughout — app code, editor extensions, sync logic, and the server
-- **State management**: Zustand (minimal boilerplate, works with React 18 concurrent mode)
+- **State management**: Zustand (minimal boilerplate, works with concurrent rendering)
 - **Styling**: Tailwind CSS with a small design-token layer for accent colors and dark mode
 
 ---
