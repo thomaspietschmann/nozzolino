@@ -1,3 +1,6 @@
+import { createServer } from 'node:http';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SyncClient } from './SyncClient.js';
 import { needsProof, serverProof } from './serverProof.js';
@@ -51,6 +54,30 @@ describe('SyncClient over plain HTTP', () => {
     await expect(client.deleteFile('a.md')).rejects.toThrow(message);
     await expect(client.test()).rejects.toThrow(message);
     expect(server.sent).toEqual([]);
+  });
+
+  it('does not accept a proof that a redirect fetched from the right server', async () => {
+    const sent: unknown[] = [];
+    const right = createServer(async (req, res) => {
+      const challenge = new URL(req.url!, 'http://x').searchParams.get('challenge')!;
+      res.end(JSON.stringify({ ok: true, version: '1', proof: await serverProof('secret', challenge) }));
+    });
+    const other = createServer((req, res) => {
+      sent.push(req.headers.authorization);
+      if (!req.url!.startsWith('/api/health')) return void res.end('[]');
+      res.writeHead(302, { Location: `${address(right)}${req.url}` }).end();
+    });
+    const address = (server: Server) => `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    for (const server of [right, other]) await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    try {
+      const client = new SyncClient('http://192.168.1.10', 'secret', (url, init) =>
+        fetch(url.replace('http://192.168.1.10', address(other)), init),
+      );
+      await expect(client.listFiles()).rejects.toThrow('redirects to another address');
+      expect(sent).toEqual([undefined]);
+    } finally {
+      for (const server of [right, other]) server.close();
+    }
   });
 
   it('asks again later, when the device may be in another network', async () => {

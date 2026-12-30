@@ -155,9 +155,14 @@ export class SyncClient implements SyncTransport {
     const challenge = this.needsProof ? newChallenge() : null;
     const res = await this.request(
       `${this.base}/api/health${challenge ? `?challenge=${challenge}` : ''}`,
-      undefined,
+      // Following a redirect would let another device pass on the proof of the right server.
+      challenge ? { redirect: 'manual' } : undefined,
       HEALTH_TIMEOUT_MS,
     );
+    // Browsers hide the status of a redirect that is not followed.
+    if (challenge && (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400))) {
+      throw new SyncError('the server redirects to another address; enter that one, e.g. with https://');
+    }
     if (!res.ok) throw new SyncError(`health failed: ${res.status}`, res.status);
     type Health = { ok: boolean; version: string; proof?: unknown };
     const health = (await this.body(res, () => res.json())) as Health;

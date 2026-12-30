@@ -135,6 +135,24 @@ class HttpServerApiTest {
         )
     }
 
+    @Test
+    fun proofFetchedThroughARedirectIsRefused() {
+        serve("secret")
+        MockWebServer().use { other ->
+            other.start()
+            other.dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    if (request.url.queryParameter("challenge") == null) return MockResponse(200, headersOf(), "[]")
+                    return MockResponse(302, headersOf("Location", http.url(request.target).toString()))
+                }
+            }
+            val api = HttpServerApi(OkHttpClient(), other.url("/").toString(), "secret", needsProof = true)
+            assertThrows(IOException::class.java) { api.list() }
+            assertEquals(1, other.requestCount)
+            assertNull(other.takeRequest().headers["Authorization"])
+        }
+    }
+
     /** Answers like a server that knows [token], or like another device if that is null. */
     private fun serve(token: String?) {
         http.dispatcher = object : Dispatcher() {

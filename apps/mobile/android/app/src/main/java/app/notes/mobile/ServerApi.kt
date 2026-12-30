@@ -72,6 +72,9 @@ class HttpServerApi(
     private val filesUrl = "$apiUrl/files"
     private var provenAt: Long? = null
 
+    /** Following a redirect would let another device pass on the proof of the right server. */
+    private val direct = http.newBuilder().followRedirects(false).build()
+
     /** Throws instead of sending the token to a server that has not proven itself. */
     private fun request(path: String? = null): Request.Builder {
         if (needsProof && provenAt.let { it == null || now() - it >= PROOF_LIFETIME_NS }) prove()
@@ -84,7 +87,7 @@ class HttpServerApi(
         provenAt = null
         val challenge = ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }
         val health = Request.Builder().url("$apiUrl/health?challenge=$challenge").build()
-        http.newCall(health).execute().use { res ->
+        direct.newCall(health).execute().use { res ->
             requireSuccess(res)
             if (JSONObject(res.body.string()).optString("proof") != serverProof(token, challenge)) {
                 throw IOException("the server did not prove that it knows the token")
