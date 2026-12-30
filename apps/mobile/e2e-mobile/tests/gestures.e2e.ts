@@ -2,9 +2,9 @@
  * Gestures and the note list. The touches go through the system, so that they compete with
  * its own gestures like those of a finger. Resets the settings of the app.
  */
-import { expect } from 'expect';
+import { expect } from '@wdio/globals';
 import {
-  byTestId, centerOf, clickText, editorText, hideKeyboard, isSidebarOpen, openNote, openVaultFolder,
+  GRAPH, byTestId, centerOf, clickText, editorText, hideKeyboard, isSidebarOpen, openNote, openVaultFolder,
   paletteAction, resetApp, setSidebar, sh, startApp, swipe, toNative, toWebView, touch, waitFor,
   waitForVault, writeFile,
 } from '../support/device';
@@ -100,7 +100,7 @@ describe('M6.3 — Mobile gestures', function () {
   it('zooms the graph with a pinch', async () => {
     await openNote('Start');
     await paletteAction('Open graph view');
-    const canvas = await driver.$('canvas');
+    const canvas = await driver.$(GRAPH);
     await canvas.waitForDisplayed();
     // Until the layout has come to rest.
     let picture = '';

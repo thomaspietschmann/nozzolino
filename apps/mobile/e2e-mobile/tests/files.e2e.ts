@@ -2,10 +2,10 @@
  * What other apps and the system have a part in: the Back button, Markdown files from the
  * Files app, chosen images and links to files outside the vault. Resets the settings of the app.
  */
-import { expect } from 'expect';
+import { expect } from '@wdio/globals';
 import {
-  APP, byTestId, choosePhoto, clickText, editorText, hideKeyboard, isSidebarOpen, listFiles, openFromDownloads, openNote,
-  openVaultFolder, paletteAction, readFile, resetApp, setSidebar, sh, toWebView, waitFor,
+  APP, GRAPH, byTestId, centerOf, choosePhoto, clickText, editorText, hideKeyboard, isSidebarOpen, listFiles, openFromDownloads, openNote,
+  openVaultFolder, paletteAction, readFile, resetApp, setSidebar, sh, toWebView, touch, waitFor,
   waitForVault, writeFile,
 } from '../support/device';
 
@@ -46,13 +46,13 @@ describe('Back, files and other apps', function () {
   it('Back closes the graph and the sidebar, then leaves the app', async () => {
     await openNote('Start');
     await paletteAction('Open graph view');
-    await driver.$('canvas').waitForDisplayed();
+    await driver.$(GRAPH).waitForDisplayed();
     await setSidebar(true);
     await back();
     expect(await isSidebarOpen()).toBe(false);
-    expect(await driver.$('canvas').isExisting()).toBe(true);
+    expect(await driver.$(GRAPH).isExisting()).toBe(true);
     await back();
-    expect(await driver.$('canvas').isExisting()).toBe(false);
+    expect(await driver.$(GRAPH).isExisting()).toBe(false);
     // The note has the focus again.
     await hideKeyboard();
     expect(foreground()).toContain(APP);
@@ -76,10 +76,8 @@ describe('Back, files and other apps', function () {
     await paletteAction('Link file…');
     await openFromDownloads('NotesE2E (1).txt');
     await waitFor(() => readFile(`${VAULT}/Start.md`).includes('(content://'), 'the saved link');
-    await driver.execute(() => {
-      const link = document.querySelector('.ProseMirror a')!;
-      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true }));
-    });
+    await driver.pause(500); // the page may still grow back from the picker
+    await touch(await centerOf('.ProseMirror a'));
     await waitFor(() => !foreground().includes(APP), 'another app to show the file');
     sh(`am start -n ${APP}/.MainActivity`);
     await toWebView();

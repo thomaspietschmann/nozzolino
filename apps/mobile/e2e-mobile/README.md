@@ -6,13 +6,8 @@ with proper element selectors for both native UI (SAF picker) and the React WebV
 ## One-time setup
 
 ```bash
-# 1. Install Appium and the UiAutomator2 driver (once per machine)
-npm install -g appium
-appium driver install uiautomator2
-# uiautomator2 auto-manages the chromedriver needed for WebView interaction
-
-# 2. Install test dependencies
-cd apps/mobile/e2e-mobile
+# In the root of the repository. Installs Appium and its UiAutomator2 driver, too;
+# an Appium of your own is neither used nor changed.
 pnpm install
 ```
 
@@ -116,8 +111,11 @@ although the gesture does not work for a finger.
 
 - **WebView context not found**: The app must be fully loaded. The tests wait up to 15 s;
   increase `waitforTimeout` in `wdio.conf.ts` on slow emulators.
-- **Chromedriver mismatch**: Run `appium driver update uiautomator2` — the driver
-  auto-downloads a matching chromedriver on first run (needs network).
+- **Chromedriver mismatch**: The driver downloads the chromedriver that matches the WebView
+  on the first run (needs network). For a WebView newer than the driver knows, update
+  `appium-uiautomator2-driver` in `package.json`.
+- **"strict mode violation"**: `$` accepts exactly one match. Narrow the selector down, or
+  use `$$` if there may be several.
 - **SAF picker text varies by Android version**: The test uses `android:id/button1`
   (resource ID) instead of button text — this is stable across Android 10–15.
 - **App not installed**: Make sure `./gradlew assembleDebug installDebug` completed

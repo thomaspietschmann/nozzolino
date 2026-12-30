@@ -17,3 +17,7 @@ allowBuilds:
   electron-winstaller: false
   esbuild: false
   geckodriver: false
+
+# WebdriverIO 10.2 names only Appium 3 as an (optional) peer. The tests on Android pass with 4.
+overrides:
+  '@wdio/session>appium:peer': '^3.0.0 || ^4.0.0'

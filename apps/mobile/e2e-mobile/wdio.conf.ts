@@ -1,23 +1,5 @@
-import type { Options } from '@wdio/types';
-import path from 'path';
-
-// Path to the debug APK built by Gradle.
-// Build it first: cd apps/mobile/android && ./gradlew assembleDebug
-const APK_PATH = path.resolve(
-  __dirname,
-  '../android/app/build/outputs/apk/debug/app-debug.apk',
-);
-
-export const config: Options.Testrunner = {
+export const config: WebdriverIO.Config = {
   runner: 'local',
-  autoCompileOpts: {
-    autoCompile: true,
-    tsNodeOpts: {
-      project: path.resolve(__dirname, 'tsconfig.json'),
-      transpileOnly: true,
-    },
-  },
-
   port: 4723,
   // The spec files share one device.
   maxInstances: 1,
@@ -27,7 +9,8 @@ export const config: Options.Testrunner = {
       'appium',
       {
         args: {
-          relaxedSecurity: true,
+          // Fetches the chromedriver that matches the WebView of the device.
+          allowInsecure: 'uiautomator2:chromedriver_autodownload',
         },
         // ANDROID_HOME must be in the process environment before running:
         //   export ANDROID_HOME=~/Library/Android/sdk
@@ -50,8 +33,8 @@ export const config: Options.Testrunner = {
       // Set ANDROID_UDID to choose between several connected devices.
       ...(process.env.ANDROID_UDID ? { 'appium:udid': process.env.ANDROID_UDID } : {}),
       'appium:newCommandTimeout': 120,
-      // Uncomment to reinstall the APK on each run:
-      // 'appium:app': APK_PATH,
+      // Uncomment to reinstall the APK on each run (build it with ./gradlew assembleDebug):
+      // 'appium:app': new URL('../android/app/build/outputs/apk/debug/app-debug.apk', import.meta.url).pathname,
     },
   ],
 
@@ -70,6 +53,3 @@ export const config: Options.Testrunner = {
 
   specs: ['./tests/**/*.e2e.ts'],
 };
-
-// Make TypeScript happy — APK_PATH is referenced but may not be used at runtime
-void APK_PATH;

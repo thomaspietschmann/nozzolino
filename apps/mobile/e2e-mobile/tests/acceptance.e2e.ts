@@ -6,9 +6,9 @@ import { execFileSync } from 'child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { expect } from 'expect';
+import { expect } from '@wdio/globals';
 import {
-  byTestId, centerOf, clearLog, clickText, cspErrors, editorText, isKeyboardShown, killApp, listFiles, openNote,
+  byTestId, centerOf, clearLog, clickText, cspErrors, editorText, isImageShown, isKeyboardShown, killApp, listFiles, openNote,
   openVaultFolder, paletteAction, pullDown, readFile, resetApp, saveInDownloads, setSidebar, sh,
   startApp, touch, touchEditorEnd, typeOnKeyboard, waitFor, waitForVault, writeFile,
 } from '../support/device';
@@ -69,7 +69,7 @@ describe('Acceptance', function () {
   it('shows images next to the note', async () => {
     await openNote('Picture');
     await waitFor(
-      () => driver.execute(() => document.querySelector<HTMLImageElement>('.ProseMirror img')?.naturalHeight === 3),
+      isImageShown,
       'the image to be decoded',
     );
   });
@@ -128,7 +128,7 @@ describe('Acceptance', function () {
     expect(listFiles(VAULT)).not.toContain('Picture.md');
     // The image is still found from the new place.
     await waitFor(
-      () => driver.execute(() => document.querySelector<HTMLImageElement>('.ProseMirror img')?.naturalHeight === 3),
+      isImageShown,
       'the image of the moved note',
     );
   });

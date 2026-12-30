@@ -33,6 +33,9 @@ export function listFiles(dir: string): string[] {
     .sort();
 }
 
+/** One of the canvases that Cytoscape stacks. */
+export const GRAPH = 'canvas[data-id="layer2-node"]';
+
 // ── App and contexts ────────────────────────────────────────────────────────
 
 export async function toWebView(): Promise<void> {
@@ -87,6 +90,13 @@ export async function clickText(tag: string, text: string): Promise<void> {
 /** Text of the open note as the editor shows it. */
 export const editorText = (): Promise<string> =>
   driver.execute(() => (document.querySelector('.ProseMirror') as HTMLElement | null)?.innerText ?? '');
+
+/** Whether the first image of the note, 3 pixels high, is shown. ProseMirror adds empty ones as separators. */
+export const isImageShown = (): Promise<boolean> =>
+  driver.execute(
+    () =>
+      document.querySelector<HTMLImageElement>('.ProseMirror img:not(.ProseMirror-separator)')?.naturalHeight === 3,
+  );
 
 export async function openNote(title: string): Promise<void> {
   await byTestId('palette-toggle').click();
@@ -291,9 +301,9 @@ export async function saveInDownloads(): Promise<void> {
 /** Chooses the newest picture in the photo picker of the system. */
 export async function choosePhoto(): Promise<void> {
   await toNative();
-  const photo = await native('descriptionStartsWith("Photo taken")');
-  await photo.waitForDisplayed({ timeout: 20_000 });
-  await photo.click();
+  const photos = () => driver.$$('android=new UiSelector().descriptionStartsWith("Photo taken")');
+  await waitFor(async () => (await photos().length) > 0, 'the pictures', 20_000);
+  await photos()[0]!.click();
   const done = await native('textMatches("(?i)(add|done).*")');
   if (await done.isExisting()) await done.click();
   await toWebView();

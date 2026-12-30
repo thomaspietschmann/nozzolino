@@ -7,7 +7,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
-import { expect } from 'expect';
+import { expect } from '@wdio/globals';
 import {
   APP, byTestId, centerOf, clearLog, clickText, cspErrors, editorText, listFiles, openNote,
   openVaultFolder, pullDown, readFile, resetApp, setSidebar, sh, startApp, toNative, toWebView,
