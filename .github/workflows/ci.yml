@@ -95,6 +95,38 @@ jobs:
           test -f root/usr/share/icons/hicolor/48x48/apps/notes-app.png
           dpkg-deb -f ./*.deb Depends | grep -q 'libasound2t64 | libasound2'
 
+  package-macos:
+    runs-on: macos-latest # Apple silicon
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Package desktop app (dmg)
+        run: pnpm --filter @notes-app/desktop package --mac
+
+      - name: Check that the app in the image is signed and starts
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" apps/desktop/release/Nozzolino-*-arm64.dmg
+          app="$RUNNER_TEMP/dmg/Nozzolino.app"
+          codesign --verify --deep --strict "$app"
+          E2E_USER_DATA="$RUNNER_TEMP/user-data" "$app/Contents/MacOS/Nozzolino" &
+          sleep 15
+          kill $!   # fails if the app has already ended
+
   server-image:
     runs-on: ubuntu-latest
     steps:

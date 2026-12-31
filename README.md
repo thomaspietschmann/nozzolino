@@ -67,13 +67,18 @@ pnpm --filter @notes-app/desktop package   # result: apps/desktop/release/
 - **AppImage**: `chmod +x Nozzolino-*.AppImage`, then start it. It needs FUSE 2: install `libfuse2`
   (`libfuse2t64` on Ubuntu 24.04), or start it with `--appimage-extract-and-run`.
 
-On a Mac the same command with `--mac` builds `Nozzolino.app` in a subfolder of `release/`. Move it to
-your Applications folder. It is not signed with an Apple certificate, so other Macs refuse to open it
-at first.
+On a Mac with Apple silicon, build a `.dmg` instead:
 
 ```bash
-pnpm --filter @notes-app/desktop package --mac
+pnpm build
+pnpm --filter @notes-app/desktop package --mac   # result: apps/desktop/release/
 ```
+
+Open the `.dmg` and drag Nozzolino to your Applications folder.
+
+**A downloaded `.dmg` is blocked at first**, because the app is not signed with a paid Apple
+certificate. Try to open the app once, then go to **System Settings → Privacy & Security** and click
+**Open Anyway**. You need to do this once per version.
 
 ---
 

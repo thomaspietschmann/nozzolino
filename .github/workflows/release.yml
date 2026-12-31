@@ -72,6 +72,38 @@ jobs:
             apps/desktop/release/*.AppImage
             apps/desktop/release/*.deb
 
+  # The app for Macs with Apple silicon. Without a certificate of Apple it only gets an ad-hoc
+  # signature, so macOS asks before the first start.
+  build-macos:
+    needs: [checks, version]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      # No cache, as above.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build packages
+        run: pnpm build
+
+      - name: Package desktop app (dmg)
+        run: pnpm --filter @notes-app/desktop package --mac -c.extraMetadata.version="${GITHUB_REF_NAME#v}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-macos
+          if-no-files-found: error
+          path: apps/desktop/release/*.dmg
+
   # The APK, signed with a throwaway debug key only.
   build-android:
     needs: [checks, version]
@@ -166,7 +198,7 @@ jobs:
   # Attaches everything to the GitHub release of the tag, with checksums and a signed statement
   # about the workflow run that built the files.
   publish:
-    needs: [checks, version, build-desktop, sign-android]
+    needs: [checks, version, build-desktop, build-macos, sign-android]
     runs-on: ubuntu-latest
     permissions:
       contents: write

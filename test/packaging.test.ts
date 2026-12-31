@@ -89,12 +89,22 @@ describe('workflows', () => {
     for (const command of [
       'pnpm build',
       'pnpm --filter @notes-app/desktop package',
+      'pnpm --filter @notes-app/desktop package --mac',
       'pnpm --filter @notes-app/mobile build',
       'assembleDebug',
       'docker build server',
     ]) {
       expect(commands).toContain(command);
     }
+  });
+
+  it('attach the packages of all platforms to the release', () => {
+    const { jobs } = workflow('release.yml');
+    const uploads = Object.entries(jobs)
+      .filter(([, job]) => stepsOf(job).some((step) => String(step.with?.['name']).startsWith('release-')))
+      .map(([name]) => name);
+    expect(uploads).toEqual(['build-desktop', 'build-macos', 'sign-android']);
+    expect(jobs['publish']?.needs).toEqual(expect.arrayContaining(uploads));
   });
 
   it('let no check fail silently', () => {

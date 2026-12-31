@@ -27,6 +27,7 @@ one of them fails.
 | --- | ------ |
 | `version` | Version numbers from the tag; stops if the tag has another form than `v1.2.3` or `v1.2.3-beta.1` |
 | `build-desktop` | Linux desktop `*.AppImage` and `*.deb` |
+| `build-macos` | `*.dmg` for Macs with Apple silicon, not notarized by Apple |
 | `build-android` | APK with a debug signature |
 | `sign-android` | `notes-<tag>.apk`, signed with the key from the secrets |
 | `publish` | GitHub Release with these files, `SHA256SUMS` and a build attestation |
@@ -47,7 +48,7 @@ The APK's `versionCode` is derived from it, too (`v1.2.3` is `1002003`), so the 
 have that form.
 
 - Desktop artifacts are built with electron-builder (`appId
-  com.notes-app.desktop`, targets AppImage + deb) into `apps/desktop/release`.
+  com.notes-app.desktop`, targets AppImage + deb, and dmg on macOS) into `apps/desktop/release`.
 - The Android APK is built with JDK 21, `cap sync android`, then
   `./gradlew assembleRelease`; `apksigner` then replaces the debug signature.
 

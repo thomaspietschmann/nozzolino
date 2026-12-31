@@ -61,7 +61,10 @@
       "onlyLoadAppFromAsar": true
     },
     "mac": {
-      "target": "dir",
+      "target": {
+        "target": "dmg",
+        "arch": "arm64"
+      },
       "category": "public.app-category.productivity",
       "identity": "-",
       "hardenedRuntime": false
